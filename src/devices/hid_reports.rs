@@ -159,6 +159,16 @@ pub enum CommandCode {
     /// for 2 stages with the first active and 4 with the second active (the four survived a replug); [EXPERIMENTAL] for
     /// other counts and active stages.
     MouseDpiStages = 0xF6,
+    /// Rival 600 DPI preset, see [`Rival600DpiCommand`]. A tag, never a wire byte: the wire opcode 0x03 belongs to
+    /// [`CommandCode::OnboardBufferWrite`]. From rivalcfg's `rival600` profile. Preset 1 confirmed on `0x1724`
+    /// (Linux, 2026-11-25); [EXPERIMENTAL] for preset 2 and on `0x172E`.
+    Rival600Dpi = 0xF9,
+    /// Rival 600 polling rate, see [`Rival600PollRateCommand`]. A tag, never a wire byte (wire opcode 0x04). From
+    /// rivalcfg's `rival600` profile. Confirmed on `0x1724` (Linux, 2026-11-25); [EXPERIMENTAL] on `0x172E`.
+    Rival600PollRate = 0xF7,
+    /// Rival 600 LED colour, see [`Rival600ColorCommand`]. A tag, never a wire byte: the wire opcode 0x05 belongs
+    /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` (Linux, 2026-11-25); [EXPERIMENTAL] on `0x172E`.
+    Rival600Color = 0xF8,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.
     Apex3Lighting = 0xF5,
@@ -255,6 +265,9 @@ impl fmt::Display for CommandCode {
             CommandCode::MouseDpi => write!(f, "MOUSE_DPI_EXPERIMENTAL"),
             CommandCode::MouseColor => write!(f, "MOUSE_COLOR_EXPERIMENTAL"),
             CommandCode::MouseDpiStages => write!(f, "MOUSE_DPI_STAGES_EXPERIMENTAL"),
+            CommandCode::Rival600Dpi => write!(f, "RIVAL600_DPI_EXPERIMENTAL"),
+            CommandCode::Rival600PollRate => write!(f, "RIVAL600_POLL_RATE_EXPERIMENTAL"),
+            CommandCode::Rival600Color => write!(f, "RIVAL600_COLOR_EXPERIMENTAL"),
             CommandCode::Apex3Lighting => write!(f, "APEX_3_LIGHTING_EXPERIMENTAL"),
             CommandCode::AnalogKeys => write!(f, "ANALOG_KEYS_EXPERIMENTAL"),
             CommandCode::Gen3ProfileRead => write!(f, "GEN3_PROFILE_READ"),
@@ -2836,6 +2849,154 @@ impl HidCommand for MouseColorCommand {
 
     fn description(&self) -> String {
         format!("Mouse LED zone {} colour {:?}", self.zone, self.color)
+    }
+}
+
+/// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2;
+/// `code` is `dpi / 100 - 1` (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and
+/// its test vectors. Preset 1 confirmed on `0x1724` (Linux, 2026-11-25: 400, 3200 and 800 DPI changed the pointer
+/// speed); [EXPERIMENTAL] for preset 2 and on `0x172E`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rival600DpiCommand {
+    pub preset: u8,
+    pub code: u8,
+}
+
+impl Rival600DpiCommand {
+    pub const MAX_CODE: u8 = 0x77;
+    const LEN: usize = 7;
+}
+
+impl HidCommand for Rival600DpiCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::Rival600Dpi
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
+        check_report_buffer(buffer, Self::LEN)?;
+        buffer[..Self::LEN].copy_from_slice(&[0x00, 0x03, 0x00, self.preset, self.code, 0x00, 0x42]);
+        Ok(Self::LEN)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if !matches!(self.preset, 1 | 2) {
+            return Err(Error::InvalidConfig(format!(
+                "Rival 600 DPI preset {} out of range (1 or 2)",
+                self.preset
+            )));
+        }
+        if self.code > Self::MAX_CODE {
+            return Err(Error::InvalidConfig(format!(
+                "Rival 600 DPI code {:#04x} out of range (0..={:#04x})",
+                self.code,
+                Self::MAX_CODE
+            )));
+        }
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        format!("Rival 600 DPI preset {} code {:#04x}", self.preset, self.code)
+    }
+}
+
+/// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg
+/// 4.17.0 `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25: 500 and 1000 Hz
+/// measured as 500 and 997-999 Hz movement reports; 125 and 250 Hz untested); [EXPERIMENTAL] on `0x172E`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rival600PollRateCommand {
+    pub code: u8,
+}
+
+impl Rival600PollRateCommand {
+    const LEN: usize = 4;
+}
+
+impl HidCommand for Rival600PollRateCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::Rival600PollRate
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
+        check_report_buffer(buffer, Self::LEN)?;
+        buffer[..Self::LEN].copy_from_slice(&[0x00, 0x04, 0x00, self.code]);
+        Ok(Self::LEN)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if !(1..=4).contains(&self.code) {
+            return Err(Error::InvalidConfig(format!(
+                "Rival 600 polling-rate code {} out of range (1..=4)",
+                self.code
+            )));
+        }
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        format!("Rival 600 polling rate code {}", self.code)
+    }
+}
+
+/// Rival 600 steady colour for one LED, feature report `00 05 00` + 28-byte header + body. Header:
+/// the LED id at offsets 0 and 5, the effect duration in ms (little endian, 1000) at 6, the repeat flag (1 for a
+/// steady colour) at 22, the button-trigger mask (0) at 23 and the colour-stop count (1) at 27. Body: the start
+/// colour, then one stop `<RGB> <position step 0>`. LEDs 0 to 7: wheel, logo, then the left and right strips
+/// top, middle and bottom (2/3, 4/5, 6/7). Source: rivalcfg 4.17.0 `rival600` profile and `rgbgradient` handler.
+/// Confirmed on `0x1724` (Linux, 2026-11-25: blue lit all eight LEDs, owner-observed); [EXPERIMENTAL] on `0x172E`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rival600ColorCommand {
+    pub led: u8,
+    pub color: Color,
+}
+
+impl Rival600ColorCommand {
+    pub const LED_COUNT: u8 = 8;
+    const HEADER_START: usize = 3;
+    const HEADER_LEN: usize = 28;
+    const DURATION_MS: u16 = 1000;
+    const LEN: usize = Self::HEADER_START + Self::HEADER_LEN + 7;
+}
+
+impl HidCommand for Rival600ColorCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::Rival600Color
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
+        check_report_buffer(buffer, Self::LEN)?;
+        let report = &mut buffer[..Self::LEN];
+        report.fill(0);
+        report[..Self::HEADER_START].copy_from_slice(&[0x00, 0x05, 0x00]);
+        let header = &mut report[Self::HEADER_START..Self::HEADER_START + Self::HEADER_LEN];
+        header[0] = self.led;
+        header[5] = self.led;
+        header[6..8].copy_from_slice(&Self::DURATION_MS.to_le_bytes());
+        header[22] = 0x01;
+        header[27] = 0x01;
+        let rgb = [self.color.r, self.color.g, self.color.b];
+        let body = &mut report[Self::HEADER_START + Self::HEADER_LEN..];
+        body[..3].copy_from_slice(&rgb);
+        body[3..6].copy_from_slice(&rgb);
+        Ok(Self::LEN)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.led >= Self::LED_COUNT {
+            return Err(Error::InvalidConfig(format!(
+                "Rival 600 LED {} out of range (0..{})",
+                self.led,
+                Self::LED_COUNT
+            )));
+        }
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        format!("Rival 600 LED {} colour {:?}", self.led, self.color)
     }
 }
 

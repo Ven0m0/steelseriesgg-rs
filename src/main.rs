@@ -500,13 +500,22 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         .ok_or_else(|| Error::Other("No supported mouse found".to_string()))?;
 
     println!("Using mouse: {}", mouse_info.name);
-    eprintln!(
-        "{}",
-        "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a wired Rival 3 Gen 2 \
-         (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI stages after \
-         unplugging (they cannot be read back first); colour and polling rate return to its own."
-            .yellow()
-    );
+    if mouse_info.product_id == steelseries_gg::devices::product_ids::RIVAL_600 {
+        eprintln!(
+            "{}",
+            "Rival 600 commands come from rivalcfg; DPI preset 1, polling rate and colour are confirmed on hardware. \
+             ssgg sends no save command; whether this mouse keeps a DPI change after unplugging is untested."
+                .yellow()
+        );
+    } else {
+        eprintln!(
+            "{}",
+            "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a wired Rival 3 Gen 2 \
+             (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI stages after \
+             unplugging (they cannot be read back first); colour and polling rate return to its own."
+                .yellow()
+        );
+    }
     warn_if_gg_engine_running();
 
     let mut mouse = manager.open_mouse(mouse_info)?;

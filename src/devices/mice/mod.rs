@@ -1,14 +1,17 @@
 //! Mouse support.
 //!
-//! Only the Modern family of the community rivalcfg project is covered (see [`modern`]). Prime and Prime+,
-//! the older Rival, Sensei and Kana families and the older wireless families use other command sets and are
-//! not implemented. Only the wired Rival 3 Gen 2 (`0x1870`) has been tested on hardware (contributor, Linux, 2026-11-16
-//! to 18): colour on all zones and on one zone, DPI as one stage, as 2 stages with the first active and as 4 with the
-//! second, polling rate 125 and 1000 Hz, the firmware and polling-rate queries and the setting echo work. Every other
-//! model is untested; status per command in `.claude/rules/experimental-protocol.md`.
+//! The Modern family of the community rivalcfg project (see [`modern`]) and rivalcfg's Rival 600 profile (see
+//! [`rival600`]) are covered. Prime and Prime+, the other older Rival, Sensei and Kana families and the older
+//! wireless families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2
+//! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
+//! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
+//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25): DPI preset 1, polling
+//! rate 500 and 1000 Hz, colour on all eight LEDs. Every other model is untested; status per command in
+//! `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
 pub mod modern;
+pub mod rival600;
 
 use super::Device;
 use crate::rgb::Color;
@@ -90,4 +93,12 @@ pub trait Mouse: Device {
     fn last_acknowledgements(&self) -> &[SettingAck] {
         &[]
     }
+}
+
+/// USB interface that takes a supported mouse's commands; `None` for every other product ID.
+pub fn control_interface(product_id: u16) -> Option<i32> {
+    if rival600::is_rival600(product_id) {
+        return Some(rival600::CONTROL_INTERFACE);
+    }
+    modern::model_for(product_id).map(|model| model.interface_number)
 }

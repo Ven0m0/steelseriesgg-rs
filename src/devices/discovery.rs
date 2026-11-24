@@ -14,8 +14,9 @@ use super::keyboards::apex_pro_tkl_2023::ApexProTkl2023;
 pub use super::keyboards::models::KeyboardClass;
 use super::keyboards::models::keyboard_model;
 use super::keyboards::{GenericKeyboard, Keyboard};
-use super::mice::Mouse;
 use super::mice::modern::{ModernMouse, model_for as mouse_model};
+use super::mice::rival600::{Rival600Mouse, is_rival600};
+use super::mice::{self, Mouse};
 use super::{
     DeviceInfo, DeviceType, STEELSERIES_CONTROL_USAGE_PAGE, device_name_from_product_id, device_type_from_product_id,
 };
@@ -40,12 +41,15 @@ fn control_score(usage_page: u16, interface_number: i32, product_id: u16, device
     if let Some(only) = keyboard_model(product_id).and_then(|model| model.only_control_interface) {
         return (interface_number == only).then_some(if usage_page >= 0xFF00 { 3_000_000 } else { 1_000_000 });
     }
-    // Modern-family mice take their commands on one interface per model (community fork; interface 3 confirmed on
-    // a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models), so no other interface qualifies, vendor page or not.
+    // Supported mice take their commands on one interface per model (Modern family: community fork, interface 3
+    // confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models; Rival 600: rivalcfg, interface 0
+    // confirmed), so no other interface qualifies, vendor page or not.
     if device_type == DeviceType::Mouse {
-        return mouse_model(product_id)
-            .filter(|model| model.interface_number == interface_number)
-            .map(|_| if usage_page >= 0xFF00 { 3_000_000 } else { 1_000_000 });
+        return (mice::control_interface(product_id) == Some(interface_number)).then_some(if usage_page >= 0xFF00 {
+            3_000_000
+        } else {
+            1_000_000
+        });
     }
     if usage_page == STEELSERIES_CONTROL_USAGE_PAGE {
         return Some(3_000_000 - interface_number.max(0) as u32);
@@ -550,7 +554,7 @@ impl DeviceManager {
         })
     }
 
-    /// Open a mouse device and return a boxed Mouse trait object. [EXPERIMENTAL] Modern family only.
+    /// Open a mouse device and return a boxed Mouse trait object. [EXPERIMENTAL] Modern family and Rival 600.
     pub fn open_mouse(&self, info: &DeviceInfo) -> Result<Box<dyn Mouse>> {
         if info.device_type != DeviceType::Mouse {
             return Err(Error::DeviceCommunication(format!(
@@ -559,6 +563,10 @@ impl DeviceManager {
             )));
         }
         reject_detect_only(info)?;
+        if is_rival600(info.product_id) {
+            let hid_device = self.open_device(info)?;
+            return Ok(Box::new(Rival600Mouse::new(info.clone(), hid_device)));
+        }
         let model = mouse_model(info.product_id).ok_or(Error::UnsupportedDevice {
             vendor_id: info.vendor_id,
             product_id: info.product_id,

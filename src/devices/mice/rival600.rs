@@ -1,0 +1,267 @@
+//! Rival 600 (`0x1724`) and, [EXPERIMENTAL], Rival 600 Dota 2 Edition (`0x172E`), rivalcfg's `rival600` profile.
+//!
+//! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
+//! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
+//! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
+//! never sent, so every setting lasts until the mouse is unplugged. Button mapping (`31 00`) is not implemented:
+//! it rewrites all seven buttons at once and cannot keep a binding made in SteelSeries GG.
+//!
+//! Confirmed on a Rival 600 `0x1724`, Linux, 2026-11-25 (owner present): DPI preset 1 at 400, 3200 and 800
+//! changed the pointer speed; polling rate 500 and 1000 Hz measured as 500 and 997-999 Hz movement reports;
+//! a steady colour lit all eight LEDs. DPI preset 2 and the Dota 2 Edition `0x172E` are untested.
+
+use super::Mouse;
+use crate::devices::hid_reports::{
+    HidCommand, HidDeviceType, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
+    Rival600PollRateCommand,
+};
+use crate::devices::{Device, DeviceInfo, DeviceType, product_ids::*};
+use crate::rgb::Color;
+use crate::{Error, Result};
+use hidapi::HidDevice;
+use parking_lot::Mutex;
+use std::time::{Duration, Instant};
+
+/// Interface that takes the commands (rivalcfg `endpoint`).
+pub const CONTROL_INTERFACE: i32 = 0;
+/// Minimum time between two commands; rivalcfg waits 50 ms.
+const COMMAND_SPACING: Duration = Duration::from_millis(50);
+const READ_TIMEOUT_MS: i32 = 200;
+const DPI_MIN: u16 = 100;
+const DPI_MAX: u16 = 12000;
+const DPI_STEP: u16 = 100;
+/// Preset that `ssgg mouse dpi` sets: rivalcfg's `sensitivity1`.
+const DPI_PRESET: u8 = 1;
+/// Polling rates in Hz and their codes.
+const POLL_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
+
+/// Whether `product_id` is a Rival 600 variant.
+pub fn is_rival600(product_id: u16) -> bool {
+    matches!(product_id, RIVAL_600 | RIVAL_600_DOTA_2)
+}
+
+pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
+    if !(DPI_MIN..=DPI_MAX).contains(&dpi) || !dpi.is_multiple_of(DPI_STEP) {
+        return Err(Error::InvalidConfig(format!(
+            "{dpi} DPI is not supported: {DPI_MIN} to {DPI_MAX} in steps of {DPI_STEP}"
+        )));
+    }
+    let code = u8::try_from(dpi / DPI_STEP - 1)
+        .map_err(|_| Error::InvalidConfig(format!("{dpi} DPI does not fit the Rival 600 DPI code")))?;
+    Ok(Rival600DpiCommand {
+        preset: DPI_PRESET,
+        code,
+    })
+}
+
+pub fn poll_rate_command(hz: u16) -> Result<Rival600PollRateCommand> {
+    POLL_RATES
+        .iter()
+        .find(|(rate, _)| *rate == hz)
+        .map(|(_, code)| Rival600PollRateCommand { code: *code })
+        .ok_or_else(|| Error::InvalidConfig(format!("{hz} Hz is not a polling rate: use 125, 250, 500 or 1000")))
+}
+
+/// One colour command per LED.
+pub fn color_commands(color: Color) -> Vec<Rival600ColorCommand> {
+    (0..Rival600ColorCommand::LED_COUNT)
+        .map(|led| Rival600ColorCommand { led, color })
+        .collect()
+}
+
+/// Rival 600 mouse; the module docs list what is confirmed on hardware.
+pub struct Rival600Mouse {
+    info: DeviceInfo,
+    device: Option<Mutex<HidDevice>>,
+    last_write: Option<Instant>,
+}
+
+impl Rival600Mouse {
+    pub fn new(info: DeviceInfo, device: HidDevice) -> Self {
+        Self {
+            info,
+            device: Some(Mutex::new(device)),
+            last_write: None,
+        }
+    }
+
+    fn device(&self) -> Result<&Mutex<HidDevice>> {
+        self.device
+            .as_ref()
+            .ok_or(Error::DeviceCommunication("Device not connected".to_string()))
+    }
+
+    /// Send one command as an output report, or as a feature report when `feature`, keeping
+    /// [`COMMAND_SPACING`] since the previous one.
+    fn send(&mut self, command: &dyn HidCommand, feature: bool) -> Result<()> {
+        if let Some(elapsed) = self.last_write.map(|at| at.elapsed())
+            && elapsed < COMMAND_SPACING
+        {
+            std::thread::sleep(COMMAND_SPACING - elapsed);
+        }
+        let mut report = [0u8; MOUSE_REPORT_BUFFER_SIZE];
+        let len = command.serialize(&mut report, HidDeviceType::Mouse)?;
+        let device = self.device()?.lock();
+        let sent = if feature {
+            device.send_feature_report(&report[..len])
+        } else {
+            device.write(&report[..len]).map(drop)
+        };
+        drop(device);
+        self.last_write = Some(Instant::now());
+        sent?;
+        Ok(())
+    }
+}
+
+impl Device for Rival600Mouse {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn device_type(&self) -> DeviceType {
+        DeviceType::Mouse
+    }
+
+    fn initialize(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<()> {
+        self.device = None;
+        Ok(())
+    }
+
+    fn is_connected(&self) -> bool {
+        self.device.is_some()
+    }
+
+    fn send_raw(&mut self, data: &[u8]) -> Result<()> {
+        self.device()?.lock().write(data)?;
+        Ok(())
+    }
+
+    fn receive_raw(&mut self, buf: &mut [u8]) -> Result<usize> {
+        Ok(self.device()?.lock().read_timeout(buf, READ_TIMEOUT_MS)?)
+    }
+}
+
+impl Mouse for Rival600Mouse {
+    /// Sets DPI preset 1, the one the mouse starts with.
+    fn set_dpi(&mut self, dpi: u16) -> Result<()> {
+        let command = dpi_command(dpi)?;
+        self.send(&command, false)
+    }
+
+    fn set_poll_rate(&mut self, hz: u16) -> Result<()> {
+        let command = poll_rate_command(hz)?;
+        self.send(&command, false)
+    }
+
+    fn set_color(&mut self, color: Color) -> Result<()> {
+        for command in color_commands(color) {
+            self.send(&command, true)?;
+        }
+        Ok(())
+    }
+
+    fn battery_level(&mut self) -> Result<Option<u8>> {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::devices::{CommandCode, device_name_from_product_id, device_type_from_product_id};
+
+    fn bytes(command: &dyn HidCommand) -> Vec<u8> {
+        let mut buffer = [0xAAu8; MOUSE_REPORT_BUFFER_SIZE];
+        let len = command.serialize(&mut buffer, HidDeviceType::Mouse).unwrap();
+        buffer[..len].to_vec()
+    }
+
+    // Expected frames from rivalcfg 4.17.0 (`rival600` profile, FakeDevice output without its report-type byte).
+
+    #[test]
+    fn dpi_matches_rivalcfg() {
+        for (dpi, code) in [(100, 0x00), (200, 0x01), (800, 0x07), (1000, 0x09), (12000, 0x77)] {
+            assert_eq!(
+                bytes(&dpi_command(dpi).unwrap()),
+                [0x00, 0x03, 0x00, 0x01, code, 0x00, 0x42],
+                "{dpi}"
+            );
+        }
+        for dpi in [0, 50, 150, 12100] {
+            assert!(dpi_command(dpi).is_err(), "{dpi}");
+        }
+    }
+
+    #[test]
+    fn preset_2_and_bad_values_are_checked() {
+        let preset_2 = Rival600DpiCommand { preset: 2, code: 0x0F };
+        assert_eq!(bytes(&preset_2), [0x00, 0x03, 0x00, 0x02, 0x0F, 0x00, 0x42]);
+        assert!(Rival600DpiCommand { preset: 3, code: 0 }.validate().is_err());
+        assert!(Rival600DpiCommand { preset: 1, code: 0x78 }.validate().is_err());
+    }
+
+    #[test]
+    fn poll_rate_matches_rivalcfg() {
+        for (hz, code) in [(125, 4), (250, 3), (500, 2), (1000, 1)] {
+            assert_eq!(bytes(&poll_rate_command(hz).unwrap()), [0x00, 0x04, 0x00, code], "{hz}");
+        }
+        assert!(poll_rate_command(2000).is_err());
+        assert!(Rival600PollRateCommand { code: 0 }.validate().is_err());
+    }
+
+    #[test]
+    fn color_matches_rivalcfg() {
+        let mut wheel = vec![0x00, 0x05, 0x00, 0x00, 0, 0, 0, 0, 0x00, 0xE8, 0x03];
+        wheel.extend([0; 14]);
+        wheel.extend([0x01, 0x00, 0, 0, 0, 0x01]);
+        wheel.extend([0xFF, 0x80, 0x00, 0xFF, 0x80, 0x00, 0x00]);
+        assert_eq!(
+            bytes(&Rival600ColorCommand {
+                led: 0,
+                color: Color::new(0xFF, 0x80, 0x00)
+            }),
+            wheel
+        );
+
+        let red = color_commands(Color::new(0xFF, 0, 0));
+        assert_eq!(red.len(), 8);
+        let z7 = bytes(&red[7]);
+        assert_eq!(z7.len(), 38);
+        assert_eq!((z7[3], z7[8]), (0x07, 0x07));
+        assert_eq!(&z7[31..], [0xFF, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00]);
+        assert!(
+            Rival600ColorCommand {
+                led: 8,
+                color: Color::new(0, 0, 0)
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn both_pids_are_named_mice() {
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            assert!(is_rival600(pid));
+            assert_eq!(device_type_from_product_id(pid), DeviceType::Mouse);
+            assert!(device_name_from_product_id(pid).starts_with("Rival 600"));
+        }
+        assert!(!is_rival600(RIVAL_5));
+    }
+
+    #[test]
+    fn command_tags_are_marked_experimental() {
+        for code in [
+            CommandCode::Rival600Dpi,
+            CommandCode::Rival600PollRate,
+            CommandCode::Rival600Color,
+        ] {
+            assert!(code.to_string().ends_with("_EXPERIMENTAL"));
+        }
+    }
+}
