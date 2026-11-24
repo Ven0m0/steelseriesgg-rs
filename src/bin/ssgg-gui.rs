@@ -19,7 +19,7 @@ use wry::{NewWindowResponse, WebViewBuilder};
 
 use steelseries_gg::config::Config;
 use steelseries_gg::devices::DeviceManager;
-use steelseries_gg::gui::{open_first_headset, open_first_keyboard, serve};
+use steelseries_gg::gui::{open_first_headset, open_first_keyboard, open_first_mouse, serve};
 
 /// The page, or a `blob:` URL the page made itself (the "Save a copy" download). Anything else stays out of a
 /// window that holds the live-lighting token.
@@ -47,13 +47,14 @@ fn main() -> Result<()> {
     }
     let keyboard = open_first_keyboard(&manager);
     let headset = open_first_headset(&manager);
+    let mouse = open_first_mouse(&manager);
 
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
         .context("could not bind a loopback port")?;
     let port = listener.local_addr()?.port();
     runtime.spawn(async move {
-        if let Err(e) = serve(listener, keyboard, headset).await {
+        if let Err(e) = serve(listener, keyboard, headset, mouse).await {
             error!("editor server stopped: {e}");
         }
     });

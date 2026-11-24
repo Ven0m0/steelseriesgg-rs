@@ -480,8 +480,9 @@ table.grid.rapid input.num { width: 52px; }
 }
 .ctl-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 
-/* Keyboard / Headset views: the tab bar appears only when `ssgg-gui` opened a headset (headset.js). */
-.view-tabs[hidden], #keyboardView[hidden], .headset-view[hidden] { display: none; }
+/* Keyboard / Headset / Mouse views: the tab bar and each device tab appear only when `ssgg-gui` opened that device
+   (headset.js, mouse.js). The mouse view reuses the headset view's layout. */
+.view-tabs[hidden], .view-tabs .btn[hidden], #keyboardView[hidden], .headset-view[hidden] { display: none; }
 .headset-view { max-width: 1120px; margin: 0 auto; padding: 16px; }
 .hs-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .hs-head h2 { margin: 0; font-size: var(--fs-lg); color: var(--text); }

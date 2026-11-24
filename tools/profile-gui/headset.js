@@ -269,6 +269,8 @@
         if (caps.can_report_status && active()) poll();
       });
     }
+    const tab = tabs.querySelector('button[data-view="headsetView"]');
+    if (tab) tab.hidden = false;
     tabs.hidden = false;
     return true;
   }

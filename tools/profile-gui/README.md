@@ -65,6 +65,14 @@ there, like `--persistent`, and unticking it removes the saved value; `ssgg daem
 whenever the headset turns on. Nothing is saved on the headset itself (its save frame is never sent).
 Running the tab while `ssgg daemon` also polls the headset is untested.
 
+### Mouse tab (`ssgg-gui`)
+
+When `ssgg-gui` also opens a supported mouse (the first one, as `ssgg mouse` does), a **Mouse** tab appears in the
+header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for every
+zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are the ones
+`ssgg mouse` sends. A mouse cannot report its settings, so a value is marked only after it was set from the tab.
+Nothing is saved, on the mouse or in `config.toml`, and the buttons are never changed.
+
 ### Device control panel (`ssgg-gui`)
 
 The page carries a **Device control** panel (`control.js`): one form per `ssgg` subcommand, from `rgb`

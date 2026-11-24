@@ -2001,6 +2001,24 @@ ok('index.html loads headset.js after live.js, with the tab bar and the headset 
     && /id="keyboardView"/.test(html) && /\.headset-view\[hidden\]/.test(style);
 });
 
+// --- mouse tab (mouse.js) ---------------------------------------------------
+console.log('mouse tab, served only by ssgg-gui');
+const mouseSandbox = {};
+vm.runInNewContext(read('tools/profile-gui/mouse.js'), mouseSandbox, { filename: 'mouse.js' });
+const mouse = mouseSandbox.SsggMouse;
+ok('without the token or a mouse the tab stays hidden', async () => {
+  const doc = { getElementById: () => ({ hidden: true }), querySelector: () => null };
+  mouseSandbox.SsggLive = live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(doc)) === false;
+});
+ok('index.html loads mouse.js after headset.js, with both device tabs and the mouse view hidden', () => {
+  const html = read('tools/profile-gui/index.html');
+  return html.indexOf('src="headset.js"') > 0 && html.indexOf('src="headset.js"') < html.indexOf('src="mouse.js"')
+    && /data-view="headsetView"[^>]*hidden/.test(html) && /data-view="mouseView"[^>]*hidden/.test(html)
+    && /id="mouseView"[^>]*hidden/.test(html) && /\.view-tabs \.btn\[hidden\]/.test(style);
+});
+
 if (process.env.SSGG_GUI_DIR) {
   // A copy that is not smaller means the minifier did not run, and the run above proved nothing about it.
   const original = readFileSync(`${import.meta.dirname}/app.js`, 'utf8').length;

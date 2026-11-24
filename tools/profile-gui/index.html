@@ -11,6 +11,7 @@
 <script src="live.js" defer></script>
 <script src="control.js" defer></script>
 <script src="headset.js" defer></script>
+<script src="mouse.js" defer></script>
 </head>
 <body>
 <header class="bar">
@@ -28,7 +29,8 @@
   </div>
   <nav id="viewTabs" class="view-tabs" aria-label="Device" hidden>
     <button type="button" class="btn seg active" data-view="keyboardView" aria-pressed="true">Keyboard</button>
-    <button type="button" class="btn seg" data-view="headsetView" aria-pressed="false">Headset</button>
+    <button type="button" class="btn seg" data-view="headsetView" aria-pressed="false" hidden>Headset</button>
+    <button type="button" class="btn seg" data-view="mouseView" aria-pressed="false" hidden>Mouse</button>
   </nav>
 </header>
 <div id="keyboardView">
@@ -78,5 +80,6 @@
 </footer>
 </div>
 <section id="headsetView" class="headset-view" hidden></section>
+<section id="mouseView" class="headset-view" hidden></section>
 </body>
 </html>

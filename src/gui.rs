@@ -12,6 +12,9 @@
 //!
 //! `[EXPERIMENTAL]` The headset calls are the ones `ssgg headset` sends, and a value the page asks to persist
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
+//!
+//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing is saved, on the mouse or in
+//! `config.toml`: a setting lasts until the mouse is unplugged.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -32,6 +35,7 @@ use tracing::{info, warn};
 use crate::config::{Config, HeadsetConfig};
 use crate::devices::headsets::{Headset, HeadsetCapabilities};
 use crate::devices::keyboards::Keyboard;
+use crate::devices::mice::Mouse;
 use crate::devices::{DeviceManager, DeviceType};
 use crate::rgb::Color;
 use crate::{Error, Result};
@@ -46,6 +50,7 @@ const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
 const CONTROL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/control.js"));
 const HEADSET_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/headset.js"));
+const MOUSE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/mouse.js"));
 
 /// Subcommands the control panel may run. The ones that only return when stopped (`server`, `daemon`,
 /// `remap run`) are allowed too: the panel kills a run after `CLI_TIMEOUT`, so they behave as a
@@ -103,6 +108,19 @@ impl HeadsetHandle {
     }
 }
 
+/// The mouse the mouse tab drives, opened once for the whole run like [`KeyboardHandle`].
+pub struct MouseHandle {
+    name: String,
+    product_id: u16,
+    device: Mutex<Box<dyn Mouse>>,
+}
+
+impl MouseHandle {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 struct GuiState {
     port: u16,
     token: String,
@@ -110,6 +128,7 @@ struct GuiState {
     index: String,
     keyboard: Option<KeyboardHandle>,
     headset: Option<HeadsetHandle>,
+    mouse: Option<MouseHandle>,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +148,27 @@ struct HeadsetBody {
     /// removes a saved value: the page's checkbox shows whether one is saved.
     #[serde(default)]
     persist: bool,
+}
+
+#[derive(Deserialize)]
+struct MouseValueBody {
+    value: u16,
+}
+
+enum MouseSetting {
+    Dpi(u16),
+    PollRate(u16),
+    Color(Color),
+}
+
+impl MouseSetting {
+    fn apply(self, mouse: &mut dyn Mouse) -> Result<()> {
+        match self {
+            Self::Dpi(dpi) => mouse.set_dpi(dpi),
+            Self::PollRate(hz) => mouse.set_poll_rate(hz),
+            Self::Color(color) => mouse.set_color(color),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,12 +260,34 @@ pub fn open_first_headset(manager: &DeviceManager) -> Option<HeadsetHandle> {
     })
 }
 
-/// Serve the editor, the lighting API and the headset API on `listener` until the task is dropped or the
-/// process stops.
+/// Open the first supported mouse for the mouse tab; `None` leaves the tab hidden.
+pub fn open_first_mouse(manager: &DeviceManager) -> Option<MouseHandle> {
+    let info = manager.first_device_of_type(DeviceType::Mouse)?;
+    let mut device = match manager.open_mouse(info) {
+        Ok(device) => device,
+        Err(e) => {
+            warn!("mouse tab unavailable, could not open {}: {e}", info.name);
+            return None;
+        }
+    };
+    if let Err(e) = device.initialize() {
+        warn!("mouse tab unavailable, could not initialise {}: {e}", info.name);
+        return None;
+    }
+    Some(MouseHandle {
+        name: info.name.to_string(),
+        product_id: info.product_id,
+        device: Mutex::new(device),
+    })
+}
+
+/// Serve the editor, the lighting API, the headset API and the mouse API on `listener` until the task is dropped
+/// or the process stops.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     keyboard: Option<KeyboardHandle>,
     headset: Option<HeadsetHandle>,
+    mouse: Option<MouseHandle>,
 ) -> Result<()> {
     let port = listener.local_addr()?.port();
     let token = new_token()?;
@@ -236,6 +298,7 @@ pub async fn serve(
         token,
         keyboard,
         headset,
+        mouse,
     });
     info!("profile editor on 127.0.0.1:{port}");
     axum::serve(listener, router(state)).await?;
@@ -253,6 +316,10 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/headset/sidetone", post(headset_sidetone))
         .route("/api/headset/mic-volume", post(headset_mic_volume))
         .route("/api/headset/auto-off", post(headset_auto_off))
+        .route("/api/mouse", get(mouse_info))
+        .route("/api/mouse/dpi", post(mouse_dpi))
+        .route("/api/mouse/poll-rate", post(mouse_poll_rate))
+        .route("/api/mouse/color", post(mouse_color))
         .route("/api/cli", post(cli))
         .fallback_service(get(asset).with_state(state.clone()))
         .with_state(state)
@@ -320,6 +387,7 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/app.js" => (JS, APP_JS),
         "/control.js" => (JS, CONTROL_JS),
         "/headset.js" => (JS, HEADSET_JS),
+        "/mouse.js" => (JS, MOUSE_JS),
         "/live.js" => (JS, LIVE_JS),
         "/main.js" => (JS, MAIN_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
@@ -349,6 +417,7 @@ async fn status(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Respo
     Json(serde_json::json!({
         "keyboard": state.keyboard.as_ref().map(|k| k.name.as_str()),
         "headset": state.headset.as_ref().map(|h| h.name.as_str()),
+        "mouse": state.mouse.as_ref().map(|m| m.name.as_str()),
     }))
     .into_response()
 }
@@ -466,6 +535,86 @@ async fn set_headset(
         Ok(Ok(())) => Json(serde_json::json!({ "ok": true, "saved": body.persist })).into_response(),
         Ok(Err((status, message))) => error_response(status, message),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("headset task failed: {e}")),
+    }
+}
+
+const NO_MOUSE: &str = "no supported mouse is connected";
+
+/// The mouse's model and battery level (`null` without a battery or a readable reply).
+async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mouse = state
+            .mouse
+            .as_ref()
+            .ok_or_else(|| Error::DeviceNotFound(NO_MOUSE.to_string()))?;
+        let battery = mouse.device.lock().battery_level()?;
+        Ok::<_, Error>(serde_json::json!({
+            "name": mouse.name,
+            "product_id": mouse.product_id,
+            "battery_percent": battery,
+        }))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, e.to_string()),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("mouse task failed: {e}")),
+    }
+}
+
+async fn mouse_dpi(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseValueBody>) -> Response {
+    set_mouse(state, headers, MouseSetting::Dpi(body.value)).await
+}
+
+async fn mouse_poll_rate(
+    state: State<Arc<GuiState>>,
+    headers: HeaderMap,
+    Json(body): Json<MouseValueBody>,
+) -> Response {
+    set_mouse(state, headers, MouseSetting::PollRate(body.value)).await
+}
+
+async fn mouse_color(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<ColorBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match Color::parse(body.color.trim().trim_start_matches('#')) {
+        Some(color) => set_mouse(state, headers, MouseSetting::Color(color)).await,
+        None => error_response(
+            StatusCode::BAD_REQUEST,
+            Error::Other(format!("Invalid color: {}", body.color)).to_string(),
+        ),
+    }
+}
+
+/// Send one setting to the mouse. A value the model rejects (a DPI off its grid, an unknown polling rate) is a
+/// bad request; a failed HID write is a bad gateway.
+async fn set_mouse(State(state): State<Arc<GuiState>>, headers: HeaderMap, setting: MouseSetting) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mouse = state
+            .mouse
+            .as_ref()
+            .ok_or_else(|| Error::DeviceNotFound(NO_MOUSE.to_string()))?;
+        setting.apply(mouse.device.lock().as_mut())
+    })
+    .await;
+    match outcome {
+        Ok(Ok(())) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(Err(e @ Error::InvalidConfig(_))) => error_response(StatusCode::BAD_REQUEST, e.to_string()),
+        Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, e.to_string()),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("mouse task failed: {e}")),
     }
 }
 
@@ -721,6 +870,7 @@ mod tests {
             "live.js",
             "control.js",
             "headset.js",
+            "mouse.js",
         ] {
             assert!(INDEX_HTML.contains(asset), "{asset}");
         }
@@ -758,7 +908,7 @@ mod tests {
     async fn the_api_needs_the_token_the_page_is_served_with_and_a_keyboard() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        tokio::spawn(serve(listener, None, None));
+        tokio::spawn(serve(listener, None, None, None));
         let host = format!("Host: 127.0.0.1:{port}");
 
         let (page, foreign, no_token, ok_token, bad_color) = tokio::task::spawn_blocking(move || {
@@ -802,7 +952,7 @@ mod tests {
     async fn the_headset_api_needs_the_token_a_level_in_range_and_a_headset() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        tokio::spawn(serve(listener, None, None));
+        tokio::spawn(serve(listener, None, None, None));
         let host = format!("Host: 127.0.0.1:{port}");
 
         let replies = tokio::task::spawn_blocking(move || {
@@ -851,5 +1001,85 @@ mod tests {
             assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no headset: {reply}");
         }
         assert!(overview.contains("\"headset\":null"), "{overview}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_mouse_api_needs_the_token_a_valid_colour_and_a_mouse() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(serve(listener, None, None, None));
+        let host = format!("Host: 127.0.0.1:{port}");
+
+        let replies = tokio::task::spawn_blocking(move || {
+            let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
+            let token = page
+                .split("name=\"ssgg-live-token\" content=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or_default()
+                .to_string();
+            let json = "Content-Type: application/json";
+            let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(port, &format!("GET /mouse.js HTTP/1.1\r\n{host}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"color\":\"not-a-colour\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"not-a-colour\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1000}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"ff8000\"}",
+                ),
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
+                request(port, &format!("GET /api/status HTTP/1.1\r\n{authed}"), ""),
+            ]
+        })
+        .await
+        .expect("requests");
+        let [
+            script,
+            no_token,
+            no_token_bad_colour,
+            bad_colour,
+            dpi,
+            poll,
+            colour,
+            info,
+            overview,
+        ] = replies;
+
+        assert!(script.starts_with("HTTP/1.1 200"), "{script}");
+        assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
+        assert!(
+            no_token_bad_colour.starts_with("HTTP/1.1 403"),
+            "the token is checked before the body: {no_token_bad_colour}"
+        );
+        assert!(bad_colour.starts_with("HTTP/1.1 400"), "{bad_colour}");
+        for reply in [&dpi, &poll, &colour, &info] {
+            assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no mouse: {reply}");
+        }
+        assert!(overview.contains("\"mouse\":null"), "{overview}");
     }
 }
