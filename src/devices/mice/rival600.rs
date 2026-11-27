@@ -286,7 +286,7 @@ mod tests {
             assert_eq!(device_type_from_product_id(pid), DeviceType::Mouse);
             assert!(device_name_from_product_id(pid).starts_with("Rival 600"));
             assert_eq!(
-                crate::devices::mice::zone_count(pid),
+                crate::devices::mice::protocol_for(pid).map_or(0, |protocol| protocol.zone_count()),
                 8,
                 "{pid:#06x}: `--zone` takes zones 1 to 8"
             );

@@ -168,11 +168,6 @@ pub fn protocol_for(product_id: u16) -> Option<MouseProtocol> {
         .or_else(|| modern::model_for(product_id).map(MouseProtocol::Modern))
 }
 
-/// Number of LED zones `set_zone_color` takes for a supported mouse; 0 for every other product ID.
-pub fn zone_count(product_id: u16) -> u8 {
-    protocol_for(product_id).map_or(0, |protocol| protocol.zone_count())
-}
-
 /// USB interface that takes a supported mouse's commands; `None` for every other product ID.
 pub fn control_interface(product_id: u16) -> Option<i32> {
     protocol_for(product_id).map(|protocol| protocol.control_interface())
