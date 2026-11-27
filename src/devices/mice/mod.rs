@@ -6,7 +6,7 @@
 //! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
 //! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
 //! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25/27): DPI preset 1, polling
-//! rate 125 to 1000 Hz, colour on all eight LEDs and on LEDs 1 and 8 alone. Every other model is untested; status per
+//! rate 125 to 1000 Hz, colour on all eight LEDs and on LEDs 0 and 7 alone. Every other model is untested; status per
 //! command in `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
