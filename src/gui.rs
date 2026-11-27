@@ -13,8 +13,9 @@
 //! `[EXPERIMENTAL]` The headset calls are the ones `ssgg headset` sends, and a value the page asks to persist
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
 //!
-//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing is saved, on the mouse or in
-//! `config.toml`: a setting lasts until the mouse is unplugged.
+//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. No save command is sent and nothing goes to
+//! `config.toml`, but a wired Rival 3 Gen 2 keeps a DPI change after unplugging, so a DPI call needs `confirm`, as
+//! `ssgg mouse dpi` needs `--yes`.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -154,6 +155,18 @@ struct HeadsetBody {
 struct MouseValueBody {
     value: u16,
 }
+
+#[derive(Deserialize)]
+struct MouseDpiBody {
+    value: u16,
+    /// The page's acknowledgement that the mouse may keep the value, like `ssgg mouse dpi --yes`.
+    #[serde(default)]
+    confirm: bool,
+}
+
+const DPI_NEEDS_CONFIRM: &str = "a DPI change is stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, \
+     in place of the stages it had, which cannot be read back first (other models untested). Nothing was sent; \
+     confirm the change to send it";
 
 enum MouseSetting {
     Dpi(u16),
@@ -568,7 +581,13 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
     }
 }
 
-async fn mouse_dpi(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseValueBody>) -> Response {
+async fn mouse_dpi(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseDpiBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !body.confirm {
+        return error_response(StatusCode::BAD_REQUEST, DPI_NEEDS_CONFIRM);
+    }
     set_mouse(state, headers, MouseSetting::Dpi(body.value)).await
 }
 
@@ -1044,6 +1063,11 @@ mod tests {
                 ),
                 request(
                     port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
+                ),
+                request(
+                    port,
                     &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
                     "{\"value\":1000}",
                 ),
@@ -1063,6 +1087,7 @@ mod tests {
             no_token,
             no_token_bad_colour,
             bad_colour,
+            unconfirmed_dpi,
             dpi,
             poll,
             colour,
@@ -1077,6 +1102,10 @@ mod tests {
             "the token is checked before the body: {no_token_bad_colour}"
         );
         assert!(bad_colour.starts_with("HTTP/1.1 400"), "{bad_colour}");
+        assert!(
+            unconfirmed_dpi.starts_with("HTTP/1.1 400") && unconfirmed_dpi.contains("Nothing was sent"),
+            "a DPI change needs confirm, checked before the mouse: {unconfirmed_dpi}"
+        );
         for reply in [&dpi, &poll, &colour, &info] {
             assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no mouse: {reply}");
         }

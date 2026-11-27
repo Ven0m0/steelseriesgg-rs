@@ -2018,6 +2018,13 @@ ok('index.html loads mouse.js after headset.js, with both device tabs and the mo
     && /data-view="headsetView"[^>]*hidden/.test(html) && /data-view="mouseView"[^>]*hidden/.test(html)
     && /id="mouseView"[^>]*hidden/.test(html) && /\.view-tabs \.btn\[hidden\]/.test(style);
 });
+ok('mouse.js sends DPI only with the confirm box ticked, and then with confirm: true', () => {
+  const js = read('tools/profile-gui/mouse.js');
+  const guard = js.indexOf('if (!dpiConfirm.checked)');
+  const call = js.indexOf("send('/api/mouse/dpi', { value: dpi, confirm: true }");
+  return guard > 0 && call > guard && js.split("'/api/mouse/dpi'").length === 2
+    && /type: 'checkbox', checked: false/.test(js);
+});
 
 if (process.env.SSGG_GUI_DIR) {
   // A copy that is not smaller means the minifier did not run, and the run above proved nothing about it.

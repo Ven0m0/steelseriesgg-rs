@@ -71,7 +71,9 @@ When `ssgg-gui` also opens a supported mouse (the first one, as `ssgg mouse` doe
 header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for every
 zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are the ones
 `ssgg mouse` sends. A mouse cannot report its settings, so a value is marked only after it was set from the tab.
-Nothing is saved, on the mouse or in `config.toml`, and the buttons are never changed.
+No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A wired Rival 3 Gen 2
+keeps a DPI change after unplugging, so DPI is sent only when "The mouse may keep this DPI after unplugging" is
+ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
 
 ### Device control panel (`ssgg-gui`)
 

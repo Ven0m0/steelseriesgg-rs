@@ -1,7 +1,8 @@
 // Mouse tab: DPI, polling rate, LED colour and, on a wireless model, battery. Like headset.js it appears only when
 // `ssgg-gui` served the page and opened a supported mouse. Plain script (not a module) for the same reason app.js
-// is. A mouse cannot report its settings, so nothing is marked until a value is set from this tab, and nothing is
-// saved: the mouse keeps a setting until it is unplugged.
+// is. A mouse cannot report its settings, so nothing is marked until a value is set from this tab. No save command is
+// sent, but a wired Rival 3 Gen 2 keeps a DPI change after unplugging, so DPI is sent only with the confirm box ticked
+// (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`).
 'use strict';
 
 (function () {
@@ -61,12 +62,17 @@
     const dpiSet = node('button', { type: 'button', className: 'btn', textContent: 'Set' });
     const dpiButtons = DPI_PRESETS.map((dpi) => node('button', { type: 'button', className: 'btn hs-step', textContent: String(dpi) }));
     dpiButtons.forEach((b, i) => { b.dataset.value = String(DPI_PRESETS[i]); });
+    const dpiConfirm = node('input', { type: 'checkbox', checked: false });
     async function setDpi(dpi) {
       if (!Number.isInteger(dpi) || dpi <= 0) {
         result.textContent = 'DPI takes a whole number';
         return;
       }
-      if (await send('/api/mouse/dpi', { value: dpi }, `DPI ${dpi}`)) {
+      if (!dpiConfirm.checked) {
+        result.textContent = 'DPI not sent: tick "The mouse may keep this DPI" first';
+        return;
+      }
+      if (await send('/api/mouse/dpi', { value: dpi, confirm: true }, `DPI ${dpi}`)) {
         dpiInput.value = String(dpi);
         mark(dpiButtons, dpi);
       }
@@ -111,7 +117,8 @@
         node('legend', { textContent: 'DPI' }),
         node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI presets' }, dpiButtons),
         node('div', { className: 'hs-line' }, [dpiInput, dpiSet]),
-        node('span', { className: 'hint', textContent: 'The range and step depend on the model; a value outside them is refused.' }),
+        node('label', { className: 'hs-persist' }, [dpiConfirm, ' The mouse may keep this DPI after unplugging']),
+        node('span', { className: 'hint', textContent: 'A wired Rival 3 Gen 2 keeps a DPI change in place of its stages, which cannot be read back first; other models untested. The range and step depend on the model; a value outside them is refused.' }),
       ]),
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Polling rate' }),
@@ -134,7 +141,7 @@
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
-      node('p', { className: 'note', textContent: 'Settings change at once and last until the mouse is unplugged. Nothing is saved on the mouse or in config.toml, and its buttons are never changed.' }),
+      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml; colour and polling rate return to the mouse\'s own when it is unplugged, DPI may stay. The buttons are never changed.' }),
     ]));
 
     for (const button of tabs.querySelectorAll('button[data-view]')) {
