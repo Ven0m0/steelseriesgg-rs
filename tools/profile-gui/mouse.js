@@ -3,7 +3,7 @@
 // is. A mouse cannot report its settings, so nothing is marked until a value is set from this tab. No save command is
 // sent, but a mouse may keep a DPI change after unplugging, so DPI is sent only with the confirm box ticked (the
 // server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). What the tab says about one model comes
-// from the server's `capabilities` (DPI preset, zone count, test-status notice), never from product ID checks here.
+// from the server's `capabilities` (DPI preset, zone count), never from product ID checks or per-model text.
 'use strict';
 
 (function () {
@@ -23,6 +23,12 @@
       ? ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`
       : '';
     return `The range and step depend on the model; a value outside them is refused.${presetLine} The box clears after each DPI send, also a failed one.`;
+  }
+
+  function colourHint(zones) {
+    if (zones === 1) return 'One steady colour on its LED zone.';
+    if (Number.isInteger(zones) && zones > 1) return `One steady colour on all ${zones} LED zones.`;
+    return 'One steady colour on every LED zone.';
   }
 
   function mark(buttons, value) {
@@ -140,7 +146,7 @@
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Colour' }),
         node('div', { className: 'hs-line' }, [colorPick, colorText, colorSet, colorOff]),
-        node('span', { className: 'hint', textContent: caps.zone_count > 0 ? `One steady colour on all ${caps.zone_count} LED zones.` : 'One steady colour on every LED zone.' }),
+        node('span', { className: 'hint', textContent: colourHint(caps.zone_count) }),
       ]),
     ];
 
@@ -154,7 +160,6 @@
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
       node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml, and the buttons are never changed.' }),
-      ...(caps.notice ? [node('p', { className: 'note', textContent: caps.notice })] : []),
     ]));
 
     headset.wireTabs(doc, tabs);

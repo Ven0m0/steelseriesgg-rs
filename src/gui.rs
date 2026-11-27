@@ -14,8 +14,9 @@
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
 //!
 //! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. No save command is sent and nothing goes to
-//! `config.toml`, but a wired Rival 3 Gen 2 keeps a DPI change after unplugging, so a DPI call needs `confirm`, as
-//! `ssgg mouse dpi` needs `--yes`.
+//! `config.toml`, but a mouse may keep a DPI change after unplugging, so a DPI call needs `confirm`, as
+//! `ssgg mouse dpi` needs `--yes`. What the page learns about the model are behaviour properties (`capabilities`),
+//! never text about one model.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -164,9 +165,8 @@ struct MouseDpiBody {
     confirm: bool,
 }
 
-const DPI_NEEDS_CONFIRM: &str = "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after \
-     unplugging, in place of the stages it had, which cannot be read back first (other models untested). Nothing \
-     was sent; confirm the change to send it";
+const DPI_NEEDS_CONFIRM: &str = "a DPI change may be stored on the mouse and replace DPI settings that cannot be \
+     read back first. Nothing was sent; confirm the change to send it";
 
 enum MouseSetting {
     Dpi(u16),
@@ -572,7 +572,7 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
             warn!("could not read the battery of {}: {e}", mouse.name);
             None
         });
-        // What the page may say about this model comes from its protocol, not from product ID checks in the page.
+        // Behaviour properties from the protocol, so the page needs no product ID checks and no per-model text.
         let protocol = crate::devices::mice::protocol_for(mouse.product_id);
         Ok::<_, Error>(serde_json::json!({
             "name": mouse.name,
@@ -581,7 +581,6 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
             "capabilities": {
                 "dpi_preset": protocol.and_then(|protocol| protocol.dpi_preset()),
                 "zone_count": protocol.map_or(0, |protocol| protocol.zone_count()),
-                "notice": protocol.map(|protocol| protocol.notice()),
             },
         }))
     })
@@ -1251,10 +1250,15 @@ mod tests {
         assert!(info.starts_with("HTTP/1.1 200"), "{info}");
         assert!(info.contains("\"battery_percent\":null"), "{info}");
         assert!(info.contains("Sleepy Aerox"), "{info}");
+        let zones = crate::devices::mice::protocol_for(0x1852).map_or(0, |protocol| protocol.zone_count());
+        assert!(zones > 0, "the test mouse is a Modern-family PID");
         assert!(
-            info.contains("\"dpi_preset\":null") && info.contains("\"zone_count\":") && info.contains("rivalcfg"),
-            "the Modern family's capabilities and notice: {info}"
+            info.contains(&format!(
+                "\"capabilities\":{{\"dpi_preset\":null,\"zone_count\":{zones}}}"
+            )),
+            "the Modern family's capabilities: {info}"
         );
+        assert!(!info.contains("notice"), "no per-model text goes to the page: {info}");
         assert!(poll.starts_with("HTTP/1.1 200"), "settings still work: {poll}");
         assert!(no_token_info.starts_with("HTTP/1.1 403"), "{no_token_info}");
         assert!(no_token_poll.starts_with("HTTP/1.1 403"), "{no_token_poll}");

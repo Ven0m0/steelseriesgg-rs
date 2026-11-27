@@ -2066,7 +2066,7 @@ function stubServer(answers) {
 }
 const MOUSE_INFO = {
   name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
-  capabilities: { dpi_preset: null, zone_count: 3, notice: 'Modern-family test status' },
+  capabilities: { dpi_preset: null, zone_count: 3 },
 };
 async function mountMouse(info = MOUSE_INFO, answers = {}) {
   const page = deviceDoc();
@@ -2127,19 +2127,21 @@ ok('a failed DPI send also clears the confirm box', async () => {
   return m.sent('/api/mouse/dpi').length === 1 && box.checked === false && m.message().includes('not changed')
     && !m.button('800').classList.contains('active');
 });
-ok('the preset sentence, zone count and notice come from capabilities, not from the model', async () => {
+ok('the preset sentence and zone count come from capabilities, and the page shows no per-model text', async () => {
   const stages = await mountMouse();
   const presets = await mountMouse({
-    ...MOUSE_INFO, name: 'Any mouse', product_id: 0x1724,
-    capabilities: { dpi_preset: 1, zone_count: 8, notice: 'Preset-family test status' },
+    ...MOUSE_INFO, name: 'Any mouse', product_id: 0x1724, capabilities: { dpi_preset: 1, zone_count: 8 },
   });
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
   const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
+  const old = await mountMouse({ ...MOUSE_INFO, capabilities: null });
   const text = (m) => m.panel.textContent;
   return !text(stages).includes('preset 1') && text(stages).includes('all 3 LED zones')
-    && text(stages).includes('Modern-family test status')
     && text(presets).includes('sets preset 1') && text(presets).includes('all 8 LED zones')
-    && text(presets).includes('Preset-family test status')
-    && bare.mounted && text(bare).includes('every LED zone') && !text(bare).includes('preset 1');
+    && text(single).includes('on its LED zone') && !text(single).includes('all 1')
+    && [bare, old].every((m) => m.mounted && text(m).includes('every LED zone') && !text(m).includes('preset 1'))
+    // The model name shows in the heading; no hint or note names a model or its test status.
+    && [stages, presets, single, bare, old].every((m) => !/rivalcfg|Rival 600|keeps a DPI change|Confirmed on/.test(text(m)));
 });
 ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
   const m = await mountMouse();
