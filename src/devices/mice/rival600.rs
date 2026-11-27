@@ -266,7 +266,7 @@ mod tests {
             assert_eq!(
                 crate::devices::mice::zone_count(pid),
                 8,
-                "{pid:#06x}: `--zone` takes LEDs 1 to 8"
+                "{pid:#06x}: `--zone` takes zones 1 to 8"
             );
         }
         assert!(!is_rival600(RIVAL_5));

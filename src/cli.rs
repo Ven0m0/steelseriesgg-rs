@@ -825,7 +825,8 @@ pub(crate) enum MouseAction {
         color: String,
 
         /// Only this LED zone, 1-based up to the model's zone count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear;
-        /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom)
+        /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom; 2 to 7 from
+        /// rivalcfg, untested)
         #[arg(long, value_name = "N")]
         zone: Option<u8>,
     },
