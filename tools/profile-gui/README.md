@@ -72,11 +72,15 @@ When `ssgg-gui` also opens a supported mouse (the first one, as `ssgg mouse` doe
 header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for every
 zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are the ones
 `ssgg mouse` sends. A mouse cannot report its settings, so a value is marked only after it was set from the tab.
-No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A wired Rival 3 Gen 2
-keeps a DPI change after unplugging, so DPI is sent only when "The mouse may keep this DPI after unplugging" is
-ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
-The box clears after each DPI send, also a failed one, so one tick allows one write.
-On a mouse with two DPI presets the DPI is set on preset 1, as `ssgg mouse dpi` does.
+No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A mouse may keep a DPI
+change after unplugging (a wired Rival 3 Gen 2 does), so DPI is sent only when "The mouse may keep this DPI after
+unplugging" is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses
+without `--yes`. The box clears after each DPI send, also a failed one, so one tick allows one write.
+
+`GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
+(the preset one DPI value sets, or `null`), `zone_count` and `notice` (the test-status text `ssgg mouse` prints).
+The tab shows the preset sentence only when `dpi_preset` is set, and the notice under the settings; it never
+checks product IDs itself.
 
 ### Device control panel (`ssgg-gui`)
 

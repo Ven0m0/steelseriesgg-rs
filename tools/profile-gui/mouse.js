@@ -1,8 +1,9 @@
 // Mouse tab: DPI, polling rate, LED colour and, on a wireless model, battery. Like headset.js it appears only when
 // `ssgg-gui` served the page and opened a supported mouse. Plain script (not a module) for the same reason app.js
 // is. A mouse cannot report its settings, so nothing is marked until a value is set from this tab. No save command is
-// sent, but a wired Rival 3 Gen 2 keeps a DPI change after unplugging, so DPI is sent only with the confirm box ticked
-// (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`).
+// sent, but a mouse may keep a DPI change after unplugging, so DPI is sent only with the confirm box ticked (the
+// server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). What the tab says about one model comes
+// from the server's `capabilities` (DPI preset, zone count, test-status notice), never from product ID checks here.
 'use strict';
 
 (function () {
@@ -14,6 +15,14 @@
     Object.assign(el, props);
     for (const child of children || []) el.append(child);
     return el;
+  }
+
+  // The preset sentence shows only on a mouse that keeps several DPI presets (capabilities.dpi_preset).
+  function dpiHint(preset) {
+    const presetLine = Number.isInteger(preset)
+      ? ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`
+      : '';
+    return `The range and step depend on the model; a value outside them is refused.${presetLine} The box clears after each DPI send, also a failed one.`;
   }
 
   function mark(buttons, value) {
@@ -42,6 +51,7 @@
       return false;
     }
     const call = (path, body) => live.call(token, path, body);
+    const caps = info.capabilities || {};
     const pid = `1038:${info.product_id.toString(16).toUpperCase().padStart(4, '0')}`;
     const result = node('p', { className: 'mono note' });
     result.setAttribute('aria-live', 'polite');
@@ -120,7 +130,7 @@
         node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI presets' }, dpiButtons),
         node('div', { className: 'hs-line' }, [dpiInput, dpiSet]),
         node('label', { className: 'hs-persist' }, [dpiConfirm, ' The mouse may keep this DPI after unplugging']),
-        node('span', { className: 'hint', textContent: 'A wired Rival 3 Gen 2 keeps a DPI change in place of its stages, which cannot be read back first; other models untested. On a mouse with two DPI presets this sets preset 1: the pointer speed changes only while preset 1 is active. The range and step depend on the model; a value outside them is refused. The box clears after each DPI send, also a failed one.' }),
+        node('span', { className: 'hint', textContent: dpiHint(caps.dpi_preset) }),
       ]),
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Polling rate' }),
@@ -130,7 +140,7 @@
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Colour' }),
         node('div', { className: 'hs-line' }, [colorPick, colorText, colorSet, colorOff]),
-        node('span', { className: 'hint', textContent: 'One steady colour on every LED zone.' }),
+        node('span', { className: 'hint', textContent: caps.zone_count > 0 ? `One steady colour on all ${caps.zone_count} LED zones.` : 'One steady colour on every LED zone.' }),
       ]),
     ];
 
@@ -143,7 +153,8 @@
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
-      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml, and the buttons are never changed. On a wired Rival 3 Gen 2, colour and polling rate return to the mouse\'s own when it is unplugged and DPI stays; other models untested.' }),
+      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml, and the buttons are never changed.' }),
+      ...(caps.notice ? [node('p', { className: 'note', textContent: caps.notice })] : []),
     ]));
 
     headset.wireTabs(doc, tabs);

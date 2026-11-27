@@ -2064,7 +2064,10 @@ function stubServer(answers) {
     },
   };
 }
-const MOUSE_INFO = { name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null };
+const MOUSE_INFO = {
+  name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
+  capabilities: { dpi_preset: null, zone_count: 3, notice: 'Modern-family test status' },
+};
 async function mountMouse(info = MOUSE_INFO, answers = {}) {
   const page = deviceDoc();
   const server = stubServer({
@@ -2123,6 +2126,20 @@ ok('a failed DPI send also clears the confirm box', async () => {
   await settle();
   return m.sent('/api/mouse/dpi').length === 1 && box.checked === false && m.message().includes('not changed')
     && !m.button('800').classList.contains('active');
+});
+ok('the preset sentence, zone count and notice come from capabilities, not from the model', async () => {
+  const stages = await mountMouse();
+  const presets = await mountMouse({
+    ...MOUSE_INFO, name: 'Any mouse', product_id: 0x1724,
+    capabilities: { dpi_preset: 1, zone_count: 8, notice: 'Preset-family test status' },
+  });
+  const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
+  const text = (m) => m.panel.textContent;
+  return !text(stages).includes('preset 1') && text(stages).includes('all 3 LED zones')
+    && text(stages).includes('Modern-family test status')
+    && text(presets).includes('sets preset 1') && text(presets).includes('all 8 LED zones')
+    && text(presets).includes('Preset-family test status')
+    && bare.mounted && text(bare).includes('every LED zone') && !text(bare).includes('preset 1');
 });
 ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
   const m = await mountMouse();

@@ -572,10 +572,17 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
             warn!("could not read the battery of {}: {e}", mouse.name);
             None
         });
+        // What the page may say about this model comes from its protocol, not from product ID checks in the page.
+        let protocol = crate::devices::mice::protocol_for(mouse.product_id);
         Ok::<_, Error>(serde_json::json!({
             "name": mouse.name,
             "product_id": mouse.product_id,
             "battery_percent": battery,
+            "capabilities": {
+                "dpi_preset": protocol.and_then(|protocol| protocol.dpi_preset()),
+                "zone_count": protocol.map_or(0, |protocol| protocol.zone_count()),
+                "notice": protocol.map(|protocol| protocol.notice()),
+            },
         }))
     })
     .await;
@@ -1244,6 +1251,10 @@ mod tests {
         assert!(info.starts_with("HTTP/1.1 200"), "{info}");
         assert!(info.contains("\"battery_percent\":null"), "{info}");
         assert!(info.contains("Sleepy Aerox"), "{info}");
+        assert!(
+            info.contains("\"dpi_preset\":null") && info.contains("\"zone_count\":") && info.contains("rivalcfg"),
+            "the Modern family's capabilities and notice: {info}"
+        );
         assert!(poll.starts_with("HTTP/1.1 200"), "settings still work: {poll}");
         assert!(no_token_info.starts_with("HTTP/1.1 403"), "{no_token_info}");
         assert!(no_token_poll.starts_with("HTTP/1.1 403"), "{no_token_poll}");
