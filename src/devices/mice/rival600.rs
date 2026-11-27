@@ -36,13 +36,35 @@ const DPI_MIN: u16 = 100;
 const DPI_MAX: u16 = 12000;
 const DPI_STEP: u16 = 100;
 /// Preset that `ssgg mouse dpi` sets: rivalcfg's `sensitivity1`.
-const DPI_PRESET: u8 = 1;
+pub const DPI_PRESET: u8 = 1;
 /// Polling rates in Hz and their codes.
 const POLL_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
 
-/// Whether `product_id` is a Rival 600 variant.
-pub fn is_rival600(product_id: u16) -> bool {
-    matches!(product_id, RIVAL_600 | RIVAL_600_DOTA_2)
+/// A product ID that takes rivalcfg's `rival600` commands, and what `ssgg mouse` says about its test status.
+#[derive(Debug)]
+pub struct Rival600Model {
+    pub product_id: u16,
+    pub notice: &'static str,
+}
+
+/// Every product ID served by [`Rival600Mouse`]. A new variant is a new row here, not a new code branch.
+pub const MODELS: &[Rival600Model] = &[
+    Rival600Model {
+        product_id: RIVAL_600,
+        notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
+                 Hz, colour of all LEDs, and --zone 1 and 8 ([EXPERIMENTAL]: --zone 2 to 7). ssgg sends no save \
+                 command: after a replug the mouse comes back with its own stored DPI and lighting.",
+    },
+    Rival600Model {
+        product_id: RIVAL_600_DOTA_2,
+        notice: "[EXPERIMENTAL] Rival 600 Dota 2 Edition: the commands come from rivalcfg and were tested only on the \
+                 Rival 600 (0x1724). ssgg sends no save command; whether this mouse keeps a setting after unplugging \
+                 is untested.",
+    },
+];
+
+pub fn model_for(product_id: u16) -> Option<&'static Rival600Model> {
+    MODELS.iter().find(|model| model.product_id == product_id)
 }
 
 pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
@@ -260,7 +282,7 @@ mod tests {
     #[test]
     fn both_pids_are_named_mice() {
         for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
-            assert!(is_rival600(pid));
+            assert!(model_for(pid).is_some());
             assert_eq!(device_type_from_product_id(pid), DeviceType::Mouse);
             assert!(device_name_from_product_id(pid).starts_with("Rival 600"));
             assert_eq!(
@@ -269,7 +291,36 @@ mod tests {
                 "{pid:#06x}: `--zone` takes zones 1 to 8"
             );
         }
-        assert!(!is_rival600(RIVAL_5));
+        assert!(model_for(RIVAL_5).is_none());
+    }
+
+    #[test]
+    fn behaviour_comes_from_the_protocol_not_the_product_id() {
+        use crate::devices::mice::{MouseProtocol, protocol_for};
+
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            let protocol = protocol_for(pid).expect("a Rival 600 PID has a protocol");
+            assert!(matches!(protocol, MouseProtocol::Rival600(_)), "{pid:#06x}");
+            assert_eq!(protocol.control_interface(), CONTROL_INTERFACE);
+            assert_eq!(protocol.dpi_preset(), Some(DPI_PRESET));
+        }
+        assert!(
+            !protocol_for(RIVAL_600)
+                .expect("Rival 600")
+                .notice()
+                .contains("[EXPERIMENTAL] Rival 600")
+        );
+        assert!(
+            protocol_for(RIVAL_600_DOTA_2)
+                .expect("Dota 2")
+                .notice()
+                .starts_with("[EXPERIMENTAL]")
+        );
+
+        let modern = protocol_for(RIVAL_3_GEN_2).expect("a Modern-family PID has a protocol");
+        assert!(matches!(modern, MouseProtocol::Modern(_)));
+        assert_eq!(modern.dpi_preset(), None, "one DPI value replaces the stages there");
+        assert!(protocol_for(0x0000).is_none());
     }
 
     #[test]

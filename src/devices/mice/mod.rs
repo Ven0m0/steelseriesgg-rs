@@ -95,18 +95,69 @@ pub trait Mouse: Device {
     }
 }
 
+/// The command set a supported mouse takes, with its model data. Callers ask it for a behaviour (interface, zone
+/// count, DPI preset, notice) instead of testing product IDs, so a new model is a table row, not a new branch.
+#[derive(Clone, Copy, Debug)]
+pub enum MouseProtocol {
+    /// rivalcfg's Modern family ([`modern`]).
+    Modern(&'static modern::MouseModel),
+    /// rivalcfg's `rival600` profile ([`rival600`]).
+    Rival600(&'static rival600::Rival600Model),
+}
+
+/// What `ssgg mouse` says about the Modern family's test status.
+const MODERN_NOTICE: &str = "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a \
+     wired Rival 3 Gen 2 (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI \
+     stages after unplugging (they cannot be read back first); colour and polling rate return to its own.";
+
+impl MouseProtocol {
+    /// USB interface that takes the commands.
+    pub fn control_interface(&self) -> i32 {
+        match self {
+            Self::Modern(model) => model.interface_number,
+            Self::Rival600(_) => rival600::CONTROL_INTERFACE,
+        }
+    }
+
+    /// Number of LED zones `set_zone_color` takes.
+    pub fn zone_count(&self) -> u8 {
+        match self {
+            Self::Modern(model) => model.spec.zone_count,
+            Self::Rival600(_) => crate::devices::hid_reports::Rival600ColorCommand::LED_COUNT,
+        }
+    }
+
+    /// The preset that one DPI value sets on a mouse that keeps several DPI presets and switches them with a button
+    /// (the pointer speed changes only while that preset is active); `None` where one value replaces the stages.
+    pub fn dpi_preset(&self) -> Option<u8> {
+        match self {
+            Self::Modern(_) => None,
+            Self::Rival600(_) => Some(rival600::DPI_PRESET),
+        }
+    }
+
+    /// What `ssgg mouse` tells the user about the model's hardware test status.
+    pub fn notice(&self) -> &'static str {
+        match self {
+            Self::Modern(_) => MODERN_NOTICE,
+            Self::Rival600(model) => model.notice,
+        }
+    }
+}
+
+/// The command set `product_id` takes; `None` for a product ID no mouse driver serves.
+pub fn protocol_for(product_id: u16) -> Option<MouseProtocol> {
+    rival600::model_for(product_id)
+        .map(MouseProtocol::Rival600)
+        .or_else(|| modern::model_for(product_id).map(MouseProtocol::Modern))
+}
+
 /// Number of LED zones `set_zone_color` takes for a supported mouse; 0 for every other product ID.
 pub fn zone_count(product_id: u16) -> u8 {
-    if rival600::is_rival600(product_id) {
-        return crate::devices::hid_reports::Rival600ColorCommand::LED_COUNT;
-    }
-    modern::model_for(product_id).map_or(0, |model| model.spec.zone_count)
+    protocol_for(product_id).map_or(0, |protocol| protocol.zone_count())
 }
 
 /// USB interface that takes a supported mouse's commands; `None` for every other product ID.
 pub fn control_interface(product_id: u16) -> Option<i32> {
-    if rival600::is_rival600(product_id) {
-        return Some(rival600::CONTROL_INTERFACE);
-    }
-    modern::model_for(product_id).map(|model| model.interface_number)
+    protocol_for(product_id).map(|protocol| protocol.control_interface())
 }

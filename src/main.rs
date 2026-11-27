@@ -25,8 +25,9 @@ use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::nova7::HARDWARE_CONFIRMED;
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::mice::modern::model_for as mouse_model;
-use steelseries_gg::devices::mice::rival600::is_rival600;
-use steelseries_gg::devices::mice::{PollRateReadback, SettingAck, zone_count as mouse_zone_count};
+use steelseries_gg::devices::mice::{
+    PollRateReadback, SettingAck, protocol_for as mouse_protocol_for, zone_count as mouse_zone_count,
+};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType, KeyAddress, KeyId,
     diagnostics::{init_global_diagnostics, with_global_diagnostics},
@@ -501,30 +502,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         .ok_or_else(|| Error::Other("No supported mouse found".to_string()))?;
 
     println!("Using mouse: {}", mouse_info.name);
-    if mouse_info.product_id == steelseries_gg::devices::product_ids::RIVAL_600 {
-        eprintln!(
-            "{}",
-            "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 Hz, \
-             colour of all LEDs, and --zone 1 and 8 ([EXPERIMENTAL]: --zone 2 to 7). ssgg sends no save command: \
-             after a replug the mouse comes back with its own stored DPI and lighting."
-                .yellow()
-        );
-    } else if is_rival600(mouse_info.product_id) {
-        eprintln!(
-            "{}",
-            "[EXPERIMENTAL] Rival 600 Dota 2 Edition: the commands come from rivalcfg and were tested only on the \
-             Rival 600 (0x1724). ssgg sends no save command; whether this mouse keeps a setting after unplugging is \
-             untested."
-                .yellow()
-        );
-    } else {
-        eprintln!(
-            "{}",
-            "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a wired Rival 3 Gen 2 \
-             (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI stages after \
-             unplugging (they cannot be read back first); colour and polling rate return to its own."
-                .yellow()
-        );
+    let protocol = mouse_protocol_for(mouse_info.product_id);
+    if let Some(protocol) = protocol {
+        eprintln!("{}", protocol.notice().yellow());
     }
     warn_if_gg_engine_running();
 
@@ -539,8 +519,8 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         MouseAction::Dpi { values, active, .. } => match values.as_slice() {
             [value] if active == 1 => {
                 mouse.set_dpi(*value)?;
-                if is_rival600(mouse_info.product_id) {
-                    println!("DPI request sent ({value}, preset 1; it shows while preset 1 is active).");
+                if let Some(preset) = protocol.and_then(|protocol| protocol.dpi_preset()) {
+                    println!("DPI request sent ({value}, preset {preset}; it shows while preset {preset} is active).");
                 } else {
                     println!("DPI request sent ({}).", value);
                 }

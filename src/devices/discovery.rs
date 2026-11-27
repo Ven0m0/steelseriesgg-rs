@@ -14,9 +14,9 @@ use super::keyboards::apex_pro_tkl_2023::ApexProTkl2023;
 pub use super::keyboards::models::KeyboardClass;
 use super::keyboards::models::keyboard_model;
 use super::keyboards::{GenericKeyboard, Keyboard};
-use super::mice::modern::{ModernMouse, model_for as mouse_model};
-use super::mice::rival600::{Rival600Mouse, is_rival600};
-use super::mice::{self, Mouse};
+use super::mice::modern::ModernMouse;
+use super::mice::rival600::Rival600Mouse;
+use super::mice::{self, Mouse, MouseProtocol};
 use super::{
     DeviceInfo, DeviceType, STEELSERIES_CONTROL_USAGE_PAGE, device_name_from_product_id, device_type_from_product_id,
 };
@@ -563,17 +563,16 @@ impl DeviceManager {
             )));
         }
         reject_detect_only(info)?;
-        if is_rival600(info.product_id) {
-            let hid_device = self.open_device(info)?;
-            return Ok(Box::new(Rival600Mouse::new(info.clone(), hid_device)));
-        }
-        let model = mouse_model(info.product_id).ok_or(Error::UnsupportedDevice {
+        let protocol = mice::protocol_for(info.product_id).ok_or(Error::UnsupportedDevice {
             vendor_id: info.vendor_id,
             product_id: info.product_id,
         })?;
 
         let hid_device = self.open_device(info)?;
-        Ok(Box::new(ModernMouse::new(info.clone(), hid_device, model)))
+        Ok(match protocol {
+            MouseProtocol::Modern(model) => Box::new(ModernMouse::new(info.clone(), hid_device, model)),
+            MouseProtocol::Rival600(_) => Box::new(Rival600Mouse::new(info.clone(), hid_device)),
+        })
     }
 
     // === Hot-plug monitoring methods ===
