@@ -95,6 +95,14 @@ pub trait Mouse: Device {
     }
 }
 
+/// Number of LED zones `set_zone_color` takes for a supported mouse; 0 for every other product ID.
+pub fn zone_count(product_id: u16) -> u8 {
+    if rival600::is_rival600(product_id) {
+        return crate::devices::hid_reports::Rival600ColorCommand::LED_COUNT;
+    }
+    modern::model_for(product_id).map_or(0, |model| model.spec.zone_count)
+}
+
 /// USB interface that takes a supported mouse's commands; `None` for every other product ID.
 pub fn control_interface(product_id: u16) -> Option<i32> {
     if rival600::is_rival600(product_id) {

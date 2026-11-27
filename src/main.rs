@@ -25,7 +25,8 @@ use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::nova7::HARDWARE_CONFIRMED;
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::mice::modern::model_for as mouse_model;
-use steelseries_gg::devices::mice::{PollRateReadback, SettingAck};
+use steelseries_gg::devices::mice::rival600::is_rival600;
+use steelseries_gg::devices::mice::{PollRateReadback, SettingAck, zone_count as mouse_zone_count};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType, KeyAddress, KeyId,
     diagnostics::{init_global_diagnostics, with_global_diagnostics},
@@ -503,8 +504,17 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
     if mouse_info.product_id == steelseries_gg::devices::product_ids::RIVAL_600 {
         eprintln!(
             "{}",
-            "Rival 600 commands come from rivalcfg; DPI preset 1, polling rate and colour are confirmed on hardware. \
-             ssgg sends no save command; whether this mouse keeps a DPI change after unplugging is untested."
+            "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 500 and 1000 Hz, \
+             colour of all LEDs. [EXPERIMENTAL]: 125 and 250 Hz, one LED with --zone. ssgg sends no save command; \
+             whether this mouse keeps a setting after unplugging is untested."
+                .yellow()
+        );
+    } else if is_rival600(mouse_info.product_id) {
+        eprintln!(
+            "{}",
+            "[EXPERIMENTAL] Rival 600 Dota 2 Edition: the commands come from rivalcfg and were tested only on the \
+             Rival 600 (0x1724). ssgg sends no save command; whether this mouse keeps a setting after unplugging is \
+             untested."
                 .yellow()
         );
     } else {
@@ -529,7 +539,11 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         MouseAction::Dpi { values, active, .. } => match values.as_slice() {
             [value] if active == 1 => {
                 mouse.set_dpi(*value)?;
-                println!("DPI request sent ({}).", value);
+                if is_rival600(mouse_info.product_id) {
+                    println!("DPI request sent ({value}, preset 1; it shows while preset 1 is active).");
+                } else {
+                    println!("DPI request sent ({}).", value);
+                }
             }
             _ => {
                 let index = active_stage_index(active, values.len())?;
@@ -550,7 +564,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             color,
             zone: Some(zone),
         } => {
-            let zones = mouse_model(mouse_info.product_id).map_or(0, |model| model.spec.zone_count);
+            let zones = mouse_zone_count(mouse_info.product_id);
             mouse.set_zone_color(zone_index(zone, zones)?, require_color(&color)?)?;
             println!("Colour request sent for zone {zone} of {zones} ({color}).");
         }
@@ -568,7 +582,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                     ),
                 }
             } else {
-                println!("Firmware: not queried (only the wired models without a wireless mode are)");
+                println!(
+                    "Firmware: not queried (ssgg queries it only on wired Modern-family mice without a wireless mode)"
+                );
             }
             if poll_rate {
                 if model.and_then(|model| model.poll_rate_query()).is_some() {
@@ -586,7 +602,8 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                     }
                 } else {
                     println!(
-                        "Polling rate (read back, EXPERIMENTAL): not queried (only the wired models without a wireless mode are)"
+                        "Polling rate (read back, EXPERIMENTAL): not queried (ssgg queries it only on wired \
+                         Modern-family mice without a wireless mode)"
                     );
                 }
             }

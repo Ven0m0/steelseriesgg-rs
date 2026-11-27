@@ -1484,6 +1484,20 @@ mod tests {
     }
 
     #[test]
+    fn rival_600_takes_its_commands_on_interface_0_only() {
+        use super::super::product_ids::{RIVAL_600, RIVAL_600_DOTA_2};
+
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            // The Rival 600 seen on Linux: interface 0 is the vendor page 0xFFC0, interfaces 1 and 2 are pointer
+            // and keyboard collections (usage page 0x0001).
+            assert!(control_score(0xFFC0, 0, pid, DeviceType::Mouse).is_some(), "{pid:#06x}");
+            assert_eq!(control_score(0x0001, 1, pid, DeviceType::Mouse), None, "{pid:#06x}");
+            assert_eq!(control_score(0x0001, 2, pid, DeviceType::Mouse), None, "{pid:#06x}");
+            assert_eq!(control_score(0xFFC0, 3, pid, DeviceType::Mouse), None, "{pid:#06x}");
+        }
+    }
+
+    #[test]
     fn mice_are_listed_once_and_never_as_keyboards_or_headsets() {
         use super::super::product_ids::AEROX_9_WIRELESS_DONGLE;
 

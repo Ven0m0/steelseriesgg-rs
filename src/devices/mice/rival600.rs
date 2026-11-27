@@ -3,12 +3,13 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent, so every setting lasts until the mouse is unplugged. Button mapping (`31 00`) is not implemented:
-//! it rewrites all seven buttons at once and cannot keep a binding made in SteelSeries GG.
+//! never sent; whether the mouse keeps a setting after unplugging is untested. Button mapping (`31 00`) is not
+//! implemented: it rewrites all seven buttons at once and cannot keep a binding made in SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux, 2026-11-25 (owner present): DPI preset 1 at 400, 3200 and 800
 //! changed the pointer speed; polling rate 500 and 1000 Hz measured as 500 and 997-999 Hz movement reports;
-//! a steady colour lit all eight LEDs. DPI preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! a steady colour lit all eight LEDs. DPI preset 2, 125 and 250 Hz, one LED on its own (`set_zone_color`, the same
+//! frame `set_color` sends once per LED) and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -165,6 +166,14 @@ impl Mouse for Rival600Mouse {
         Ok(())
     }
 
+    /// [EXPERIMENTAL] One LED (0-7: wheel, logo, left/right strip top, middle, bottom); the frame `set_color`
+    /// sends for that LED, untested on its own.
+    fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
+        let command = Rival600ColorCommand { led: zone, color };
+        command.validate()?;
+        self.send(&command, true)
+    }
+
     fn battery_level(&mut self) -> Result<Option<u8>> {
         Ok(None)
     }
@@ -250,6 +259,11 @@ mod tests {
             assert!(is_rival600(pid));
             assert_eq!(device_type_from_product_id(pid), DeviceType::Mouse);
             assert!(device_name_from_product_id(pid).starts_with("Rival 600"));
+            assert_eq!(
+                crate::devices::mice::zone_count(pid),
+                8,
+                "{pid:#06x}: `--zone` takes LEDs 1 to 8"
+            );
         }
         assert!(!is_rival600(RIVAL_5));
     }
