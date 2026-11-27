@@ -321,9 +321,9 @@ mod tests {
         assert!(matches!(modern, MouseProtocol::Modern(_)));
         assert_eq!(modern.dpi_preset(), None, "one DPI value replaces the stages there");
         assert!(protocol_for(0x0000).is_none());
-        assert!(!protocol_for(RIVAL_600).expect("Rival 600").reads_firmware());
+        assert!(!protocol_for(RIVAL_600).expect("Rival 600").can_read_firmware());
         assert!(
-            modern.reads_firmware(),
+            modern.can_read_firmware(),
             "a wired-only Modern model asks for its firmware"
         );
     }

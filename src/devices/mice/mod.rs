@@ -107,11 +107,13 @@ pub enum MouseProtocol {
 
 /// What `ssgg mouse` says about the Modern family's test status.
 const MODERN_NOTICE: &str = "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a \
-     wired Rival 3 Gen 2 (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI \
-     stages after unplugging (they cannot be read back first); colour and polling rate return to its own.";
+     wired Rival 3 Gen 2 (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its \
+     DPI stages after unplugging (they cannot be read back first); colour and polling rate return to its own.";
 
 impl MouseProtocol {
-    /// USB interface that takes the commands.
+    /// The USB interface that `ssgg` sends this mouse's commands to; the mouse ignores them on its other
+    /// interfaces. From rivalcfg's model data (Modern family) and its `rival600` profile; interface 0 seen on a
+    /// Rival 600 `0x1724` (Linux, 2026-11-25).
     pub fn control_interface(&self) -> i32 {
         match self {
             Self::Modern(model) => model.interface_number,
@@ -119,7 +121,8 @@ impl MouseProtocol {
         }
     }
 
-    /// Number of LED zones `set_zone_color` takes.
+    /// How many LED zones `ssgg mouse color --zone` can address, one by one. From rivalcfg's model data; on the
+    /// Rival 600 `0x1724` zones 1 and 8 were seen alone (2026-11-27), the others are `[EXPERIMENTAL]`.
     pub fn zone_count(&self) -> u8 {
         match self {
             Self::Modern(model) => model.spec.zone_count,
@@ -127,8 +130,9 @@ impl MouseProtocol {
         }
     }
 
-    /// The preset that one DPI value sets on a mouse that keeps several DPI presets and switches them with a button
-    /// (the pointer speed changes only while that preset is active); `None` where one value replaces the stages.
+    /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
+    /// with its DPI button: the new speed shows only while that preset is active. `None` on a mouse where one value
+    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (2026-11-25).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
@@ -136,16 +140,19 @@ impl MouseProtocol {
         }
     }
 
-    /// Whether `ssgg mouse info` asks the mouse for its firmware version (`Mouse::firmware_version`).
-    pub fn reads_firmware(&self) -> bool {
+    /// `ssgg mouse info` can ask this mouse for its firmware version. Confirmed on the wired Rival 3 Gen 2
+    /// `0x1870` (2026-11-17); `[EXPERIMENTAL]` on the other wired-only Modern models; `false` where no query is known.
+    pub fn can_read_firmware(&self) -> bool {
         match self {
             Self::Modern(model) => model.firmware_query().is_some(),
             Self::Rival600(_) => false,
         }
     }
 
-    /// Whether `ssgg mouse info --poll-rate` asks the mouse for its polling rate (`Mouse::poll_rate_readback`).
-    pub fn reads_poll_rate(&self) -> bool {
+    /// `ssgg mouse info --poll-rate` can read the polling rate back from this mouse. Confirmed on the wired Rival 3
+    /// Gen 2 `0x1870` (2026-11-17); `[EXPERIMENTAL]` on the other wired-only Modern models; `false` where no query is
+    /// known.
+    pub fn can_read_poll_rate(&self) -> bool {
         match self {
             Self::Modern(model) => model.poll_rate_query().is_some(),
             Self::Rival600(_) => false,

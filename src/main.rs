@@ -550,7 +550,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             println!("USB id: {:04x}:{:04x}", mouse_info.vendor_id, mouse_info.product_id);
             // Support is checked here, before anything is sent, so a read or write failure below ends the command
             // with an error instead of a printed line.
-            if protocol.is_some_and(|protocol| protocol.reads_firmware()) {
+            if protocol.is_some_and(|protocol| protocol.can_read_firmware()) {
                 match mouse.firmware_version()? {
                     Some(version) => println!("Firmware: {version}"),
                     None => println!(
@@ -563,7 +563,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                 );
             }
             if poll_rate {
-                if protocol.is_some_and(|protocol| protocol.reads_poll_rate()) {
+                if protocol.is_some_and(|protocol| protocol.can_read_poll_rate()) {
                     match mouse.poll_rate_readback()? {
                         Some(PollRateReadback { reply, hz }) => {
                             match hz {
