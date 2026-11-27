@@ -74,6 +74,7 @@ zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPE
 No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A wired Rival 3 Gen 2
 keeps a DPI change after unplugging, so DPI is sent only when "The mouse may keep this DPI after unplugging" is
 ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
+On a mouse with two DPI presets the DPI is set on preset 1, as `ssgg mouse dpi` does.
 
 ### Device control panel (`ssgg-gui`)
 

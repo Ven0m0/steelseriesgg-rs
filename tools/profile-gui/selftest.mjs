@@ -2058,17 +2058,19 @@ function stubServer(answers) {
       async call(_token, path, body) {
         sent.push({ path, body });
         if (!(path in answers)) throw new Error(`no stub answer for ${path}`);
+        if (answers[path] instanceof Error) throw answers[path];
         return answers[path];
       },
     },
   };
 }
 const MOUSE_INFO = { name: 'Rival 600', product_id: 0x1724, battery_percent: null };
-async function mountMouse(info = MOUSE_INFO) {
+async function mountMouse(info = MOUSE_INFO, answers = {}) {
   const page = deviceDoc();
   const server = stubServer({
     '/api/status': { mouse: info.name }, '/api/mouse': info,
     '/api/mouse/dpi': { ok: true }, '/api/mouse/poll-rate': { ok: true }, '/api/mouse/color': { ok: true },
+    ...answers,
   });
   mouseSandbox.SsggLive = server.live;
   mouseSandbox.SsggHeadset = headset;
@@ -2164,6 +2166,49 @@ ok('with a headset and a mouse, each tab button switches the view with one handl
     && !page.buttons.mouseView.hidden && onMouse && onHeadset
     && page.buttons.mouseView.getAttribute('aria-pressed') === 'false';
 }, () => 'click handlers per tab button and view switching');
+ok('a refused setting shows the server message and leaves its button unmarked', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/poll-rate': new Error('250 Hz is not a polling rate') });
+  m.button('250 Hz').click();
+  await settle();
+  return m.message().includes('not changed') && m.message().includes('250 Hz is not a polling rate')
+    && m.sent('/api/mouse/poll-rate').length === 1
+    && ['125 Hz', '250 Hz', '500 Hz', '1000 Hz'].every((text) => !m.button(text).classList.contains('active'));
+});
+ok('a colour picked in the picker is copied into the hex field', async () => {
+  const m = await mountMouse();
+  const picker = m.panel.querySelectorAll('input').find((input) => input.type === 'color');
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  picker.value = '#12ab9f';
+  picker.dispatch('input');
+  return text.value === '12AB9F' && m.sent('/api/mouse/color').length === 0;
+});
+ok('a headset with status polls once when its tab is opened, and not when the Mouse tab is', async () => {
+  const page = deviceDoc();
+  const headsetServer = stubServer({
+    '/api/status': { headset: 'Arctis Nova 7 Gen 2', mouse: 'Rival 600' },
+    '/api/headset': {
+      name: 'Arctis Nova 7 Gen 2', product_id: 0x227E, saved: {},
+      capabilities: { status: true, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
+    },
+    '/api/headset/status': { connected: true, charging: false, battery_percent: 80, chat_mix: null },
+  });
+  headsetSandbox.SsggLive = headsetServer.live;
+  // The 500 ms status timer never fires here, so only a tab click can start a poll.
+  headsetSandbox.setInterval = () => 0;
+  await headset.mount(page.doc);
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 600' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggHeadset = headset;
+  await mouse.mount(page.doc);
+  const polls = () => headsetServer.sent.filter((call) => call.path === '/api/headset/status').length;
+  // A click handler starts the poll at once (the stub records the call before its first await).
+  const before = polls();
+  page.buttons.headsetView.click();
+  const afterHeadset = polls();
+  page.buttons.mouseView.click();
+  const afterMouse = polls();
+  await settle();
+  return afterHeadset === before + 1 && afterMouse === afterHeadset && page.views.headsetView.hidden;
+}, () => 'status polls before, after the Headset tab and after the Mouse tab');
 
 if (process.env.SSGG_GUI_DIR) {
   // A copy that is not smaller means the minifier did not run, and the run above proved nothing about it.
