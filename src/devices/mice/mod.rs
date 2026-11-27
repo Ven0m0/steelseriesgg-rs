@@ -136,6 +136,22 @@ impl MouseProtocol {
         }
     }
 
+    /// Whether `ssgg mouse info` asks the mouse for its firmware version (`Mouse::firmware_version`).
+    pub fn reads_firmware(&self) -> bool {
+        match self {
+            Self::Modern(model) => model.firmware_query().is_some(),
+            Self::Rival600(_) => false,
+        }
+    }
+
+    /// Whether `ssgg mouse info --poll-rate` asks the mouse for its polling rate (`Mouse::poll_rate_readback`).
+    pub fn reads_poll_rate(&self) -> bool {
+        match self {
+            Self::Modern(model) => model.poll_rate_query().is_some(),
+            Self::Rival600(_) => false,
+        }
+    }
+
     /// What `ssgg mouse` tells the user about the model's hardware test status.
     pub fn notice(&self) -> &'static str {
         match self {

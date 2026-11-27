@@ -24,10 +24,7 @@ use steelseries_gg::config::Config;
 use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::nova7::HARDWARE_CONFIRMED;
 use steelseries_gg::devices::keyboards::Keyboard;
-use steelseries_gg::devices::mice::modern::model_for as mouse_model;
-use steelseries_gg::devices::mice::{
-    PollRateReadback, SettingAck, protocol_for as mouse_protocol_for, zone_count as mouse_zone_count,
-};
+use steelseries_gg::devices::mice::{PollRateReadback, SettingAck, protocol_for as mouse_protocol_for};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType, KeyAddress, KeyId,
     diagnostics::{init_global_diagnostics, with_global_diagnostics},
@@ -544,7 +541,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             color,
             zone: Some(zone),
         } => {
-            let zones = mouse_zone_count(mouse_info.product_id);
+            let zones = protocol.map_or(0, |protocol| protocol.zone_count());
             mouse.set_zone_color(zone_index(zone, zones)?, require_color(&color)?)?;
             println!("Colour request sent for zone {zone} of {zones} ({color}).");
         }
@@ -553,8 +550,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             println!("USB id: {:04x}:{:04x}", mouse_info.vendor_id, mouse_info.product_id);
             // Support is checked here, before anything is sent, so a read or write failure below ends the command
             // with an error instead of a printed line.
-            let model = mouse_model(mouse_info.product_id);
-            if model.and_then(|model| model.firmware_query()).is_some() {
+            if protocol.is_some_and(|protocol| protocol.reads_firmware()) {
                 match mouse.firmware_version()? {
                     Some(version) => println!("Firmware: {version}"),
                     None => println!(
@@ -567,7 +563,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                 );
             }
             if poll_rate {
-                if model.and_then(|model| model.poll_rate_query()).is_some() {
+                if protocol.is_some_and(|protocol| protocol.reads_poll_rate()) {
                     match mouse.poll_rate_readback()? {
                         Some(PollRateReadback { reply, hz }) => {
                             match hz {
