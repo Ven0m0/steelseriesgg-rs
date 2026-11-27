@@ -53,9 +53,10 @@ Colour and brightness are not saved to the device state store, unlike `ssgg rgb`
 
 ### Headset tab (`ssgg-gui`)
 
-When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does), a **Keyboard / Headset** tab bar
-appears in the header (with a mouse, also a **Mouse** tab; see below). The headset tab (`headset.js`) shows connection, battery and the ChatMix dial, polled every
-500 ms while the tab is open and the browser tab is visible, and sets sidetone, mic volume and auto-off through
+When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does) or a mouse (see below), a tab bar
+with **Keyboard** and the **Headset** and/or **Mouse** tab appears in the header. The headset tab (`headset.js`)
+shows connection, battery and the ChatMix dial, polled every 500 ms while the tab is open and the browser tab is
+visible, and sets sidetone, mic volume and auto-off through
 `/api/headset/*`. Controls the model lacks are left out, using the per-model capabilities from `nova7.rs`.
 **`[EXPERIMENTAL]`**: the calls are the ones `ssgg headset` sends.
 
@@ -74,6 +75,7 @@ zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPE
 No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A wired Rival 3 Gen 2
 keeps a DPI change after unplugging, so DPI is sent only when "The mouse may keep this DPI after unplugging" is
 ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
+The box clears after each DPI send, also a failed one, so one tick allows one write.
 On a mouse with two DPI presets the DPI is set on preset 1, as `ssgg mouse dpi` does.
 
 ### Device control panel (`ssgg-gui`)

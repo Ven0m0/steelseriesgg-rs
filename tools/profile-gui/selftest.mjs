@@ -2094,7 +2094,7 @@ ok('a mouse shows its tab and panel; the battery card appears only with a batter
     && !plain.panel.textContent.includes('Battery')
     && wireless.panel.textContent.includes('Battery') && wireless.panel.textContent.includes('55%');
 });
-ok('DPI is not sent while the confirm box is clear, and goes with confirm: true once it is ticked', async () => {
+ok('DPI is not sent while the confirm box is clear, goes with confirm: true once it is ticked, and a tick allows one send', async () => {
   const m = await mountMouse();
   const box = m.panel.querySelector('label.hs-persist').querySelector('input');
   const clearBefore = box.checked === false;
@@ -2106,9 +2106,23 @@ ok('DPI is not sent while the confirm box is clear, and goes with confirm: true 
   m.button('800').click();
   await settle();
   const bodies = m.sent('/api/mouse/dpi');
-  return clearBefore && refused && bodies.length === 1 && bodies[0].value === 800 && bodies[0].confirm === true
+  const clearAfter = box.checked === false;
+  m.button('1600').click();
+  await settle();
+  const once = m.sent('/api/mouse/dpi').length === 1 && m.message().includes('not sent');
+  return clearBefore && refused && clearAfter && once && bodies.length === 1 && bodies[0].value === 800
+    && bodies[0].confirm === true
     && m.button('800').classList.contains('active') && m.button('800').getAttribute('aria-pressed') === 'true'
     && !m.button('1600').classList.contains('active') && m.button('1600').getAttribute('aria-pressed') === 'false';
+});
+ok('a failed DPI send also clears the confirm box', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/dpi': new Error('no answer from the mouse') });
+  const box = m.panel.querySelector('label.hs-persist').querySelector('input');
+  box.checked = true;
+  m.button('800').click();
+  await settle();
+  return m.sent('/api/mouse/dpi').length === 1 && box.checked === false && m.message().includes('not changed')
+    && !m.button('800').classList.contains('active');
 });
 ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
   const m = await mountMouse();
@@ -2135,7 +2149,7 @@ ok('a DPI that is not a positive whole number is refused before anything is sent
   m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
   const field = m.panel.querySelector('input');
   let sent = 0;
-  for (const value of ['0', '-400', '12.5']) {
+  for (const value of ['0', '-400', '12.5', '70000']) {
     field.value = value;
     m.button('Set').click();
     await settle();

@@ -1104,7 +1104,7 @@ mod tests {
         assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
         assert!(
             no_token_bad_colour.starts_with("HTTP/1.1 403"),
-            "the token is checked before the body: {no_token_bad_colour}"
+            "the token is checked before the body's content: {no_token_bad_colour}"
         );
         assert!(bad_colour.starts_with("HTTP/1.1 400"), "{bad_colour}");
         assert!(
@@ -1151,7 +1151,10 @@ mod tests {
             self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        fn set_poll_rate(&mut self, _hz: u16) -> Result<()> {
+        fn set_poll_rate(&mut self, hz: u16) -> Result<()> {
+            if hz == 300 {
+                return Err(Error::InvalidConfig(format!("{hz} Hz is not a polling rate")));
+            }
             Ok(())
         }
         fn set_color(&mut self, _color: Color) -> Result<()> {
@@ -1187,7 +1190,15 @@ mod tests {
         tokio::spawn(serve(listener, None, None, Some(mouse)));
         let host = format!("Host: 127.0.0.1:{port}");
 
-        let [info, poll, no_token_info, no_token_poll, unconfirmed_dpi, dpi] = tokio::task::spawn_blocking(move || {
+        let [
+            info,
+            poll,
+            no_token_info,
+            no_token_poll,
+            unconfirmed_dpi,
+            dpi,
+            refused_poll,
+        ] = tokio::task::spawn_blocking(move || {
             let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
             let token = page
                 .split("name=\"ssgg-live-token\" content=\"")
@@ -1220,6 +1231,11 @@ mod tests {
                     &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
                     "{\"value\":800,\"confirm\":true}",
                 ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":300}",
+                ),
             ]
         })
         .await
@@ -1237,6 +1253,10 @@ mod tests {
             dpi_frames.load(std::sync::atomic::Ordering::SeqCst),
             1,
             "confirm: false never reaches the mouse"
+        );
+        assert!(
+            refused_poll.starts_with("HTTP/1.1 400") && refused_poll.contains("300 Hz is not a polling rate"),
+            "a value the mouse refuses is a 400 with its message: {refused_poll}"
         );
     }
 }

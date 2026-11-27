@@ -64,14 +64,16 @@
     dpiButtons.forEach((b, i) => { b.dataset.value = String(DPI_PRESETS[i]); });
     const dpiConfirm = node('input', { type: 'checkbox', checked: false });
     async function setDpi(dpi) {
-      if (!Number.isInteger(dpi) || dpi <= 0) {
-        result.textContent = 'DPI takes a whole number';
+      if (!Number.isInteger(dpi) || dpi <= 0 || dpi > 65535) {
+        result.textContent = 'DPI takes a whole number from 1 to 65535';
         return;
       }
       if (!dpiConfirm.checked) {
         result.textContent = 'DPI not sent: tick "The mouse may keep this DPI" first';
         return;
       }
+      // One tick allows one DPI write, as one arm of the control panel's Run button allows one run.
+      dpiConfirm.checked = false;
       if (await send('/api/mouse/dpi', { value: dpi, confirm: true }, `DPI ${dpi}`)) {
         dpiInput.value = String(dpi);
         mark(dpiButtons, dpi);
@@ -118,7 +120,7 @@
         node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI presets' }, dpiButtons),
         node('div', { className: 'hs-line' }, [dpiInput, dpiSet]),
         node('label', { className: 'hs-persist' }, [dpiConfirm, ' The mouse may keep this DPI after unplugging']),
-        node('span', { className: 'hint', textContent: 'A wired Rival 3 Gen 2 keeps a DPI change in place of its stages, which cannot be read back first; other models untested. On a mouse with two DPI presets this sets preset 1: the pointer speed changes only while preset 1 is active. The range and step depend on the model; a value outside them is refused.' }),
+        node('span', { className: 'hint', textContent: 'A wired Rival 3 Gen 2 keeps a DPI change in place of its stages, which cannot be read back first; other models untested. On a mouse with two DPI presets this sets preset 1: the pointer speed changes only while preset 1 is active. The range and step depend on the model; a value outside them is refused. The box clears after each DPI send, also a failed one.' }),
       ]),
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Polling rate' }),
