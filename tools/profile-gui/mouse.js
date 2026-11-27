@@ -141,12 +141,10 @@
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
-      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml; colour and polling rate return to the mouse\'s own when it is unplugged, DPI may stay. The buttons are never changed.' }),
+      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml, and the buttons are never changed. On a wired Rival 3 Gen 2, colour and polling rate return to the mouse\'s own when it is unplugged and DPI stays; other models untested.' }),
     ]));
 
-    for (const button of tabs.querySelectorAll('button[data-view]')) {
-      button.addEventListener('click', () => headset.showView(doc, tabs, button.dataset.view));
-    }
+    headset.wireTabs(doc, tabs);
     tab.hidden = false;
     tabs.hidden = false;
     return true;

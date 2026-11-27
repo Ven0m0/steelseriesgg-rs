@@ -553,7 +553,9 @@ async fn set_headset(
 
 const NO_MOUSE: &str = "no supported mouse is connected";
 
-/// The mouse's model and battery level (`null` without a battery or a readable reply).
+/// The mouse's model and battery level (`null` without a battery or a readable reply). A failed battery query (a
+/// sleeping wireless mouse, a receiver with no mouse) is logged and answered as `null`, so the tab still offers the
+/// settings that do not need it.
 async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
@@ -566,7 +568,10 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
             .mouse
             .as_ref()
             .ok_or_else(|| Error::DeviceNotFound(NO_MOUSE.to_string()))?;
-        let battery = mouse.device.lock().battery_level()?;
+        let battery = mouse.device.lock().battery_level().unwrap_or_else(|e| {
+            warn!("could not read the battery of {}: {e}", mouse.name);
+            None
+        });
         Ok::<_, Error>(serde_json::json!({
             "name": mouse.name,
             "product_id": mouse.product_id,
@@ -1110,5 +1115,97 @@ mod tests {
             assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no mouse: {reply}");
         }
         assert!(overview.contains("\"mouse\":null"), "{overview}");
+    }
+    /// A wireless mouse that is asleep: every setting works, the battery query fails.
+    struct SleepyMouse(crate::devices::DeviceInfo);
+
+    impl crate::devices::Device for SleepyMouse {
+        fn info(&self) -> &crate::devices::DeviceInfo {
+            &self.0
+        }
+        fn device_type(&self) -> DeviceType {
+            DeviceType::Mouse
+        }
+        fn initialize(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn is_connected(&self) -> bool {
+            true
+        }
+        fn send_raw(&mut self, _data: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive_raw(&mut self, _buf: &mut [u8]) -> Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl Mouse for SleepyMouse {
+        fn set_dpi(&mut self, _dpi: u16) -> Result<()> {
+            Ok(())
+        }
+        fn set_poll_rate(&mut self, _hz: u16) -> Result<()> {
+            Ok(())
+        }
+        fn set_color(&mut self, _color: Color) -> Result<()> {
+            Ok(())
+        }
+        fn battery_level(&mut self) -> Result<Option<u8>> {
+            Err(Error::DeviceCommunication("no answer from the receiver".to_string()))
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_battery_query_still_offers_the_mouse_tab() {
+        let info = crate::devices::DeviceInfo {
+            name: std::borrow::Cow::Borrowed("Sleepy Aerox"),
+            device_type: DeviceType::Mouse,
+            vendor_id: 0x1038,
+            product_id: 0x1852,
+            interface_number: 3,
+            usage_page: 0xFFC0,
+            usage: 0x01,
+            serial_number: None,
+            manufacturer: None,
+            path: "/test/sleepy".to_string(),
+        };
+        let mouse = MouseHandle {
+            name: info.name.to_string(),
+            product_id: info.product_id,
+            device: Mutex::new(Box::new(SleepyMouse(info))),
+        };
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(serve(listener, None, None, Some(mouse)));
+        let host = format!("Host: 127.0.0.1:{port}");
+
+        let [info, poll] = tokio::task::spawn_blocking(move || {
+            let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
+            let token = page
+                .split("name=\"ssgg-live-token\" content=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or_default()
+                .to_string();
+            let authed = format!("{host}\r\nContent-Type: application/json\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1000}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+
+        assert!(info.starts_with("HTTP/1.1 200"), "{info}");
+        assert!(info.contains("\"battery_percent\":null"), "{info}");
+        assert!(info.contains("Sleepy Aerox"), "{info}");
+        assert!(poll.starts_with("HTTP/1.1 200"), "settings still work: {poll}");
     }
 }

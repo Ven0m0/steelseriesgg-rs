@@ -17,7 +17,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
-import { installFakeDom, loadApp } from './fake-dom.mjs';
+import { FakeNode, installFakeDom, loadApp } from './fake-dom.mjs';
 
 // The generator's output is a classic script that sets globalThis.SsggProducts; index.html loads it
 // before app.js, so the suite does the same before it loads app.js. vm.runInThisContext runs the file
@@ -318,6 +318,8 @@ function fnBody(src, header) {
 console.log('model names, product IDs and feature sets imported from Rust');
 const REPO = `${import.meta.dirname}/../..`;
 const read = (rel) => readFileSync(`${REPO}/${rel}`, 'utf8');
+// The page scripts run from JS_DIR, so a run with SSGG_GUI_DIR checks the minified copies `ssgg-gui` ships.
+const readGui = (name) => readFileSync(`${JS_DIR}/${name}`, 'utf8');
 const rustProducts = sync.collect(REPO);
 
 ok('the generated table is current against Rust (sync-products.mjs --check)', () => {
@@ -1848,7 +1850,7 @@ ok('the bottom row draws LWin between LCtrl and LAlt, and the drawing order leav
 // --- live lighting (live.js) ------------------------------------------------
 console.log('live lighting panel, served only by ssgg-gui');
 const liveSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/live.js'), liveSandbox, { filename: 'live.js' });
+vm.runInNewContext(readGui('live.js'), liveSandbox, { filename: 'live.js' });
 const live = liveSandbox.SsggLive;
 ok('hex colours normalise to six upper-case digits and anything else is refused',
   () => live.normalizeHex('#ff8800') === 'FF8800' && live.normalizeHex(' 00ff00 ') === '00FF00'
@@ -1881,7 +1883,7 @@ ok('index.html loads live.js after app.js with a hidden panel, and app.js itself
 // --- device control (control.js) --------------------------------------------
 console.log('device control panel, served only by ssgg-gui');
 const controlSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/control.js'), controlSandbox, { filename: 'control.js' });
+vm.runInNewContext(readGui('control.js'), controlSandbox, { filename: 'control.js' });
 const control = controlSandbox.SsggControl;
 const controlCmd = (...args) => control.GROUPS.flatMap(([, list]) => list).find((c) => c.args.join(' ') === args.join(' '));
 ok('argv is built from the command, its flags and its positionals', () => {
@@ -1941,7 +1943,7 @@ ok('index.html loads control.js after live.js with a hidden panel', () => {
 // --- headset tab (headset.js) -----------------------------------------------
 console.log('headset tab, served only by ssgg-gui');
 const headsetSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/headset.js'), headsetSandbox, { filename: 'headset.js' });
+vm.runInNewContext(readGui('headset.js'), headsetSandbox, { filename: 'headset.js' });
 const headset = headsetSandbox.SsggHeadset;
 // `scale_to_wire` in src/devices/headsets/nova7.rs, for a 0-100 level and the top wire value `max`.
 const scaleToWire = (level, max) => Math.floor((level * max + 50) / 100);
@@ -2004,7 +2006,7 @@ ok('index.html loads headset.js after live.js, with the tab bar and the headset 
 // --- mouse tab (mouse.js) ---------------------------------------------------
 console.log('mouse tab, served only by ssgg-gui');
 const mouseSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/mouse.js'), mouseSandbox, { filename: 'mouse.js' });
+vm.runInNewContext(readGui('mouse.js'), mouseSandbox, { filename: 'mouse.js' });
 const mouse = mouseSandbox.SsggMouse;
 ok('without the token or a mouse the tab stays hidden', async () => {
   const doc = { getElementById: () => ({ hidden: true }), querySelector: () => null };
@@ -2018,13 +2020,150 @@ ok('index.html loads mouse.js after headset.js, with both device tabs and the mo
     && /data-view="headsetView"[^>]*hidden/.test(html) && /data-view="mouseView"[^>]*hidden/.test(html)
     && /id="mouseView"[^>]*hidden/.test(html) && /\.view-tabs \.btn\[hidden\]/.test(style);
 });
-ok('mouse.js sends DPI only with the confirm box ticked, and then with confirm: true', () => {
-  const js = read('tools/profile-gui/mouse.js');
-  const guard = js.indexOf('if (!dpiConfirm.checked)');
-  const call = js.indexOf("send('/api/mouse/dpi', { value: dpi, confirm: true }");
-  return guard > 0 && call > guard && js.split("'/api/mouse/dpi'").length === 2
-    && /type: 'checkbox', checked: false/.test(js);
+
+// The tab bar and views of index.html on the fake DOM, and a stub server that records what the page sends.
+const fakeDocument = { createElement: (tag) => new FakeNode(tag) };
+headsetSandbox.document = fakeDocument;
+mouseSandbox.document = fakeDocument;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+function deviceDoc() {
+  const root = new FakeNode('body');
+  const tabs = new FakeNode('nav');
+  tabs.hidden = true;
+  root.appendChild(tabs);
+  const ids = { viewTabs: tabs };
+  const buttons = {};
+  for (const view of ['keyboardView', 'headsetView', 'mouseView']) {
+    const button = new FakeNode('button');
+    button.className = 'btn seg';
+    button.dataset.view = view;
+    button.hidden = view !== 'keyboardView';
+    tabs.appendChild(button);
+    buttons[view] = button;
+    const section = new FakeNode('section');
+    section.hidden = view !== 'keyboardView';
+    root.appendChild(section);
+    ids[view] = section;
+  }
+  const doc = { getElementById: (id) => ids[id] ?? null, addEventListener() {}, visibilityState: 'visible' };
+  return { doc, tabs, buttons, views: ids };
+}
+function stubServer(answers) {
+  const sent = [];
+  return {
+    sent,
+    live: {
+      tokenFrom: () => 'token',
+      normalizeHex: live.normalizeHex,
+      async call(_token, path, body) {
+        sent.push({ path, body });
+        if (!(path in answers)) throw new Error(`no stub answer for ${path}`);
+        return answers[path];
+      },
+    },
+  };
+}
+const MOUSE_INFO = { name: 'Rival 600', product_id: 0x1724, battery_percent: null };
+async function mountMouse(info = MOUSE_INFO) {
+  const page = deviceDoc();
+  const server = stubServer({
+    '/api/status': { mouse: info.name }, '/api/mouse': info,
+    '/api/mouse/dpi': { ok: true }, '/api/mouse/poll-rate': { ok: true }, '/api/mouse/color': { ok: true },
+  });
+  mouseSandbox.SsggLive = server.live;
+  mouseSandbox.SsggHeadset = headset;
+  const mounted = await mouse.mount(page.doc);
+  const panel = page.views.mouseView;
+  const button = (text) => panel.querySelectorAll('button').find((b) => b.textContent === text);
+  const message = () => panel.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+  const sent = (path) => server.sent.filter((call) => call.path === path).map((call) => call.body);
+  return { ...page, mounted, panel, button, message, sent };
+}
+ok('a status without a mouse keeps the tab hidden', async () => {
+  const page = deviceDoc();
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: null } }).live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(page.doc)) === false && page.buttons.mouseView.hidden && page.tabs.hidden;
 });
+ok('a mouse shows its tab and panel; the battery card appears only with a battery level', async () => {
+  const plain = await mountMouse();
+  const wireless = await mountMouse({ ...MOUSE_INFO, battery_percent: 55 });
+  return plain.mounted && !plain.buttons.mouseView.hidden && !plain.tabs.hidden && plain.panel.children.length === 1
+    && !plain.panel.textContent.includes('Battery')
+    && wireless.panel.textContent.includes('Battery') && wireless.panel.textContent.includes('55%');
+});
+ok('DPI is not sent while the confirm box is clear, and goes with confirm: true once it is ticked', async () => {
+  const m = await mountMouse();
+  const box = m.panel.querySelector('label.hs-persist').querySelector('input');
+  const clearBefore = box.checked === false;
+  m.button('800').click();
+  await settle();
+  const refused = m.sent('/api/mouse/dpi').length === 0 && m.message().includes('not sent')
+    && !m.button('800').classList.contains('active');
+  box.checked = true;
+  m.button('800').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  return clearBefore && refused && bodies.length === 1 && bodies[0].value === 800 && bodies[0].confirm === true
+    && m.button('800').classList.contains('active') && m.button('800').getAttribute('aria-pressed') === 'true'
+    && !m.button('1600').classList.contains('active') && m.button('1600').getAttribute('aria-pressed') === 'false';
+});
+ok('a DPI that is not a positive whole number is refused before anything is sent', async () => {
+  const m = await mountMouse();
+  m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+  const field = m.panel.querySelector('input');
+  let sent = 0;
+  for (const value of ['0', '-400', '12.5']) {
+    field.value = value;
+    m.button('Set').click();
+    await settle();
+    sent += m.sent('/api/mouse/dpi').length;
+  }
+  return sent === 0 && m.message().includes('whole number');
+});
+ok('a polling-rate button sends its rate and marks only itself', async () => {
+  const m = await mountMouse();
+  m.button('500 Hz').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/poll-rate');
+  return bodies.length === 1 && bodies[0].value === 500 && m.button('500 Hz').classList.contains('active')
+    && !m.button('1000 Hz').classList.contains('active');
+});
+ok('the colour field follows a typed hex code, Set sends it and Off sends 000000', async () => {
+  const m = await mountMouse();
+  const picker = m.panel.querySelectorAll('input').find((input) => input.type === 'color');
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  text.value = '00ff00';
+  text.dispatch('change');
+  m.button('Set colour').click();
+  await settle();
+  m.button('Off').click();
+  await settle();
+  const colours = m.sent('/api/mouse/color').map((body) => body.color);
+  return picker.value === '#00ff00' && eq(colours, ['00ff00', '000000']);
+});
+ok('with a headset and a mouse, each tab button switches the view with one handler and both tabs show', async () => {
+  const page = deviceDoc();
+  headsetSandbox.SsggLive = stubServer({
+    '/api/status': { headset: 'Arctis Nova 5 (TX)', mouse: 'Rival 600' },
+    '/api/headset': {
+      name: 'Arctis Nova 5 (TX)', product_id: 0x2232, saved: {},
+      capabilities: { status: false, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
+    },
+  }).live;
+  const headsetMounted = await headset.mount(page.doc);
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 600' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggHeadset = headset;
+  const mouseMounted = await mouse.mount(page.doc);
+  const handlers = Object.values(page.buttons).map((b) => (b.listeners.get('click') ?? []).length);
+  page.buttons.mouseView.click();
+  const onMouse = !page.views.mouseView.hidden && page.views.keyboardView.hidden && page.views.headsetView.hidden;
+  page.buttons.headsetView.click();
+  const onHeadset = !page.views.headsetView.hidden && page.views.mouseView.hidden;
+  return headsetMounted && mouseMounted && eq(handlers, [1, 1, 1]) && !page.buttons.headsetView.hidden
+    && !page.buttons.mouseView.hidden && onMouse && onHeadset
+    && page.buttons.mouseView.getAttribute('aria-pressed') === 'false';
+}, () => 'click handlers per tab button and view switching');
 
 if (process.env.SSGG_GUI_DIR) {
   // A copy that is not smaller means the minifier did not run, and the run above proved nothing about it.
