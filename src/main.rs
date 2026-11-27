@@ -504,9 +504,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
     if mouse_info.product_id == steelseries_gg::devices::product_ids::RIVAL_600 {
         eprintln!(
             "{}",
-            "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 500 and 1000 Hz, \
-             colour of all LEDs. [EXPERIMENTAL]: 125 and 250 Hz, one LED with --zone. ssgg sends no save command; \
-             whether this mouse keeps a setting after unplugging is untested."
+            "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 Hz, \
+             colour of all LEDs and of one LED with --zone. ssgg sends no save command: after a replug the mouse \
+             comes back with its own stored settings."
                 .yellow()
         );
     } else if is_rival600(mouse_info.product_id) {

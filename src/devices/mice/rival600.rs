@@ -3,13 +3,16 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent; whether the mouse keeps a setting after unplugging is untested. Button mapping (`31 00`) is not
-//! implemented: it rewrites all seven buttons at once and cannot keep a binding made in SteelSeries GG.
+//! never sent, and a setting does not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI 6400 and two LED
+//! colours the mouse came back with its stored DPI, its stored lighting effect and its GG button bindings). Button
+//! mapping (`31 00`) is not implemented: it rewrites all seven buttons at once and cannot keep a binding made in
+//! SteelSeries GG.
 //!
-//! Confirmed on a Rival 600 `0x1724`, Linux, 2026-11-25 (owner present): DPI preset 1 at 400, 3200 and 800
-//! changed the pointer speed; polling rate 500 and 1000 Hz measured as 500 and 997-999 Hz movement reports;
-//! a steady colour lit all eight LEDs. DPI preset 2, 125 and 250 Hz, one LED on its own (`set_zone_color`, the same
-//! frame `set_color` sends once per LED) and the Dota 2 Edition `0x172E` are untested.
+//! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
+//! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
+//! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
+//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27). DPI preset 2,
+//! zones 2-7 one by one and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -166,8 +169,8 @@ impl Mouse for Rival600Mouse {
         Ok(())
     }
 
-    /// [EXPERIMENTAL] One LED (0-7: wheel, logo, left/right strip top, middle, bottom); the frame `set_color`
-    /// sends for that LED, untested on its own.
+    /// One LED (0-7: wheel, logo, left/right strip top, middle, bottom); the frame `set_color` sends for that LED.
+    /// Confirmed on `0x1724` for LEDs 0 and 7 (2026-11-27); the others only through `set_color`.
     fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
         let command = Rival600ColorCommand { led: zone, color };
         command.validate()?;
