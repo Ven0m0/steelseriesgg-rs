@@ -2064,7 +2064,7 @@ function stubServer(answers) {
     },
   };
 }
-const MOUSE_INFO = { name: 'Rival 600', product_id: 0x1724, battery_percent: null };
+const MOUSE_INFO = { name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null };
 async function mountMouse(info = MOUSE_INFO, answers = {}) {
   const page = deviceDoc();
   const server = stubServer({
@@ -2110,6 +2110,26 @@ ok('DPI is not sent while the confirm box is clear, and goes with confirm: true 
     && m.button('800').classList.contains('active') && m.button('800').getAttribute('aria-pressed') === 'true'
     && !m.button('1600').classList.contains('active') && m.button('1600').getAttribute('aria-pressed') === 'false';
 });
+ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
+  const m = await mountMouse();
+  m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+  m.panel.querySelector('input').value = '1200';
+  m.button('Set').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  return bodies.length === 1 && bodies[0].value === 1200 && bodies[0].confirm === true
+    && ['400', '800', '1600', '3200'].every((text) => !m.button(text).classList.contains('active'));
+});
+ok('with only a mouse, the tab buttons switch between the keyboard and the mouse', async () => {
+  const m = await mountMouse();
+  m.buttons.mouseView.click();
+  const onMouse = !m.views.mouseView.hidden && m.views.keyboardView.hidden;
+  m.buttons.keyboardView.click();
+  const onKeyboard = !m.views.keyboardView.hidden && m.views.mouseView.hidden;
+  return onMouse && onKeyboard && m.buttons.headsetView.hidden
+    && m.buttons.keyboardView.getAttribute('aria-pressed') === 'true'
+    && m.buttons.mouseView.getAttribute('aria-pressed') === 'false';
+});
 ok('a DPI that is not a positive whole number is refused before anything is sent', async () => {
   const m = await mountMouse();
   m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
@@ -2147,14 +2167,14 @@ ok('the colour field follows a typed hex code, Set sends it and Off sends 000000
 ok('with a headset and a mouse, each tab button switches the view with one handler and both tabs show', async () => {
   const page = deviceDoc();
   headsetSandbox.SsggLive = stubServer({
-    '/api/status': { headset: 'Arctis Nova 5 (TX)', mouse: 'Rival 600' },
+    '/api/status': { headset: 'Arctis Nova 5 (TX)', mouse: 'Rival 3 Gen 2' },
     '/api/headset': {
       name: 'Arctis Nova 5 (TX)', product_id: 0x2232, saved: {},
       capabilities: { status: false, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
     },
   }).live;
   const headsetMounted = await headset.mount(page.doc);
-  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 600' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 3 Gen 2' }, '/api/mouse': MOUSE_INFO }).live;
   mouseSandbox.SsggHeadset = headset;
   const mouseMounted = await mouse.mount(page.doc);
   const handlers = Object.values(page.buttons).map((b) => (b.listeners.get('click') ?? []).length);
@@ -2185,7 +2205,7 @@ ok('a colour picked in the picker is copied into the hex field', async () => {
 ok('a headset with status polls once when its tab is opened, and not when the Mouse tab is', async () => {
   const page = deviceDoc();
   const headsetServer = stubServer({
-    '/api/status': { headset: 'Arctis Nova 7 Gen 2', mouse: 'Rival 600' },
+    '/api/status': { headset: 'Arctis Nova 7 Gen 2', mouse: 'Rival 3 Gen 2' },
     '/api/headset': {
       name: 'Arctis Nova 7 Gen 2', product_id: 0x227E, saved: {},
       capabilities: { status: true, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
@@ -2196,7 +2216,7 @@ ok('a headset with status polls once when its tab is opened, and not when the Mo
   // The 500 ms status timer never fires here, so only a tab click can start a poll.
   headsetSandbox.setInterval = () => 0;
   await headset.mount(page.doc);
-  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 600' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 3 Gen 2' }, '/api/mouse': MOUSE_INFO }).live;
   mouseSandbox.SsggHeadset = headset;
   await mouse.mount(page.doc);
   const polls = () => headsetServer.sent.filter((call) => call.path === '/api/headset/status').length;

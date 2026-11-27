@@ -54,7 +54,7 @@ Colour and brightness are not saved to the device state store, unlike `ssgg rgb`
 ### Headset tab (`ssgg-gui`)
 
 When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does), a **Keyboard / Headset** tab bar
-appears in the header. The headset tab (`headset.js`) shows connection, battery and the ChatMix dial, polled every
+appears in the header (with a mouse, also a **Mouse** tab; see below). The headset tab (`headset.js`) shows connection, battery and the ChatMix dial, polled every
 500 ms while the tab is open and the browser tab is visible, and sets sidetone, mic volume and auto-off through
 `/api/headset/*`. Controls the model lacks are left out, using the per-model capabilities from `nova7.rs`.
 **`[EXPERIMENTAL]`**: the calls are the ones `ssgg headset` sends.

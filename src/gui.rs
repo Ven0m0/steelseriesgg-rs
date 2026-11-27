@@ -164,9 +164,9 @@ struct MouseDpiBody {
     confirm: bool,
 }
 
-const DPI_NEEDS_CONFIRM: &str = "a DPI change is stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, \
-     in place of the stages it had, which cannot be read back first (other models untested). Nothing was sent; \
-     confirm the change to send it";
+const DPI_NEEDS_CONFIRM: &str = "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after \
+     unplugging, in place of the stages it had, which cannot be read back first (other models untested). Nothing \
+     was sent; confirm the change to send it";
 
 enum MouseSetting {
     Dpi(u16),
@@ -1116,8 +1116,11 @@ mod tests {
         }
         assert!(overview.contains("\"mouse\":null"), "{overview}");
     }
-    /// A wireless mouse that is asleep: every setting works, the battery query fails.
-    struct SleepyMouse(crate::devices::DeviceInfo);
+    /// A wireless mouse that is asleep: every setting works, the battery query fails. Counts the DPI frames it gets.
+    struct SleepyMouse(
+        crate::devices::DeviceInfo,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    );
 
     impl crate::devices::Device for SleepyMouse {
         fn info(&self) -> &crate::devices::DeviceInfo {
@@ -1145,6 +1148,7 @@ mod tests {
 
     impl Mouse for SleepyMouse {
         fn set_dpi(&mut self, _dpi: u16) -> Result<()> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
         fn set_poll_rate(&mut self, _hz: u16) -> Result<()> {
@@ -1160,6 +1164,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_failed_battery_query_still_offers_the_mouse_tab() {
+        let dpi_frames = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let info = crate::devices::DeviceInfo {
             name: std::borrow::Cow::Borrowed("Sleepy Aerox"),
             device_type: DeviceType::Mouse,
@@ -1175,14 +1180,14 @@ mod tests {
         let mouse = MouseHandle {
             name: info.name.to_string(),
             product_id: info.product_id,
-            device: Mutex::new(Box::new(SleepyMouse(info))),
+            device: Mutex::new(Box::new(SleepyMouse(info, std::sync::Arc::clone(&dpi_frames)))),
         };
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
         tokio::spawn(serve(listener, None, None, Some(mouse)));
         let host = format!("Host: 127.0.0.1:{port}");
 
-        let [info, poll] = tokio::task::spawn_blocking(move || {
+        let [info, poll, no_token_info, no_token_poll, unconfirmed_dpi, dpi] = tokio::task::spawn_blocking(move || {
             let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
             let token = page
                 .split("name=\"ssgg-live-token\" content=\"")
@@ -1190,13 +1195,30 @@ mod tests {
                 .and_then(|rest| rest.split('"').next())
                 .unwrap_or_default()
                 .to_string();
-            let authed = format!("{host}\r\nContent-Type: application/json\r\n{TOKEN_HEADER}: {token}");
+            let json = "Content-Type: application/json";
+            let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
             [
                 request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
                 request(
                     port,
                     &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
                     "{\"value\":1000}",
+                ),
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{host}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"value\":1000}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":false}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
                 ),
             ]
         })
@@ -1207,5 +1229,14 @@ mod tests {
         assert!(info.contains("\"battery_percent\":null"), "{info}");
         assert!(info.contains("Sleepy Aerox"), "{info}");
         assert!(poll.starts_with("HTTP/1.1 200"), "settings still work: {poll}");
+        assert!(no_token_info.starts_with("HTTP/1.1 403"), "{no_token_info}");
+        assert!(no_token_poll.starts_with("HTTP/1.1 403"), "{no_token_poll}");
+        assert!(unconfirmed_dpi.starts_with("HTTP/1.1 400"), "{unconfirmed_dpi}");
+        assert!(dpi.starts_with("HTTP/1.1 200"), "{dpi}");
+        assert_eq!(
+            dpi_frames.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "confirm: false never reaches the mouse"
+        );
     }
 }
