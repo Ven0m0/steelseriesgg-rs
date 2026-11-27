@@ -485,9 +485,9 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
 fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
-            "a DPI change is stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of the \
-             stages it had, which cannot be read back first (other models untested). Nothing was sent; pass --yes to \
-             send it"
+            "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
+             the stages it had, which cannot be read back first; a Rival 600 does not keep it (other models \
+             untested). Nothing was sent; pass --yes to send it"
                 .to_string(),
         )),
         _ => Ok(()),
@@ -505,8 +505,8 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         eprintln!(
             "{}",
             "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 Hz, \
-             colour of all LEDs and of one LED with --zone. ssgg sends no save command: after a replug the mouse \
-             comes back with its own stored settings."
+             colour of all LEDs, and --zone 1 and 8 ([EXPERIMENTAL]: --zone 2 to 7). ssgg sends no save command: \
+             after a replug the mouse comes back with its own stored DPI and lighting."
                 .yellow()
         );
     } else if is_rival600(mouse_info.product_id) {

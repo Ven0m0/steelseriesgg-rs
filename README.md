@@ -50,8 +50,9 @@ systemctl --user enable --now ssgg.service
   zones or one, firmware version. `ssgg` sends no save command, but this mouse keeps its DPI stages after
   unplugging, so `ssgg mouse dpi` needs `--yes`; colour and poll rate return to the mouse's own.
 - Rival 600 (`0x1724`), tested on hardware (Linux, 2026-11-25/27): DPI preset 1, poll rate (125 to 1000 Hz), colour
-  on all eight LEDs or one with `--zone`. `ssgg` sends no save command: after a replug the mouse comes back with its
-  own stored DPI, lighting and button bindings. Untested: DPI preset 2 and the Rival 600 Dota 2 Edition (`0x172E`).
+  on all eight LEDs, and `--zone` 1 (wheel) and 8 (right strip bottom) alone. `ssgg` sends no save command: after a
+  replug the mouse comes back with its own stored DPI, lighting and button bindings. Untested: DPI preset 2,
+  `--zone` 2 to 7 alone, the polling rate after a replug, and the Rival 600 Dota 2 Edition (`0x172E`).
 - Experimental, never run on hardware (community-fork protocol data): Aerox 3 / 5 / 9 (incl. wireless), Prime Mini /
   Prime Wireless, Rival 5: DPI, poll rate, colour, battery.
 

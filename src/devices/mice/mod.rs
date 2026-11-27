@@ -5,9 +5,9 @@
 //! wireless families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2
 //! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
 //! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
-//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25): DPI preset 1, polling
-//! rate 500 and 1000 Hz, colour on all eight LEDs. Every other model is untested; status per command in
-//! `.claude/rules/experimental-protocol.md`.
+//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25/27): DPI preset 1, polling
+//! rate 125 to 1000 Hz, colour on all eight LEDs and on LEDs 1 and 8 alone. Every other model is untested; status per
+//! command in `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
 pub mod modern;
@@ -67,7 +67,7 @@ pub trait Mouse: Device {
     fn set_color(&mut self, color: Color) -> Result<()>;
 
     /// Set one LED zone (0-based, below the model's zone count) to a steady colour; only that zone's frame is sent.
-    /// Confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models.
+    /// Confirmed on a wired Rival 3 Gen 2 and on a Rival 600 `0x1724` for zones 0 and 7; [EXPERIMENTAL] otherwise.
     fn set_zone_color(&mut self, _zone: u8, _color: Color) -> Result<()> {
         Err(unsupported("setting one LED zone", &self.info().name))
     }

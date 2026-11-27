@@ -790,10 +790,11 @@ pub(crate) enum MouseAction {
     /// Show the battery level of a wireless model
     Status,
 
-    /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2;
-    /// range and step depend on the model, e.g. 100 to 18000 in steps of 100; several stages: Rival 3 Gen 2 only,
-    /// tested with 2 stages, the first active, and 4, the second active). Needs --yes: a wired Rival 3 Gen 2 keeps
-    /// them after unplugging, in place of the stages it had, which cannot be read back first
+    /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2
+    /// and on a Rival 600, where one value sets DPI preset 1; range and step depend on the model, e.g. 100 to 18000
+    /// in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4, the second
+    /// active). Needs --yes: a wired Rival 3 Gen 2 keeps them after unplugging, in place of the stages it had, which
+    /// cannot be read back first (a Rival 600 does not keep them)
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
         /// stages set before (seen on a wired Rival 3 Gen 2)
@@ -804,25 +805,27 @@ pub(crate) enum MouseAction {
         #[arg(long, value_name = "N", default_value_t = 1)]
         active: u8,
 
-        /// Confirm the change: the mouse stores it (a wired Rival 3 Gen 2 keeps it after unplugging; other models
-        /// untested), and the stages it replaces cannot be read back first
+        /// Confirm the change: the mouse may store it (a wired Rival 3 Gen 2 keeps it after unplugging, a Rival 600
+        /// does not; other models untested), and the stages it replaces cannot be read back first
         #[arg(long)]
         yes: bool,
     },
 
     /// Set the USB polling rate of the mouse itself, not the OS-level `pollrate` command (EXPERIMENTAL except 125
-    /// and 1000 Hz on a wired Rival 3 Gen 2)
+    /// and 1000 Hz on a wired Rival 3 Gen 2 and all four rates on a Rival 600)
     PollRate {
         /// Rate in Hz: 125, 250, 500 or 1000
         hz: u16,
     },
 
-    /// Set every LED zone, or one with --zone, to one colour (EXPERIMENTAL except on a wired Rival 3 Gen 2)
+    /// Set every LED zone, or one with --zone, to one colour (EXPERIMENTAL except on a wired Rival 3 Gen 2, and on a
+    /// Rival 600 for all zones and zones 1 and 8 alone)
     Color {
         /// Colour name or hex (e.g. red, FF8800)
         color: String,
 
-        /// Only this LED zone, 1-based up to the model's zone count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear)
+        /// Only this LED zone, 1-based up to the model's zone count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear;
+        /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom)
         #[arg(long, value_name = "N")]
         zone: Option<u8>,
     },

@@ -254,7 +254,8 @@ scope belongs to this family in the fork; none was dropped.
 
 Skipped on purpose: reactive and rainbow effects, button mapping, multi-stage sensitivity presets on models other
 than the Rival 3 Gen 2, brightness, sleep and dim timers. Not covered, other command sets: Prime and Prime+
-(`0x182E`, `0x182C`, `0x182A`, `0x1856`), Rival 3 / Rival 3 Wireless, the older Rival (95-710), Sensei (310, TEN,
+(`0x182E`, `0x182C`, `0x182A`, `0x1856`), Rival 3 / Rival 3 Wireless, the older Rival (95-710, except the Rival 600
+below), Sensei (310, TEN,
 [RAW]), Kana v2 and Kinzu v2.
 
 #### Rival 3 Gen 2 (`0x1870`, wired): hardware results
@@ -305,6 +306,29 @@ than the Rival 3 Gen 2, brightness, sleep and dim timers. Not covered, other com
   zero-padded `SET_REPORT` on interface 3 (`ssgg` sends its settings unpadded) and was answered on endpoint 0x84:
   each setting with `<opcode> 00` 1-2 ms later, the `11 00` save after 28 ms, the `90 00` query with the version.
   After the DPI frame an unsolicited `ad 01 00 3e` arrived on endpoint 0x83, another interface.
+
+### Mice: Rival 600
+
+Source: rivalcfg 4.17.0, profile `rivalcfg/devices/rival600.py` and the `rgbgradient` handler; the frames are
+byte-identical to rivalcfg's own output. PIDs `0x1724` (Rival 600) and `0x172E` (Dota 2 Edition), commands on
+interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command`
+types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`). CLI as above; `ssgg mouse dpi` sets preset 1.
+
+| Setting | Frame | Status |
+|---|---|---|
+| DPI preset | output `00 03 00 <preset 1/2> <dpi / 100 - 1> 00 42`, 100 to 12000 in steps of 100 | Preset 1 confirmed on `0x1724` |
+| Polling rate | output `00 04 00 <4/3/2/1>` for 125/250/500/1000 Hz | Confirmed on `0x1724`, all four rates |
+| LED colour | feature `00 05 00` + 28-byte header + `<RGB> <RGB> 00`, one frame per LED 0-7 (wheel, logo, left/right strip top, middle, bottom) | Confirmed on `0x1724` for all eight LEDs and for LEDs 0 and 7 alone |
+| Save `09 00`, button mapping `31 00` | - | Not implemented: the save is a persistent write; the mapping rewrites all seven buttons at once |
+
+#### Rival 600 (`0x1724`, wired): hardware results
+
+Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the pointer speed; polling rate 500 and
+1000 Hz measured on evdev as 500 and 997-999 Hz movement reports; a steady colour lit all eight LEDs. 2026-11-27:
+125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps 8 / 4 / 1 ms); `--zone 1` lit only the wheel,
+`--zone 8` only the right strip's bottom LED; DPI 6400 changed the pointer speed, and after a replug the mouse came
+back with its stored 800 DPI, its stored lighting effect and its GG rapid-fire binding on the thumb button. The
+polling rate after a replug, DPI preset 2, `--zone` 2 to 7 alone and `0x172E` are untested.
 
 ---
 

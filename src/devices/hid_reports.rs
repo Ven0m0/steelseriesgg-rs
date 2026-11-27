@@ -161,14 +161,15 @@ pub enum CommandCode {
     MouseDpiStages = 0xF6,
     /// Rival 600 DPI preset, see [`Rival600DpiCommand`]. A tag, never a wire byte: the wire opcode 0x03 belongs to
     /// [`CommandCode::OnboardBufferWrite`]. From rivalcfg's `rival600` profile. Preset 1 confirmed on `0x1724`
-    /// (Linux, 2026-11-25); [EXPERIMENTAL] for preset 2 and on `0x172E`.
+    /// (Linux, 2026-11-25/27); [EXPERIMENTAL] for preset 2 and on `0x172E`.
     Rival600Dpi = 0xF9,
     /// Rival 600 polling rate, see [`Rival600PollRateCommand`]. A tag, never a wire byte (wire opcode 0x04). From
     /// rivalcfg's `rival600` profile. Confirmed on `0x1724` for all four rates (Linux, 2026-11-25/27); [EXPERIMENTAL]
     /// on `0x172E`.
     Rival600PollRate = 0xF7,
     /// Rival 600 LED colour, see [`Rival600ColorCommand`]. A tag, never a wire byte: the wire opcode 0x05 belongs
-    /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` (Linux, 2026-11-25); [EXPERIMENTAL] on `0x172E`.
+    /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` for all
+    /// eight LEDs and for LEDs 0 and 7 alone (Linux, 2026-11-25/27); [EXPERIMENTAL] on `0x172E`.
     Rival600Color = 0xF8,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.

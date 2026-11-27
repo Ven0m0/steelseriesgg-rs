@@ -3,8 +3,9 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent, and a setting does not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI 6400 and two LED
-//! colours the mouse came back with its stored DPI, its stored lighting effect and its GG button bindings). Button
+//! never sent. DPI and lighting do not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI 6400 and two LED
+//! colours the mouse came back with its stored DPI, its stored lighting effect and its GG button bindings); the
+//! polling rate after a replug is untested. Button
 //! mapping (`31 00`) is not implemented: it rewrites all seven buttons at once and cannot keep a binding made in
 //! SteelSeries GG.
 //!
