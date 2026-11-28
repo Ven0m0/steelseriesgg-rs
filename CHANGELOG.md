@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.0](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.1.24...v0.2.0) (2026-11-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **devices:** the library renames pub capability fields and methods to can_* and adds new can_* and behaviour fields (ModelCaps, KeyboardModel, Nova7Model, HeadsetCapabilities, MouseSpec, DpiSpec, DeviceCapabilities, Keyboard::supports_* -> can_*), so code that builds these structs must change; it also removes the unused Apex3Tkl::PRODUCT_ID, Apex7::PRODUCT_ID and ApexProTkl2023::PRODUCT_ID constants. The ssgg-gui headset JSON keys change from auto_off/chat_mix/status to can_set_auto_off/can_report_chat_mix/can_report_status, the editor's generated product table key onboard becomes can_use_onboard_profile, and `ssgg validate --output` writes can_* capability keys (old reports still read).
+
+### Changed
+
+* **devices:** model capabilities as can_* flags ([6833296](https://github.com/Ven0m0/steelseriesgg-rs/commit/68332965806618d6a437f7f4cc8ae290d61a54df))
+* update dependency rust to v1.100.1 ([2aae1e5](https://github.com/Ven0m0/steelseriesgg-rs/commit/2aae1e5add293bfec91d8332f7f09f05d6899f06))
+* update pre-commit hook python-jsonschema/check-jsonschema to v0.40.0 ([ebefa8a](https://github.com/Ven0m0/steelseriesgg-rs/commit/ebefa8a7d3271df523e7c3f7a3c46e662baf003e))
+
+
+### Documentation
+
+* **readme:** point Arch users to the in-repo PKGBUILD ([7d23377](https://github.com/Ven0m0/steelseriesgg-rs/commit/7d233777dfb8f7c640bce982dd8a9cf855ed5b17))
+
 ## [0.1.24](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.1.23...v0.1.24) (2026-11-26)
 
 
