@@ -79,6 +79,8 @@ sudo pacman -U ssgg-*.pkg.tar.zst
 
 What you get: `/usr/bin/ssgg`, systemd user unit, udev rules, docs.
 
+The AUR package `ssgg-git` is maintained outside this repository and can lag behind it. The `PKGBUILD` in this repository is the reference: it installs the udev file as `70-steelseries.rules`, builds `ssgg-gui` with `--features desktop` (needs `gtk3` and `webkit2gtk-4.1`) and ships `ssgg.install`. If the AUR package differs, build from this `PKGBUILD` and report the difference to the AUR maintainer.
+
 After install:
 ```bash
 sudo udevadm control --reload-rules
