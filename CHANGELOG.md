@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.1](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.0...v0.2.1) (2026-12-03)
+
+
+### Fixed
+
+* **keyboards:** per-key and firmware probe on the Apex Pro TKL (0x1614), hardware results ([#359](https://github.com/Ven0m0/steelseriesgg-rs/issues/359)) ([41c4424](https://github.com/Ven0m0/steelseriesgg-rs/commit/41c442409c4352c4460b249789f7bf0db9bec377))
+
+
+### Changed
+
+* bump cookie from 0.18.2 to 0.18.3 ([#357](https://github.com/Ven0m0/steelseriesgg-rs/issues/357)) ([b40b4d1](https://github.com/Ven0m0/steelseriesgg-rs/commit/b40b4d1ce278d474a52d38a7f00ce8f3f67646f8))
+* bump the cargo-all group with 3 updates ([#360](https://github.com/Ven0m0/steelseriesgg-rs/issues/360)) ([83420ff](https://github.com/Ven0m0/steelseriesgg-rs/commit/83420ff43eacc60468dac812d0b19baa788563e6))
+* update rust crate windows-sys to 0.101 ([44e9f93](https://github.com/Ven0m0/steelseriesgg-rs/commit/44e9f93d1652c62eddba2389f22e7bffd5f5b389))
+
 ## [0.2.0](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.1.24...v0.2.0) (2026-11-28)
 
 
