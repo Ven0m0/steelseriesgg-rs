@@ -1,0 +1,144 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":preserveSemverRanges",
+    "abandonments:recommended",
+    "group:all",
+    "packages:linters",
+    ":dependencyDashboard",
+    ":ignoreModulesAndTests",
+    "docker:enableMajor",
+    "preview:dockerCompose",
+    ":enablePreCommit",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(deps)",
+    ":semanticCommitScopeDisabled"
+  ],
+  "automerge": true,
+  "forkProcessing": "enabled",
+  "labels": ["dependencies"],
+  "timezone": "Europe/Berlin",
+  "cargo": {
+    "rangeStrategy": "update-lockfile"
+  },
+  "postUpdateOptions": ["yarnDedupeHighest", "gomodTidy", "pnpmDedupe"],
+  "packageRules": [
+    {
+      "description": "Top-level abandonmentThreshold is overridden by inherited rules; a package rule applies it reliably",
+      "matchPackageNames": ["*"],
+      "abandonmentThreshold": "2 years"
+    },
+    {
+      "description": "Do not flag the maintained crates.io directories crate as abandoned because the old GitHub mirror is archived",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["directories"],
+      "abandonmentThreshold": null
+    },
+    {
+      "description": "Apply all eligible updates directly to the base branch without automatic pull requests",
+      "matchPackageNames": ["*"],
+      "automerge": true,
+      "automergeType": "branch",
+      "schedule": ["at any time"],
+      "automergeSchedule": ["at any time"],
+      "minimumReleaseAge": "0 days",
+      "dependencyDashboardApproval": false,
+      "prCreation": "approval"
+    },
+    {
+      "description": "Automerge lock file maintenance with an automatic PR fallback",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "automerge": true,
+      "automergeType": "branch",
+      "platformAutomerge": false,
+      "prCreation": "immediate",
+      "dependencyDashboardApproval": false,
+      "recreateWhen": "always",
+      "pruneBranchAfterAutomerge": true
+    },
+    {
+      "description": "Automerge pre-commit hooks with an automatic PR fallback",
+      "matchManagers": ["pre-commit"],
+      "automerge": true,
+      "automergeType": "branch",
+      "platformAutomerge": false,
+      "prCreation": "immediate",
+      "dependencyDashboardApproval": false,
+      "recreateWhen": "always",
+      "pruneBranchAfterAutomerge": true
+    },
+    {
+      "description": "The build.rs minifiers are exact-pinned in Cargo.toml and move together in one PR that never automerges: every oxc 0.x minor and lightningcss alpha can break the build.rs API, so a red desktop build in CI stops the bump and the build.rs fix is pushed onto that PR. Keep this rule last, the catch-all automerge rule above would override it otherwise",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["oxc_*", "minify-html", "lightningcss"],
+      "groupName": "build.rs minifiers",
+      "automerge": false,
+      "prCreation": "immediate",
+      "dependencyDashboardApproval": false
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Keep the MSRV on the latest stable Rust, alongside the CI toolchain pins",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Cargo\\.toml$/"],
+      "matchStrings": ["rust-version = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "rust",
+      "packageNameTemplate": "rust-lang/rust",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "jsonata",
+      "datasourceTemplate": "npm",
+      "depNameTemplate": "@biomejs/biome",
+      "fileFormat": "json",
+      "managerFilePatterns": ["**/biome.{json,jsonc}"],
+      "matchStrings": ["{\"currentValue\": $split($.\"$schema\",(\"/\"))[-2]}"]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "**/[Dd]ockerfile*",
+        "**/[Cc]ontainerfile*",
+        "**/*.[Dd]ockerfile*",
+        "**/*.[Cc]ontainerfile*"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-zA-Z0-9-._]+?) depName=(?<depName>[^\\s]+?)(?: (lookupName|packageName)=(?<packageName>[^\\s]+?))?(?: versioning=(?<versioning>[^\\s]+?))?(?: extractVersion=(?<extractVersion>[^\\s]+?))?(?: registryUrl=(?<registryUrl>[^\\s]+?))?\\s(?:ENV|ARG)\\s+[A-Za-z0-9_]+?_VERSION[ =][\"']?(?<currentValue>.+?)[\"']?\\s"
+      ]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)(workflow-templates|\\.(?:github|gitea|forgejo)/(?:workflows|actions))/.+\\.ya?ml$/",
+        "/(^|/)action\\.ya?ml$/"
+      ],
+      "datasourceTemplate": "github-tags",
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-zA-Z0-9-._]+?) depName=(?<depName>[^\\s]+?)(?: (?:lookupName|packageName)=(?<packageName>[^\\s]+?))?(?: versioning=(?<versioning>[^\\s]+?))?(?: extractVersion=(?<extractVersion>[^\\s]+?))?(?: registryUrl=(?<registryUrl>[^\\s]+?))?\\s+[A-Za-z0-9_]+?_VERSION\\s*:\\s*[\"']?(?<currentValue>.+?)[\"']?\\s"
+      ]
+    },
+    {
+      "autoReplaceStringTemplate": "\"@tsconfig/node{{{major}}}/tsconfig.json\"",
+      "currentValueTemplate": "{{{major}}}",
+      "customType": "regex",
+      "datasourceTemplate": "npm",
+      "managerFilePatterns": ["**/{j,t}sconfig.json", "**/{j,t}sconfig.*.json"],
+      "matchStrings": ["\"(?<depName>@tsconfig/node(?<major>\\d+))/tsconfig\\.json\""]
+    }
+  ],
+  "automergeType": "branch",
+  "schedule": ["at any time"],
+  "automergeSchedule": ["at any time"],
+  "minimumReleaseAge": "0 days",
+  "dependencyDashboardApproval": false,
+  "prCreation": "approval",
+  "configMigration": false,
+  "prConcurrentLimit": 0,
+  "prHourlyLimit": 0,
+  "branchConcurrentLimit": 0,
+  "vulnerabilityAlerts": {
+    "prCreation": "approval"
+  }
+}

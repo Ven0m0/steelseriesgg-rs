@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ssgg on-board profile editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script src="products.generated.js" defer></script>
+<script src="app.js" defer></script>
+<script src="main.js" defer></script>
+<script src="live.js" defer></script>
+<script src="control.js" defer></script>
+<script src="headset.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <h1>ssgg</h1>
+    <p>Profile editor <span class="tag">reverse-engineered protocol</span></p>
+    <p class="dev">Edits the JSON of <code>ssgg onboard read --json</code> and <code>decode --json</code>. Files only, no device.</p>
+  </div>
+  <div class="side-label">Profiles</div>
+  <div id="tabs" class="tabs"></div>
+  <div class="toolbar">
+    <label class="btn file">Open JSON<input id="fileInput" type="file" accept=".json,application/json"></label>
+    <button id="saveBtn" class="btn primary">Save a copy</button>
+    <button id="devBtn" type="button" class="btn" aria-pressed="false" title="Show hex bytes, offsets and protocol notes">Technical details</button>
+  </div>
+  <nav id="viewTabs" class="view-tabs" aria-label="Device" hidden>
+    <button type="button" class="btn seg active" data-view="keyboardView" aria-pressed="true">Keyboard</button>
+    <button type="button" class="btn seg" data-view="headsetView" aria-pressed="false">Headset</button>
+  </nav>
+</header>
+<div id="keyboardView">
+<p id="status" class="status mono"></p>
+<section id="liveBox" class="panel live" hidden></section>
+<section id="controlBox" class="panel live" hidden></section>
+<main>
+  <section id="boardBox" class="board-box">
+    <div class="board-head">
+      <h2>Keyboard</h2>
+      <span class="seg" role="group" aria-label="Layer">
+        <button id="layerBaseBtn" class="btn seg active">Base layer</button>
+        <button id="layerMetaBtn" class="btn seg">META layer</button>
+      </span>
+    </div>
+    <div id="nameBar" class="name-bar"></div>
+    <div id="boardMount"></div>
+    <div id="legend" class="legend"></div>
+    <details class="explain dev"><summary>How to read the board</summary>
+        <p class="note">
+        The field above the board edits the profile name (the 24-byte name field of the payload) and marks
+        it when it differs from the file as loaded, with a button that takes the name back.
+        The board is an ANSI full-size drawing that scales to the column (no scrolling, never cropped).
+        Each cap shows its key legend and, under it, what the current layer binds it to; the mapping
+        offset, function byte and codes are in the hover tooltip and the Key panel. Keys with no offset
+        in the legacy family's HID table are dim. Rapid Tap pairs bind raw HID codes, marked
+        <span class="mono">[RT n]</span>. The two half caps above the numpad <span class="mono">-</span>
+        are the wheel mappings, and clicking one binds it in the Key panel like any key; the rectangle above the numpad is the on-board OLED, drawn from
+        the <span class="mono">oled.bytes_hex</span> block as a 128x40 monochrome bitmap, bit 7 of
+        each byte its left pixel; click the rect to edit the block.
+      </p>
+    </details>
+    <div id="belowBox" class="below-box"></div>
+  </section>
+  <section id="inspector" class="inspector"></section>
+</main>
+<footer class="foot dev">
+  Key binding source: <span class="mono">lisp/base_apex_legacy.lisp</span> (decrypted <span class="mono">.edevice</span> spec)
+  model names and the per-model feature set are imported from Rust
+  (<span class="mono">device_name_from_product_id</span> and <span class="mono">keyboard_class</span>,
+  through <span class="mono">tools/profile-gui/sync-products.mjs</span> into
+  <span class="mono">products.generated.js</span>); the rest of the tables mirror
+  (<span class="mono">device-offset-lookup-table</span> inverted, as GG's
+  <span class="mono">onboard-to-config-button-mapping</span> uses it). Function names mirror
+  <span class="mono">function_name</span> in <span class="mono">src/devices/keyboards/apex_7_profile.rs</span>.
+  Nothing in app.js writes to a keyboard (only live.js and control.js, served by <span class="mono">ssgg-gui</span>, talk to a device), and <span class="mono">crc_*</span> is never recomputed.
+</footer>
+</div>
+<section id="headsetView" class="headset-view" hidden></section>
+</body>
+</html>

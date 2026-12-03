@@ -1,0 +1,134 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    labels:
+      - dependencies
+      - github-actions
+    open-pull-requests-limit: 10
+    groups:
+      github-actions-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+    labels:
+      - dependencies
+      - submodule
+    groups:
+      gitsubmodule-all:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+      include: scope
+    labels:
+      - dependencies
+      - python
+    ignore:
+      - dependency-name: pip
+    open-pull-requests-limit: 10
+    groups:
+      pip-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+      include: scope
+    labels:
+      - dependencies
+      - python
+    ignore:
+      - dependency-name: pip
+    open-pull-requests-limit: 10
+    groups:
+      uv-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: "chore"
+      include: scope
+    labels:
+      - dependencies
+      - javascript
+    open-pull-requests-limit: 10
+    groups:
+      npm-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: "chore"
+      include: scope
+    labels:
+      - dependencies
+      - javascript
+    open-pull-requests-limit: 10
+    groups:
+      bun-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # deps is a visible changelog type in release-please-config.json, so bumps open a release PR
+    commit-message:
+      prefix: "deps"
+    labels:
+      - dependencies
+      - rust
+    open-pull-requests-limit: 10
+    # build.rs minifiers move together in one Renovate PR, see renovate.json
+    ignore:
+      - dependency-name: "oxc_*"
+      - dependency-name: "minify-html"
+      - dependency-name: "lightningcss"
+    groups:
+      cargo-all:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps"
+    labels:
+      - dependencies
+      - rust
+    groups:
+      rust-toolchain-all:
+        patterns: ["*"]
+        update-types: [minor, patch]

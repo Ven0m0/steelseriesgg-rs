@@ -1,0 +1,194 @@
+name: Release
+
+# Maintains CHANGELOG.md and the crate version from Conventional Commits.
+# On every push to main it opens or updates a release pull request.  When
+# the release PR is merged the googleapis/release-please-action creates a
+# tag and GitHub Release; the build jobs below are gated on the action's
+# `release_created` output and attach the built binaries to that release.
+#
+# Everything lives in one workflow so no cross-workflow triggering (which
+# would require a PAT — GITHUB_TOKEN events cannot start other workflows).
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create (if missing) and upload binaries to (e.g., v0.1.3). Leave empty to run release-please only.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-please:
+    name: Release please
+    if: ${{ github.event_name == 'push' || github.event.inputs.tag == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: rp
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  create-tag:
+    name: Create tag and release
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag_name: ${{ github.event.inputs.tag }}
+    steps:
+      # gh creates the tag at --target through the API when it is missing (an existing tag is
+      # reused), so no checkout or stored git credential is needed.
+      - name: Create tag and release if missing
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
+
+  build-linux:
+    name: Build Linux / Arch x86_64${{ matrix.suffix }}
+    needs: [release-please, create-tag]
+    if: ${{ always() && (needs.release-please.outputs.release_created == 'true' || needs.create-tag.outputs.tag_name != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    # Generic x86-64 keeps the plain asset names; x86-64-v3 (AVX2, BMI2, FMA; Haswell / Zen 1 and newer) gets "-v3".
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86-64
+            suffix: ""
+          - cpu: x86-64-v3
+            suffix: "-v3"
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --needed --noconfirm git rustup systemd github-cli
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.create-tag.outputs.tag_name || needs.release-please.outputs.tag_name }}
+      - name: Create unprivileged build user
+        run: |
+          useradd -m builder
+          su - builder -c "rustup default stable"
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+          chown -R builder:builder .
+      - name: Build via PKGBUILD
+        run: |
+          PKGVER=$(sed -n 's/^pkgver=\([^ ]*\).*/\1/p' PKGBUILD | head -n1)
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git archive \
+            --format=tar \
+            --prefix="steelseriesgg-rs-${PKGVER}/" \
+            --output="ssgg-${PKGVER}.tar" \
+            HEAD
+          gzip -n "ssgg-${PKGVER}.tar"
+          su - builder -c "cd \"$GITHUB_WORKSPACE\" && SSGG_TARGET_CPU=${{ matrix.cpu }} SRCDEST=\"$GITHUB_WORKSPACE\" makepkg -sCf --noconfirm"
+      - name: Rename package and clean artifacts
+        run: |
+          rm -f ssgg-debug-*.pkg.tar.zst
+          mv ssgg-[0-9]*-x86_64.pkg.tar.zst "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst"
+      - name: Extract standalone binaries
+        # Same names as the Windows assets so ssgg-gui finds its sibling CLI (see release_cli_stem in src/gui.rs).
+        # They link the Arch libwebkit2gtk-4.1 / gtk3 the package depends on.
+        run: |
+          bsdtar -xf "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst" usr/bin/ssgg usr/bin/ssgg-gui
+          mv usr/bin/ssgg "ssgg-linux-x86_64${{ matrix.suffix }}"
+          mv usr/bin/ssgg-gui "ssgg-gui-linux-x86_64${{ matrix.suffix }}"
+      - name: Compute SHA-256
+        run: |
+          sha256sum "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst" "ssgg-linux-x86_64${{ matrix.suffix }}" "ssgg-gui-linux-x86_64${{ matrix.suffix }}" > "sha256sums-linux${{ matrix.suffix }}.txt"
+          cat "sha256sums-linux${{ matrix.suffix }}.txt"
+      - name: Upload to release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.create-tag.outputs.tag_name || needs.release-please.outputs.tag_name }}" \
+            "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst" \
+            "ssgg-linux-x86_64${{ matrix.suffix }}" \
+            "ssgg-gui-linux-x86_64${{ matrix.suffix }}" \
+            "sha256sums-linux${{ matrix.suffix }}.txt" \
+            --clobber
+
+  build-windows:
+    name: Build Windows x86_64${{ matrix.suffix }}
+    needs: [release-please, create-tag]
+    if: ${{ always() && (needs.release-please.outputs.release_created == 'true' || needs.create-tag.outputs.tag_name != '') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86-64
+            suffix: ""
+          - cpu: x86-64-v3
+            suffix: "-v3"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.create-tag.outputs.tag_name || needs.release-please.outputs.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.cpu }}
+      - name: Build release binary
+        # RUSTFLAGS overrides the x86-64-v3 default in .cargo/config.toml.
+        env:
+          RUSTFLAGS: -Ctarget-cpu=${{ matrix.cpu }}
+        run: cargo build --release --locked --features desktop
+      - name: Copy binaries and compute SHA-256
+        shell: pwsh
+        run: |
+          $cli = 'ssgg-windows-x86_64${{ matrix.suffix }}.exe'
+          $gui = 'ssgg-gui-windows-x86_64${{ matrix.suffix }}.exe'
+          Copy-Item target\release\ssgg.exe $cli
+          Copy-Item target\release\ssgg-gui.exe $gui
+          foreach ($name in $cli, $gui) {
+            $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name" | Out-File -Encoding ascii -Append 'sha256sums-windows${{ matrix.suffix }}.txt'
+          }
+          Get-Content 'sha256sums-windows${{ matrix.suffix }}.txt'
+      - name: Upload to release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release upload "${{ needs.create-tag.outputs.tag_name || needs.release-please.outputs.tag_name }}" "ssgg-windows-x86_64${{ matrix.suffix }}.exe" "ssgg-gui-windows-x86_64${{ matrix.suffix }}.exe" "sha256sums-windows${{ matrix.suffix }}.txt" --clobber

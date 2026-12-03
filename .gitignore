@@ -64,3 +64,4 @@ handoff.md
 # headroom local state
 .headroom/
 .playwright-mcp/
+src/cargo-home/
