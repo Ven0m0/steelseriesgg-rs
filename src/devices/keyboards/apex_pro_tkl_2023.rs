@@ -504,7 +504,8 @@ fn command_gap() {
     std::thread::sleep(std::time::Duration::from_millis(Gen3ProfileReadCommand::COMMAND_GAP_MS));
 }
 
-/// Whether a firmware version (`1.19.7`, `V1.19.7`, ...) is 1.19.7 or newer, OpenRGB's Gen 3 cut-off.
+/// Whether a firmware version (`1.19.7`, `V1.19.7`, ...) is 1.19.7 or newer, OpenRGB's Gen 3 cut-off. Applies
+/// only to an [`FirmwareReply::Echoed`] answer: Gen 1 firmware numbers (`4.8.1`) are above the cut-off too.
 fn is_gen3_firmware(version: &str) -> bool {
     let digits = version.trim_start_matches(|c: char| !c.is_ascii_digit());
     let mut parts = digits.split('.').map(|p| {
@@ -520,14 +521,43 @@ fn is_gen3_firmware(version: &str) -> bool {
     }
 }
 
-/// Firmware version in a Gen3 `90` answer: `[report ID] 90 <err> <ASCII>`; hidapi may or may not keep the
-/// report-ID byte, so the answer is located by its command byte. GG treats a version starting with `@`
-/// (0x40) as an error answer.
-fn parse_gen3_firmware(reply: &[u8]) -> Option<String> {
+/// A `90 00` firmware answer, told apart by its shape as OpenRGB's `GetVersion` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FirmwareReply {
+    /// `[report ID] 90 <err> <ASCII>`: Gen 2+ firmware echoes the command (`0x1628`, 1.19.7).
+    Echoed(String),
+    /// NUL-padded ASCII with no echo: Gen 1 firmware, which takes the legacy frame whatever its number
+    /// (Apex Pro TKL `0x1614` answered `4.8.1` and took `0x3A`, Linux, 2026-12-02; Apex 7 `0x1612` `4.16.8`).
+    Bare(String),
+}
+
+impl FirmwareReply {
+    fn version(&self) -> &str {
+        match self {
+            Self::Echoed(v) | Self::Bare(v) => v,
+        }
+    }
+
+    /// Whether the board runs Gen 3 firmware, which takes the Gen 3 direct frame.
+    fn is_gen3(&self) -> bool {
+        matches!(self, Self::Echoed(v) if is_gen3_firmware(v))
+    }
+}
+
+/// Parse a `90` answer. hidapi may or may not keep the report-ID byte, so an echoed answer is located by its
+/// command byte and a bare one may start behind a `00`. GG treats a version starting with `@` (0x40) as an
+/// error answer.
+fn parse_firmware_reply(reply: &[u8]) -> Option<FirmwareReply> {
+    let bare = reply.strip_prefix(&[0x00]).unwrap_or(reply);
+    if bare.first().is_some_and(u8::is_ascii_digit) {
+        return super::apex_7_profile::parse_firmware_version(bare).map(FirmwareReply::Bare);
+    }
     let at = reply
         .iter()
         .position(|&b| b == CommandCode::OnboardFirmwareVersion as u8)?;
-    super::apex_7_profile::parse_firmware_version(reply.get(at + 2..)?).filter(|v| !v.starts_with('@'))
+    super::apex_7_profile::parse_firmware_version(reply.get(at + 2..)?)
+        .filter(|v| !v.starts_with('@'))
+        .map(FirmwareReply::Echoed)
 }
 
 /// Colour of `usage` in a per-key request (last entry wins), else its colour in `previous`, else black.
@@ -620,9 +650,9 @@ impl ApexProTkl2023 {
         if self.gen3_firmware.is_some() || !probes {
             return;
         }
-        let version = self.poll_firmware_version();
-        let gen3 = version.as_deref().is_some_and(is_gen3_firmware);
-        tracing::info!("firmware {version:?}: Gen 3 protocol {gen3}");
+        let reply = self.poll_firmware_reply();
+        let gen3 = reply.as_ref().is_some_and(FirmwareReply::is_gen3);
+        tracing::info!("firmware {reply:?}: Gen 3 protocol {gen3}");
         self.gen3_firmware = Some(gen3);
     }
 
@@ -1133,13 +1163,17 @@ impl ApexProTkl2023 {
 
     /// The `90 00` firmware poll (GG `fw_version`); informational, so a failure is logged and gives `None`.
     pub fn poll_firmware_version(&self) -> Option<String> {
+        self.poll_firmware_reply().map(|reply| reply.version().to_owned())
+    }
+
+    fn poll_firmware_reply(&self) -> Option<FirmwareReply> {
         let mut buf = [0u8; KEYBOARD_REPORT_SIZE];
         let poll = HidReportBuilder::new(HidDeviceType::Keyboard)
             .build_report(OnboardFirmwareVersionCommand::KEYBOARD, &mut buf)
             .and_then(|size| self.inner.write_profile_packet(&buf[..size]))
             .and_then(|()| self.inner.read_profile_input_packet(KEYBOARD_REPORT_SIZE, 200));
         match poll {
-            Ok(reply) => reply.as_deref().and_then(parse_gen3_firmware),
+            Ok(reply) => reply.as_deref().and_then(parse_firmware_reply),
             Err(e) => {
                 tracing::warn!("firmware poll failed: {e}");
                 None
@@ -2051,14 +2085,45 @@ mod tests {
         let mut reply = vec![0x00, 0x90, 0x00];
         reply.extend(b"1.19.7");
         reply.resize(65, 0);
-        assert_eq!(parse_gen3_firmware(&reply).as_deref(), Some("1.19.7"));
-        assert_eq!(parse_gen3_firmware(&reply[1..]).as_deref(), Some("1.19.7"));
+        let echoed = Some(FirmwareReply::Echoed("1.19.7".to_owned()));
+        assert_eq!(parse_firmware_reply(&reply), echoed);
+        assert_eq!(parse_firmware_reply(&reply[1..]), echoed);
+        assert!(echoed.is_some_and(|r| r.is_gen3()));
         assert_eq!(
-            parse_gen3_firmware(&[0x90, 0x00, b'@', b'1']),
+            parse_firmware_reply(&[0x90, 0x00, b'@', b'1']),
             None,
             "GG's error answer"
         );
-        assert_eq!(parse_gen3_firmware(&[0x00; 8]), None);
+        assert_eq!(parse_firmware_reply(&[0x00; 8]), None);
+    }
+
+    #[test]
+    fn original_pro_tkl_names_only_keys_its_frame_addresses() {
+        let tkl = keyboard_for(product_ids::APEX_PRO_TKL);
+        let mapping = crate::devices::key_mapping::KeyMappingDatabase::new();
+        let mapping = mapping.get_mapping(product_ids::APEX_PRO_TKL).expect("0x1614 mapping");
+        for &key in mapping.get_all_keys() {
+            let usage = mapping.get_key_address(key).map(|a| a.hid_code);
+            assert!(
+                usage.is_some_and(|u| tkl.direct_keys().contains(&u)),
+                "{key:?} = {usage:#04x?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_gen1_firmware_answer_keeps_the_legacy_frame() {
+        // The Apex Pro TKL 0x1614's answer on Linux, 2026-12-02 (no report-ID byte, no 90 echo).
+        let mut reply = b"4.8.1".to_vec();
+        reply.resize(64, 0);
+        let bare = Some(FirmwareReply::Bare("4.8.1".to_owned()));
+        assert_eq!(parse_firmware_reply(&reply), bare);
+        reply.insert(0, 0x00);
+        assert_eq!(parse_firmware_reply(&reply), bare, "with the report-ID byte");
+        assert!(
+            !bare.is_some_and(|r| r.is_gen3()),
+            "4.8.1 is Gen 1 firmware, not newer than 1.19.7"
+        );
     }
 
     #[test]

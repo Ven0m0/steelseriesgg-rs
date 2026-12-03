@@ -57,6 +57,10 @@ pub enum KeyId {
     LeftBracket,
     RightBracket,
     Backslash,
+    /// ISO key next to Enter (`#` on UK boards), HID usage `0x32`.
+    NonUsHash,
+    /// ISO key next to left Shift (`\` on UK boards), HID usage `0x64`.
+    NonUsBackslash,
 
     // Second letter row (home row)
     CapsLock,
@@ -184,6 +188,8 @@ impl fmt::Display for KeyId {
             KeyId::LeftBracket => write!(f, "["),
             KeyId::RightBracket => write!(f, "]"),
             KeyId::Backslash => write!(f, "\\"),
+            KeyId::NonUsHash => write!(f, "#"),
+            KeyId::NonUsBackslash => write!(f, "ISO\\"),
 
             KeyId::CapsLock => write!(f, "CAPS"),
             KeyId::A => write!(f, "A"),
@@ -472,14 +478,11 @@ impl KeyMappingDatabase {
         // Source: apex_7+pro.migration, apex_pro_tkl_2022.migration
         // Complete TKL keycode list: (4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 73 74 75 76 77 78 79 80 81 82 100 133 135 136 137 138 139 224 225 226 227 228 229 230 231 240)
 
-        // Apex Pro TKL (2023) - Verified HID codes from SteelSeries GG
+        // Apex Pro TKL (2023, and the original 0x1614) - Verified HID codes from SteelSeries GG
         self.add_apex_pro_tkl_2023_mapping();
 
         // Apex Pro (full) - Verified HID codes from SteelSeries GG
         self.add_apex_pro_full_mapping();
-
-        // Apex Pro TKL (original) - Verified HID codes from SteelSeries GG
-        self.add_apex_pro_tkl_mapping();
     }
 
     /// Add Apex Pro TKL 2023 key mapping with verified HID codes.
@@ -607,6 +610,16 @@ impl KeyMappingDatabase {
 
         let mut wireless_mapping = mapping.clone();
         wireless_mapping.product_id = product_ids::APEX_PRO_TKL_2023_WIRELESS;
+        // The original Apex Pro TKL uses the same HID usages as the 2023 model. Its 0x3A frame (OpenRGB's
+        // key table) also carries the ISO keys and cannot address Menu (101), so the map follows the frame;
+        // the ISO keys were lit on a UK board (0x1614, firmware 4.8.1, Linux, 2026-12-03).
+        let mut original_tkl = mapping.clone();
+        original_tkl.product_id = product_ids::APEX_PRO_TKL;
+        original_tkl.name = "Apex Pro TKL".to_string();
+        original_tkl.remove_key(KeyId::Menu);
+        original_tkl.add_key(KeyId::NonUsHash, KeyAddress::new(0x32));
+        original_tkl.add_key(KeyId::NonUsBackslash, KeyAddress::new(0x64));
+        self.mappings.insert(product_ids::APEX_PRO_TKL, original_tkl);
         self.mappings.insert(product_ids::APEX_PRO_TKL_2023, mapping);
         self.mappings
             .insert(product_ids::APEX_PRO_TKL_2023_WIRELESS, wireless_mapping);
@@ -765,28 +778,6 @@ impl KeyMappingDatabase {
         self.mappings.insert(product_ids::APEX_PRO, mapping);
     }
 
-    /// Add Apex Pro TKL (original) key mapping with verified HID codes.
-    fn add_apex_pro_tkl_mapping(&mut self) {
-        // Original Apex Pro TKL uses same HID codes as 2023 model
-        let tkl_hid_codes = vec![
-            4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-            32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-            59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 100, 133, 135, 136,
-            137, 138, 139, 224, 225, 226, 227, 228, 229, 230, 231, 240,
-        ];
-
-        let mapping = KeyMapping::new(
-            product_ids::APEX_PRO_TKL,
-            KeyboardLayout::TenKeyLess,
-            "Apex Pro TKL".to_string(),
-            tkl_hid_codes,
-        );
-
-        // Uses same keycodes as TKL 2023 - populated in a future update
-        // For now, create the mapping structure with supported HID codes
-        self.mappings.insert(product_ids::APEX_PRO_TKL, mapping);
-    }
-
     /// Get key mapping for a specific product ID.
     pub fn get_mapping(&self, product_id: u16) -> Option<&KeyMapping> {
         self.mappings.get(&product_id)
@@ -894,6 +885,30 @@ mod tests {
         let a_key = mapping.get_key_address(KeyId::A);
         assert!(a_key.is_some());
         assert_eq!(a_key.unwrap().hid_code, 4); // HID 0x04 = A
+    }
+
+    #[test]
+    fn original_apex_pro_tkl_maps_key_names() {
+        let db = KeyMappingDatabase::new();
+        let mapping = db.get_mapping(product_ids::APEX_PRO_TKL).expect("0x1614 mapping");
+        assert_eq!(mapping.product_id, product_ids::APEX_PRO_TKL);
+        assert_eq!(mapping.get_key_address(KeyId::W).map(|a| a.hid_code), Some(0x1A));
+        assert_eq!(mapping.get_key_address(KeyId::NonUsHash), Some(KeyAddress::new(0x32)));
+        assert_eq!(
+            mapping.get_key_address(KeyId::NonUsBackslash),
+            Some(KeyAddress::new(0x64))
+        );
+        assert_eq!(mapping.get_key_address(KeyId::Menu), None);
+        let tkl_2023 = db.get_mapping(product_ids::APEX_PRO_TKL_2023).expect("0x1628 mapping");
+        assert_eq!(mapping.total_keys, tkl_2023.total_keys + 1);
+        for map in [product_ids::APEX_PRO_TKL_2023, product_ids::APEX_PRO_TKL_2023_WIRELESS] {
+            let map = db.get_mapping(map).expect("2023 mapping");
+            assert!(!map.supports_key(KeyId::NonUsHash), "the 0x1628 frame has no ISO keys");
+            assert!(
+                !map.supports_key(KeyId::NonUsBackslash),
+                "the 0x1628 frame has no ISO keys"
+            );
+        }
     }
 
     #[test]
