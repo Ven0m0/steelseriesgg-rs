@@ -408,9 +408,14 @@ impl ZoneFallback {
             | KeyId::F12 => ZonePosition::FunctionRow,
 
             // Main letter/number keys
-            KeyId::A | KeyId::Q | KeyId::Z | KeyId::Key1 | KeyId::Tab | KeyId::CapsLock | KeyId::LeftShift => {
-                ZonePosition::MainKeys
-            } // Left side
+            KeyId::A
+            | KeyId::Q
+            | KeyId::Z
+            | KeyId::Key1
+            | KeyId::Tab
+            | KeyId::CapsLock
+            | KeyId::LeftShift
+            | KeyId::NonUsBackslash => ZonePosition::MainKeys, // Left side
 
             KeyId::S
             | KeyId::W
@@ -451,6 +456,7 @@ impl ZoneFallback {
             | KeyId::LeftBracket
             | KeyId::RightBracket
             | KeyId::Backslash
+            | KeyId::NonUsHash
             | KeyId::Comma
             | KeyId::Period
             | KeyId::Slash

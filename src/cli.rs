@@ -1358,6 +1358,8 @@ pub(crate) fn parse_key_name(name: &str) -> Option<KeyId> {
         "[" | "LEFTBRACKET" => Some(KeyId::LeftBracket),
         "]" | "RIGHTBRACKET" => Some(KeyId::RightBracket),
         "\\" | "BACKSLASH" => Some(KeyId::Backslash),
+        "#" | "NONUSHASH" | "ISOHASH" => Some(KeyId::NonUsHash),
+        "ISO\\" | "NONUSBACKSLASH" | "ISOBACKSLASH" => Some(KeyId::NonUsBackslash),
         "-" | "MINUS" => Some(KeyId::Minus),
         "=" | "EQUAL" => Some(KeyId::Equal),
         "`" | "BACKTICK" => Some(KeyId::Backtick),

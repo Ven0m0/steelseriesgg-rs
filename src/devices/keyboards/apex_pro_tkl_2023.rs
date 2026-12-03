@@ -2098,6 +2098,20 @@ mod tests {
     }
 
     #[test]
+    fn original_pro_tkl_names_only_keys_its_frame_addresses() {
+        let tkl = keyboard_for(product_ids::APEX_PRO_TKL);
+        let mapping = crate::devices::key_mapping::KeyMappingDatabase::new();
+        let mapping = mapping.get_mapping(product_ids::APEX_PRO_TKL).expect("0x1614 mapping");
+        for &key in mapping.get_all_keys() {
+            let usage = mapping.get_key_address(key).map(|a| a.hid_code);
+            assert!(
+                usage.is_some_and(|u| tkl.direct_keys().contains(&u)),
+                "{key:?} = {usage:#04x?}"
+            );
+        }
+    }
+
+    #[test]
     fn bare_gen1_firmware_answer_keeps_the_legacy_frame() {
         // The Apex Pro TKL 0x1614's answer on Linux, 2026-12-02 (no report-ID byte, no 90 echo).
         let mut reply = b"4.8.1".to_vec();

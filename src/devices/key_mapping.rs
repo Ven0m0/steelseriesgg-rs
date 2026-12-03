@@ -57,6 +57,10 @@ pub enum KeyId {
     LeftBracket,
     RightBracket,
     Backslash,
+    /// ISO key next to Enter (`#` on UK boards), HID usage `0x32`.
+    NonUsHash,
+    /// ISO key next to left Shift (`\` on UK boards), HID usage `0x64`.
+    NonUsBackslash,
 
     // Second letter row (home row)
     CapsLock,
@@ -184,6 +188,8 @@ impl fmt::Display for KeyId {
             KeyId::LeftBracket => write!(f, "["),
             KeyId::RightBracket => write!(f, "]"),
             KeyId::Backslash => write!(f, "\\"),
+            KeyId::NonUsHash => write!(f, "#"),
+            KeyId::NonUsBackslash => write!(f, "ISO\\"),
 
             KeyId::CapsLock => write!(f, "CAPS"),
             KeyId::A => write!(f, "A"),
@@ -604,10 +610,15 @@ impl KeyMappingDatabase {
 
         let mut wireless_mapping = mapping.clone();
         wireless_mapping.product_id = product_ids::APEX_PRO_TKL_2023_WIRELESS;
-        // The original Apex Pro TKL uses the same HID usages as the 2023 model.
+        // The original Apex Pro TKL uses the same HID usages as the 2023 model. Its 0x3A frame (OpenRGB's
+        // key table) also carries the ISO keys and cannot address Menu (101), so the map follows the frame;
+        // the ISO keys were lit on a UK board (0x1614, firmware 4.8.1, Linux, 2026-12-03).
         let mut original_tkl = mapping.clone();
         original_tkl.product_id = product_ids::APEX_PRO_TKL;
         original_tkl.name = "Apex Pro TKL".to_string();
+        original_tkl.remove_key(KeyId::Menu);
+        original_tkl.add_key(KeyId::NonUsHash, KeyAddress::new(0x32));
+        original_tkl.add_key(KeyId::NonUsBackslash, KeyAddress::new(0x64));
         self.mappings.insert(product_ids::APEX_PRO_TKL, original_tkl);
         self.mappings.insert(product_ids::APEX_PRO_TKL_2023, mapping);
         self.mappings
@@ -882,8 +893,22 @@ mod tests {
         let mapping = db.get_mapping(product_ids::APEX_PRO_TKL).expect("0x1614 mapping");
         assert_eq!(mapping.product_id, product_ids::APEX_PRO_TKL);
         assert_eq!(mapping.get_key_address(KeyId::W).map(|a| a.hid_code), Some(0x1A));
+        assert_eq!(mapping.get_key_address(KeyId::NonUsHash), Some(KeyAddress::new(0x32)));
+        assert_eq!(
+            mapping.get_key_address(KeyId::NonUsBackslash),
+            Some(KeyAddress::new(0x64))
+        );
+        assert_eq!(mapping.get_key_address(KeyId::Menu), None);
         let tkl_2023 = db.get_mapping(product_ids::APEX_PRO_TKL_2023).expect("0x1628 mapping");
-        assert_eq!(mapping.total_keys, tkl_2023.total_keys);
+        assert_eq!(mapping.total_keys, tkl_2023.total_keys + 1);
+        for map in [product_ids::APEX_PRO_TKL_2023, product_ids::APEX_PRO_TKL_2023_WIRELESS] {
+            let map = db.get_mapping(map).expect("2023 mapping");
+            assert!(!map.supports_key(KeyId::NonUsHash), "the 0x1628 frame has no ISO keys");
+            assert!(
+                !map.supports_key(KeyId::NonUsBackslash),
+                "the 0x1628 frame has no ISO keys"
+            );
+        }
     }
 
     #[test]
