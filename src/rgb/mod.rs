@@ -34,6 +34,9 @@ impl Color {
     }
 
     /// Parse a colour name (`red`, `off`, ...) or a `RRGGBB` / `#RRGGBB` hex string.
+    ///
+    /// Names take the CSS values, except `green`, which stays full-brightness `#00FF00`
+    /// (CSS `lime`) so it reads as green on an LED instead of the dark CSS `#008000`.
     pub fn parse(s: &str) -> Option<Color> {
         const NAMED: [(&str, Color); 12] = [
             ("red", Color::RED),
@@ -79,12 +82,12 @@ impl Color {
     pub const MAGENTA: Color = Color::new(255, 0, 255);
     /// Yellow.
     pub const YELLOW: Color = Color::new(255, 255, 0);
-    /// Orange.
-    pub const ORANGE: Color = Color::new(255, 128, 0);
-    /// Purple.
-    pub const PURPLE: Color = Color::new(128, 0, 255);
-    /// Pink.
-    pub const PINK: Color = Color::new(255, 105, 180);
+    /// Orange (CSS `orange`, `#FFA500`).
+    pub const ORANGE: Color = Color::new(255, 165, 0);
+    /// Purple (CSS `purple`, `#800080`).
+    pub const PURPLE: Color = Color::new(128, 0, 128);
+    /// Pink (CSS `pink`, `#FFC0CB`).
+    pub const PINK: Color = Color::new(255, 192, 203);
 
     /// Default 7-color sequence for wave effects.
     pub const DEFAULT_COLORS: [Color; 7] = [
@@ -1303,8 +1306,10 @@ mod tests {
     fn color_parse_takes_names_and_hex() {
         assert_eq!(Color::parse("RED"), Some(Color::RED));
         assert_eq!(Color::parse("off"), Some(Color::BLACK));
-        assert_eq!(Color::parse("#ff8000"), Some(Color::ORANGE));
-        assert_eq!(Color::parse("ff8000"), Some(Color::ORANGE));
+        assert_eq!(Color::parse("purple"), Some(Color::new(128, 0, 128)));
+        assert_eq!(Color::parse("pink"), Some(Color::new(255, 192, 203)));
+        assert_eq!(Color::parse("#ffa500"), Some(Color::ORANGE));
+        assert_eq!(Color::parse("ffa500"), Some(Color::ORANGE));
         assert_eq!(Color::parse("ff80"), None);
         assert_eq!(Color::parse("teal"), None);
     }

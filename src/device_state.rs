@@ -2,8 +2,9 @@
 //!
 //! Since SteelSeries devices generally don't expose complete "read back current settings"
 //! functionality, this module maintains a store of the last-applied settings keyed by
-//! device identity. We prefer stable identifiers (path/interface) when serial numbers
-//! are missing to avoid collisions across multiple identical devices.
+//! device identity (vendor, product, interface, serial). The HID path is kept for the
+//! serialized key only: it cannot be recovered from a stored key, so it does not split
+//! the identity of a device across reloads.
 //!
 //! This module provides async device state persistence with write-behind caching to prevent
 //! blocking RGB updates during high-frequency operations.
@@ -40,7 +41,13 @@ fn hash_path(path: &str) -> u32 {
 }
 
 /// Unique identifier for a device.
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+///
+/// Identity is vendor, product, interface and serial: `path` is informational only.
+/// The serialized key keeps just a hash of the HID path, which `from_key` cannot
+/// recover, so a reloaded id has no path and must still match the live device.
+/// Two identical boards that report no serial therefore share one entry: the saved
+/// key cannot tell them apart after a restart.
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DeviceId {
     pub vendor_id: u16,
     pub product_id: u16,
@@ -50,6 +57,26 @@ pub struct DeviceId {
     /// HID path (if available); optional for backward compatibility with older state files.
     #[serde(default)]
     pub path: Option<String>,
+}
+
+impl PartialEq for DeviceId {
+    fn eq(&self, other: &Self) -> bool {
+        self.vendor_id == other.vendor_id
+            && self.product_id == other.product_id
+            && self.interface_number == other.interface_number
+            && self.serial_number == other.serial_number
+    }
+}
+
+impl Eq for DeviceId {}
+
+impl Hash for DeviceId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.vendor_id.hash(state);
+        self.product_id.hash(state);
+        self.interface_number.hash(state);
+        self.serial_number.hash(state);
+    }
 }
 
 impl DeviceId {
@@ -200,6 +227,25 @@ impl Drop for DeviceStateStore {
         if let Some(handle) = self.write_behind_handle.take() {
             handle.abort();
         }
+
+        // A short-lived CLI process can exit before the 5 s write-behind tick, so
+        // flush the pending state here. `try_read` keeps this non-blocking: if a
+        // task still holds the lock, its own flush is already in flight.
+        if !self.dirty_flag.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let Some(states) = self.states.try_read() else {
+            self.dirty_flag.store(true, Ordering::SeqCst);
+            return;
+        };
+        match serde_json::to_string_pretty(&SerializableStatesRef(&states)) {
+            Ok(content) => {
+                if let Err(e) = Self::write_state_file(&self.state_file, &content) {
+                    error!("Failed to flush device state on drop: {}", e);
+                }
+            }
+            Err(e) => error!("Failed to serialize device state on drop: {}", e),
+        }
     }
 }
 
@@ -324,52 +370,54 @@ impl DeviceStateStore {
                 .map_err(|e| Error::SerializationMessage(format!("Failed to serialize state: {}", e)))?
         }; // Lock released here
 
-        // Use atomic write with temp file to prevent corruption
-        let temp_file = state_file.with_extension("tmp");
-
-        // Use blocking file operations in a spawn_blocking task
-        let temp_file_clone = temp_file.clone();
         let state_file_clone = state_file.to_path_buf();
 
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
+        // Use blocking file operations in a spawn_blocking task
+        tokio::task::spawn_blocking(move || Self::write_state_file(&state_file_clone, &content))
+            .await
+            .map_err(|e| Error::Other(format!("Task join error: {}", e)))??;
 
-                let mut options = std::fs::OpenOptions::new();
-                options.write(true).create(true).truncate(true).mode(0o600);
+        Ok(())
+    }
 
-                let mut file = crate::fs_utils::secure_open(&temp_file_clone, &options)?;
+    /// Write the serialized state atomically: a `0600` temp file, then a rename over `state_file`.
+    fn write_state_file(state_file: &std::path::Path, content: &str) -> Result<()> {
+        // Use a temp file to prevent corruption
+        let temp_file = state_file.with_extension("tmp");
 
-                let mut perms = file
-                    .metadata()
-                    .map_err(|e| Error::FileSystemError(format!("Failed to get temp file metadata: {}", e)))?
-                    .permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
 
-                use std::os::unix::fs::PermissionsExt;
-                if perms.mode() & 0o777 != 0o600 {
-                    perms.set_mode(0o600);
-                    file.set_permissions(perms)
-                        .map_err(|e| Error::FileSystemError(format!("Failed to set temp file permissions: {}", e)))?;
-                }
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true).mode(0o600);
 
-                use std::io::Write;
-                file.write_all(content.as_bytes())
-                    .map_err(|e| Error::FileSystemError(format!("Failed to write temp file: {}", e)))?;
+            let mut file = crate::fs_utils::secure_open(&temp_file, &options)?;
+
+            let mut perms = file
+                .metadata()
+                .map_err(|e| Error::FileSystemError(format!("Failed to get temp file metadata: {}", e)))?
+                .permissions();
+
+            use std::os::unix::fs::PermissionsExt;
+            if perms.mode() & 0o777 != 0o600 {
+                perms.set_mode(0o600);
+                file.set_permissions(perms)
+                    .map_err(|e| Error::FileSystemError(format!("Failed to set temp file permissions: {}", e)))?;
             }
-            #[cfg(not(unix))]
-            {
-                std::fs::write(&temp_file_clone, content)
-                    .map_err(|e| Error::FileSystemError(format!("Failed to write temp file: {}", e)))?;
-            }
 
-            std::fs::rename(&temp_file_clone, &state_file_clone)
-                .map_err(|e| Error::FileSystemError(format!("Failed to rename temp file: {}", e)))?;
+            use std::io::Write;
+            file.write_all(content.as_bytes())
+                .map_err(|e| Error::FileSystemError(format!("Failed to write temp file: {}", e)))?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&temp_file, content)
+                .map_err(|e| Error::FileSystemError(format!("Failed to write temp file: {}", e)))?;
+        }
 
-            Ok(())
-        })
-        .await
-        .map_err(|e| Error::Other(format!("Task join error: {}", e)))??;
+        std::fs::rename(&temp_file, state_file)
+            .map_err(|e| Error::FileSystemError(format!("Failed to rename temp file: {}", e)))?;
 
         Ok(())
     }
@@ -860,6 +908,56 @@ mod tests {
                 "Should NOT be dirty after same effect update"
             );
         }
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reloaded_state_keeps_a_live_colour_and_does_not_duplicate() -> Result<()> {
+        // The stored key holds only a hash of the HID path, which a reload cannot
+        // recover. A later update from the live device must still replace that
+        // entry, not add a second one for the same keyboard.
+        let dir = tempdir().unwrap();
+        let state_file = dir.path().join("device_state.json");
+        let base = DeviceId {
+            vendor_id: 0x1038,
+            product_id: 0x1628,
+            interface_number: 1,
+            serial_number: Some(String::new()),
+            path: None,
+        };
+        let purple = Effect::Static {
+            color: crate::rgb::Color::new(128, 0, 128),
+        };
+
+        {
+            let store = DeviceStateStore::with_path_async(state_file.clone()).await?;
+            store.update_keyboard_effect(
+                DeviceId {
+                    path: Some("/dev/hidraw3".to_string()),
+                    ..base.clone()
+                },
+                purple.clone(),
+            )?;
+        }
+
+        let store = DeviceStateStore::with_path_async(state_file).await?;
+        store.update_keyboard_effect(
+            DeviceId {
+                path: Some("/dev/hidraw7".to_string()),
+                ..base.clone()
+            },
+            purple.clone(),
+        )?;
+        assert_eq!(store.list_devices().len(), 1, "one entry per keyboard");
+
+        let found = store
+            .get(&DeviceId {
+                path: Some("/dev/hidraw9".to_string()),
+                ..base.clone()
+            })
+            .expect("live device must find the stored entry");
+        assert_eq!(found.keyboard.unwrap().effect, purple);
 
         Ok(())
     }
