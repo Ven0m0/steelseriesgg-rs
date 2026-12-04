@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.2](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.1...v0.2.2) (2026-12-04)
+
+
+### Fixed
+
+* **rgb:** use CSS values for named colours and persist state on exit ([38350f5](https://github.com/Ven0m0/steelseriesgg-rs/commit/38350f5ac558c5a962157e64b8f4e56331f36592))
+
 ## [0.2.1](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.0...v0.2.1) (2026-12-03)
 
 
