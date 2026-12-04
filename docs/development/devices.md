@@ -334,11 +334,11 @@ stored lighting effect and its GG rapid-fire binding on the thumb button. 2026-1
 a replug the mouse came back at its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored
 lighting effect; then `dpi 3200` made the pointer clearly faster, and after a replug it came back at the same usual
 speed (owner's feel). On 2026-12-04, 400 and 3200 each stayed set for at least tens of seconds before the replug
-(the owner checked the speed first), longer than an on-board save takes, and each time the mouse came back at the
-same speed. So after a replug it returns to its stored DPI (800 by the owner's feel), not to the last value `ssgg`
-sent. Other DPI values and polling rates were not tested across a replug. Also 2026-12-04: after `dpi 400` the DPI
-button switched to the other, faster preset and back to the slow preset 1, so `ssgg mouse dpi` changes preset 1
-only. A frame for preset 2 and `0x172E` are untested.
+(the owner checked the speed first), longer than an on-board save takes (owner's estimate: at most 1-2 s), and each
+time the mouse came back at the same speed. So after a replug it returns to its stored DPI (800 by the owner's
+feel), not to the last value `ssgg` sent. Other DPI values and polling rates were not tested across a replug. Also
+2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow preset 1, so
+`ssgg mouse dpi` changes preset 1 only. A frame for preset 2 and `0x172E` are untested.
 
 ---
 

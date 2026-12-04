@@ -615,7 +615,7 @@ pub fn device_type_from_product_id(product_id: u16) -> DeviceType {
         | ARCTIS_NOVA_PRO_WIRELESS_XBOX
         | ARCTIS_NOVA_PRO_WIRELESS_XBOX_WHITE => DeviceType::Headset,
 
-        // Mice (Modern family)
+        // Mice (Modern family, Rival 600)
         AEROX_3
         | AEROX_3_WIRELESS
         | AEROX_3_WIRELESS_DONGLE

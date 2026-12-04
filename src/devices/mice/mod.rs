@@ -100,7 +100,8 @@ pub trait Mouse: Device {
 }
 
 /// The command set a supported mouse takes, with its model data. Callers ask it for a behaviour (interface, zone
-/// count, DPI preset, notice) instead of testing product IDs, so a new model is a table row, not a new branch.
+/// count, DPI preset, firmware and polling-rate read-back, notice) instead of testing product IDs, so a new model is
+/// a table row, not a new branch.
 #[derive(Clone, Copy, Debug)]
 pub enum MouseProtocol {
     /// rivalcfg's Modern family ([`modern`]).
