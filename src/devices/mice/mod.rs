@@ -163,8 +163,8 @@ impl MouseProtocol {
 
     /// How many DPI presets `ssgg mouse dpi --preset` can set one by one; the mouse's DPI button switches between
     /// them. 0 on a mouse without such presets (the Modern family sets DPI stages instead). On the Rival 600: 2, from
-    /// rivalcfg's `sensitivity1` and `sensitivity2`; preset 1 confirmed on a `0x1724` (2026-11-25), preset 2
-    /// `[EXPERIMENTAL]`: the frame matches rivalcfg's, but no preset 2 frame was sent from `ssgg` on hardware.
+    /// rivalcfg's `sensitivity1` and `sensitivity2`; confirmed on a `0x1724`: preset 1 on 2026-11-25, preset 2 on
+    /// 2026-12-04 (a lower value slowed the pointer once the DPI button switched to it, owner's feel).
     pub fn dpi_preset_count(&self) -> u8 {
         match self {
             Self::Modern(_) => 0,

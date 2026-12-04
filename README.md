@@ -50,14 +50,14 @@ systemctl --user enable --now ssgg.service
   zones or one, firmware version. `ssgg` sends no save command to this mouse (`ssgg mouse save` refuses on its
   family), but it keeps its DPI stages after unplugging, so `ssgg mouse dpi` needs `--yes`; colour and poll rate
   return to the mouse's own.
-- Rival 600 (`0x1724`), tested on hardware (Linux, 2026-11-25 to 12-04): DPI preset 1, poll rate (125 to 1000 Hz),
-  colour on all eight LEDs and on each LED alone (`--zone` 1 to 8), and `ssgg mouse save --yes`, which writes the
+- Rival 600 (`0x1724`), tested on hardware (Linux, 2026-11-25 to 12-04): DPI presets 1 and 2, poll rate (125 to
+  1000 Hz), colour on all eight LEDs and on each LED alone (`--zone` 1 to 8), and `ssgg mouse save --yes`, which writes the
   running settings to the mouse's memory (a faster DPI, by feel, and 500 Hz survived a replug, the GG lighting effect
   and rapid-fire binding stayed, 2026-12-04; a colour sent by `ssgg` and saved replaces the GG lighting effect, which
   `ssgg` cannot write back). Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling
   rate of 125 Hz that `ssgg` sent (other values untested) and came back with its own stored lighting and its GG
-  rapid-fire binding. Untested: DPI preset 2 (`ssgg mouse dpi <value> --preset 2`) and the Rival 600 Dota 2 Edition
-  (`0x172E`).
+  rapid-fire binding. DPI preset 2 (`ssgg mouse dpi <value> --preset 2`, the speed after the DPI button) works too
+  (2026-12-04). Untested: the Rival 600 Dota 2 Edition (`0x172E`).
 - Experimental, never run on hardware (community-fork protocol data): Aerox 3 / 5 / 9 (incl. wireless), Prime Mini /
   Prime Wireless, Rival 5: DPI, poll rate, colour, battery.
 

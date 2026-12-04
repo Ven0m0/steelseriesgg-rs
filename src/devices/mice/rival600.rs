@@ -16,7 +16,8 @@
 //! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
 //! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
 //! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
-//! across a replug (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! across a replug (2026-12-04). DPI preset 2 (`ssgg mouse dpi --preset 2`): a lower value slowed the pointer once the
+//! DPI button switched to it (2026-12-04, owner's feel). The Dota 2 Edition `0x172E` is untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -60,10 +61,10 @@ pub struct Rival600Model {
 pub const MODELS: &[Rival600Model] = &[
     Rival600Model {
         product_id: RIVAL_600,
-        notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
-                 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. Without \
-                 the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz \
-                 that ssgg sent (other values untested) and came back with its own stored lighting.",
+        notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI presets 1 and 2, polling rate 125 \
+                 to 1000 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. \
+                 Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of \
+                 125 Hz that ssgg sent (other values untested) and came back with its own stored lighting.",
         can_keep_dpi_without_save: false,
     },
     Rival600Model {
@@ -83,8 +84,8 @@ pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
     dpi_preset_command(DPI_PRESET, dpi)
 }
 
-/// The DPI frame for one preset (1 or 2). Preset 2 is `[EXPERIMENTAL]`: byte-identical to rivalcfg's `sensitivity2`,
-/// not yet sent from `ssgg` on hardware.
+/// The DPI frame for one preset (1 or 2), byte-identical to rivalcfg's `sensitivity1` / `sensitivity2`. Preset 2
+/// confirmed on `0x1724` (2026-12-04, owner's feel).
 pub fn dpi_preset_command(preset: u8, dpi: u16) -> Result<Rival600DpiCommand> {
     if !(1..=DPI_PRESET_COUNT).contains(&preset) {
         return Err(Error::InvalidConfig(format!(
@@ -200,7 +201,7 @@ impl Mouse for Rival600Mouse {
         self.send(command, false)
     }
 
-    /// Preset 1 confirmed on `0x1724` (2026-11-25); preset 2 `[EXPERIMENTAL]`.
+    /// Confirmed on `0x1724`: preset 1 on 2026-11-25, preset 2 on 2026-12-04.
     fn set_dpi_preset(&mut self, preset: u8, dpi: u16) -> Result<()> {
         let command = dpi_preset_command(preset, dpi)?;
         self.send(command, false)

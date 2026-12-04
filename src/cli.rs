@@ -807,7 +807,7 @@ pub(crate) enum MouseAction {
         active: u8,
 
         /// Set only this DPI preset, 1-based, on a mouse whose DPI button switches between presets (Rival 600: 1 or
-        /// 2; preset 2 EXPERIMENTAL, untested on hardware). Without it, one value sets preset 1 there
+        /// 2, both tested on a Rival 600 `0x1724`). Without it, one value sets preset 1 there
         #[arg(long, value_name = "N", conflicts_with = "active")]
         preset: Option<u8>,
 
