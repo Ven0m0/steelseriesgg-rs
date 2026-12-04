@@ -242,8 +242,8 @@ impl MouseProtocol {
         }
     }
 
-    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`: the
-    /// value replaces stored DPI settings that cannot be read back first. Seen on the wired Rival 3 Gen 2 `0x1870`
+    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes` and the
+    /// Mouse tab a confirmation: the value replaces stored DPI settings that cannot be read back first. Seen on the wired Rival 3 Gen 2 `0x1870`
     /// (2026-11-17/18: one stage, later four stages, came back after a replug); `[EXPERIMENTAL]`, assumed, on the other
     /// Modern models. On the Rival 600 it comes from the model table: `false` on the `0x1724`, where DPI 6400, 400
     /// and 3200 did not survive a replug without `ssgg mouse save` (2026-11-27 and 2026-12-04); `true` on the untested

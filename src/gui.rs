@@ -13,8 +13,9 @@
 //! `[EXPERIMENTAL]` The headset calls are the ones `ssgg headset` sends, and a value the page asks to persist
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
 //!
-//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing goes to `config.toml`. A mouse may keep
-//! a DPI change after unplugging, so a DPI call needs `confirm`, as `ssgg mouse dpi` needs `--yes`; the save call
+//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing goes to `config.toml`. A mouse with
+//! `can_keep_dpi_without_save` keeps a DPI change after unplugging, so there a DPI call needs `confirm`, as
+//! `ssgg mouse dpi` needs `--yes`; the save call
 //! writes the running settings to the mouse's on-board memory, so it needs `confirm` too, as `ssgg mouse save` needs
 //! `--yes`, and it is refused on a mouse without `can_save_settings`. What the page learns about the model are
 //! behaviour properties (`capabilities`), never text about one model.
@@ -161,9 +162,13 @@ struct MouseValueBody {
 #[derive(Deserialize)]
 struct MouseDpiBody {
     value: u16,
-    /// The page's acknowledgement that the mouse may keep the value, like `ssgg mouse dpi --yes`.
+    /// The page's acknowledgement that the mouse may keep the value, like `ssgg mouse dpi --yes`; needed only on a
+    /// mouse with `can_keep_dpi_without_save` (or one no table knows).
     #[serde(default)]
     confirm: bool,
+    /// One DPI preset, 1-based, as `ssgg mouse dpi --preset`; absent sends what `ssgg mouse dpi <value>` sends.
+    #[serde(default)]
+    preset: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -190,6 +195,8 @@ const DPI_NEEDS_CONFIRM: &str = "a DPI change may be stored on the mouse and rep
 
 enum MouseSetting {
     Dpi(u16),
+    /// A 1-based preset, already checked against the model's preset count, and its DPI.
+    DpiPreset(u8, u16),
     PollRate(u16),
     Color(Color),
     /// 0-based zones, already checked against the model's zone count, sorted and without repeats.
@@ -201,6 +208,7 @@ impl MouseSetting {
     fn apply(self, mouse: &mut dyn Mouse) -> Result<()> {
         match self {
             Self::Dpi(dpi) => mouse.set_dpi(dpi),
+            Self::DpiPreset(preset, dpi) => mouse.set_dpi_preset(preset, dpi),
             Self::PollRate(hz) => mouse.set_poll_rate(hz),
             Self::Color(color) => mouse.set_color(color),
             Self::ZoneColors(zones, color) => {
@@ -623,6 +631,8 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
             "battery_percent": battery,
             "capabilities": {
                 "dpi_preset": protocol.and_then(|protocol| protocol.dpi_preset()),
+                "dpi_preset_count": protocol.map_or(0, |protocol| protocol.dpi_preset_count()),
+                "can_keep_dpi_without_save": protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save()),
                 "zone_count": protocol.map_or(0, |protocol| protocol.zone_count()),
                 "can_save_settings": protocol.is_some_and(|protocol| protocol.can_save_settings()),
                 "zone_places": protocol.map_or_else(Vec::new, |protocol| {
@@ -643,10 +653,24 @@ async fn mouse_dpi(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): 
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if !body.confirm {
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let protocol = mouse_protocol(&state);
+    if !body.confirm && protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save()) {
         return error_response(StatusCode::BAD_REQUEST, DPI_NEEDS_CONFIRM);
     }
-    set_mouse(state, headers, MouseSetting::Dpi(body.value)).await
+    let Some(preset) = body.preset else {
+        return set_mouse(state, headers, MouseSetting::Dpi(body.value)).await;
+    };
+    let count = protocol.map_or(0, |protocol| protocol.dpi_preset_count());
+    if preset == 0 || preset > count {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            format!("DPI preset {preset} is out of range: this mouse has {count} preset(s). Nothing was sent"),
+        );
+    }
+    set_mouse(state, headers, MouseSetting::DpiPreset(preset, body.value)).await
 }
 
 async fn mouse_poll_rate(
@@ -1225,8 +1249,8 @@ mod tests {
         );
         assert!(bad_colour.starts_with("HTTP/1.1 400"), "{bad_colour}");
         assert!(
-            unconfirmed_dpi.starts_with("HTTP/1.1 400") && unconfirmed_dpi.contains("Nothing was sent"),
-            "a DPI change needs confirm, checked before the mouse: {unconfirmed_dpi}"
+            unconfirmed_dpi.starts_with("HTTP/1.1 503"),
+            "whether a DPI change needs confirm depends on the mouse, so no mouse is a 503: {unconfirmed_dpi}"
         );
         assert!(
             unconfirmed_save.starts_with("HTTP/1.1 400") && unconfirmed_save.contains("Nothing was sent"),
@@ -1243,6 +1267,7 @@ mod tests {
         dpi: std::sync::atomic::AtomicUsize,
         saves: std::sync::atomic::AtomicUsize,
         zones: Mutex<Vec<u8>>,
+        presets: Mutex<Vec<(u8, u16)>>,
     }
 
     /// A wireless mouse that is asleep: every setting works, the battery query fails.
@@ -1282,6 +1307,10 @@ mod tests {
                 return Err(Error::DeviceCommunication("write failed".to_string()));
             }
             self.1.zones.lock().push(zone);
+            Ok(())
+        }
+        fn set_dpi_preset(&mut self, preset: u8, dpi: u16) -> Result<()> {
+            self.1.presets.lock().push((preset, dpi));
             Ok(())
         }
         fn save_settings(&mut self) -> Result<()> {
@@ -1365,6 +1394,7 @@ mod tests {
             several_zones,
             no_zones,
             failed_third_zone,
+            modern_preset,
         ] = tokio::task::spawn_blocking(move || {
             let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
             let token = page
@@ -1448,6 +1478,11 @@ mod tests {
                     &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
                     "{\"color\":\"000002\",\"zones\":[1,2,3]}",
                 ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"preset\":1,\"confirm\":true}",
+                ),
             ]
         })
         .await
@@ -1458,7 +1493,8 @@ mod tests {
         assert!(info.contains("Sleepy Aerox"), "{info}");
         assert!(
             info.contains(&format!(
-                "\"capabilities\":{{\"can_save_settings\":false,\"dpi_preset\":null,\"zone_count\":{zones},\"zone_places\":[]}}"
+                "\"capabilities\":{{\"can_keep_dpi_without_save\":true,\"can_save_settings\":false,\"dpi_preset\":null,\
+                 \"dpi_preset_count\":0,\"zone_count\":{zones},\"zone_places\":[]}}"
             )),
             "the Modern family's capabilities: {info}"
         );
@@ -1503,6 +1539,11 @@ mod tests {
         );
         assert_eq!(frames.saves.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(
+            modern_preset.starts_with("HTTP/1.1 400") && modern_preset.contains("0 preset(s)"),
+            "a mouse without presets takes no preset: {modern_preset}"
+        );
+        assert!(frames.presets.lock().is_empty());
+        assert!(
             refused_poll.starts_with("HTTP/1.1 400") && refused_poll.contains("300 Hz is not a polling rate"),
             "a value the mouse refuses is a 400 with its message: {refused_poll}"
         );
@@ -1514,7 +1555,16 @@ mod tests {
         assert!(crate::devices::mice::protocol_for(pid).is_some_and(|protocol| protocol.can_save_settings()));
         let (port, frames) = serve_test_mouse("Any mouse", pid).await;
         let host = format!("Host: 127.0.0.1:{port}");
-        let [info, no_token, unconfirmed, saved] = tokio::task::spawn_blocking(move || {
+        let [
+            info,
+            no_token,
+            unconfirmed,
+            saved,
+            dpi_without_confirm,
+            preset_2,
+            preset_3,
+            preset_0,
+        ] = tokio::task::spawn_blocking(move || {
             let token = page_token(port, &host);
             let json = "Content-Type: application/json";
             let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
@@ -1535,12 +1585,52 @@ mod tests {
                     &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
                     "{\"confirm\":true}",
                 ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":2}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":3}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":0,\"confirm\":true}",
+                ),
             ]
         })
         .await
         .expect("requests");
 
         assert!(info.contains("\"can_save_settings\":true"), "{info}");
+        assert!(
+            info.contains("\"can_keep_dpi_without_save\":false") && info.contains("\"dpi_preset_count\":2"),
+            "{info}"
+        );
+        assert!(
+            dpi_without_confirm.starts_with("HTTP/1.1 200") && preset_2.starts_with("HTTP/1.1 200"),
+            "a mouse that drops DPI on a replug needs no confirm: {dpi_without_confirm} {preset_2}"
+        );
+        for reply in [&preset_3, &preset_0] {
+            assert!(
+                reply.starts_with("HTTP/1.1 400") && reply.contains("Nothing was sent"),
+                "{reply}"
+            );
+        }
+        assert_eq!(frames.dpi.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            *frames.presets.lock(),
+            [(2, 1600)],
+            "only the valid preset reaches the mouse"
+        );
         assert!(
             info.contains(
                 "\"zone_places\":[\"wheel\",\"logo\",\"left-top\",\"right-top\",\"left-middle\",\"right-middle\",\

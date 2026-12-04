@@ -2151,6 +2151,47 @@ ok('the preset sentence and zone count come from capabilities, and the page show
     // The model name shows in the heading; no hint or note names a model or its test status.
     && [stages, presets, single, bare, old].every((m) => !/rivalcfg|Rival 600|keeps a DPI change|Confirmed on/.test(text(m)));
 });
+const PRESET_MOUSE = {
+  ...MOUSE_INFO,
+  capabilities: { dpi_preset: 1, dpi_preset_count: 2, can_keep_dpi_without_save: false, can_save_settings: true, zone_count: 8 },
+};
+ok('a mouse that drops DPI on a replug gets no DPI confirm box and sends DPI at once', async () => {
+  const m = await mountMouse(PRESET_MOUSE, { '/api/mouse/save': { ok: true } });
+  const boxes = m.panel.querySelectorAll('label.hs-persist');
+  m.button('800').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  const hint = m.panel.textContent;
+  const unsaved = await mountMouse({ ...PRESET_MOUSE, capabilities: { ...PRESET_MOUSE.capabilities, can_save_settings: false } });
+  return boxes.length === 1 && boxes[0].textContent.includes('current settings')
+    && bodies.length === 1 && !('confirm' in bodies[0]) && bodies[0].value === 800
+    && m.button('800').classList.contains('active')
+    && hint.includes('only once it is saved') && !hint.includes('box clears after each DPI send')
+    && unsaved.panel.textContent.includes('does not keep a DPI change');
+});
+ok('the preset buttons pick which preset a DPI value goes to, and each preset keeps its own mark', async () => {
+  const m = await mountMouse(PRESET_MOUSE, { '/api/mouse/save': { ok: true } });
+  const first = m.button('Preset 1').getAttribute('aria-pressed') === 'true' && m.button('Preset 2').getAttribute('aria-pressed') === 'false';
+  m.button('800').click();
+  await settle();
+  m.button('Preset 2').click();
+  const cleared = !m.button('800').classList.contains('active');
+  m.button('1600').click();
+  await settle();
+  m.button('Preset 1').click();
+  const back = m.button('800').classList.contains('active') && !m.button('1600').classList.contains('active');
+  const bodies = m.sent('/api/mouse/dpi');
+  const stages = await mountMouse();
+  return first && cleared && back && bodies.length === 2
+    && bodies[0].preset === 1 && bodies[0].value === 800 && bodies[1].preset === 2 && bodies[1].value === 1600
+    && m.message().includes('DPI 1600 (preset 2) sent') && m.panel.textContent.includes('switches between its presets')
+    && !stages.button('Preset 1') && !('preset' in (await (async () => {
+      stages.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+      stages.button('400').click();
+      await settle();
+      return stages.sent('/api/mouse/dpi')[0];
+    })()));
+});
 ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
   const m = await mountMouse();
   m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;

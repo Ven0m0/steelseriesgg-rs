@@ -49,14 +49,26 @@
 
   // The preset sentence shows only on a mouse that keeps several DPI presets (capabilities.dpi_preset is a number);
   // the stage sentence only where the server says one value replaces the DPI stages (dpi_preset is null).
-  function dpiHint(preset) {
+  // `caps` decides each sentence: several presets the DPI button switches (dpi_preset_count), one preset a value sets
+  // (dpi_preset), or stages one value replaces (dpi_preset null); whether the mouse keeps a DPI change by itself.
+  function dpiHint(caps) {
+    const preset = caps.dpi_preset;
+    const keeps = caps.can_keep_dpi_without_save !== false;
     let presetLine = '';
-    if (Number.isInteger(preset)) {
+    if (Number.isInteger(caps.dpi_preset_count) && caps.dpi_preset_count > 1) {
+      presetLine = ' The DPI button on the mouse switches between its presets: pick the preset to set; the other keeps its value.';
+    } else if (Number.isInteger(preset)) {
       presetLine = ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`;
     } else if (preset === null) {
       presetLine = ' One value may replace every DPI stage the mouse holds; the stages cannot be read back first.';
     }
-    return `The range and step depend on the model; a value outside them is refused.${presetLine} The box clears after each DPI send, also a failed one.`;
+    let keepLine = ' The box clears after each DPI send, also a failed one.';
+    if (!keeps) {
+      keepLine = caps.can_save_settings === true
+        ? ' The mouse keeps a DPI change after unplugging only once it is saved.'
+        : ' The mouse does not keep a DPI change after unplugging.';
+    }
+    return `The range and step depend on the model; a value outside them is refused.${presetLine}${keepLine}`;
   }
 
   function colourHint(zones) {
@@ -129,23 +141,46 @@
     const dpiSet = node('button', { type: 'button', className: 'btn', textContent: 'Set' });
     const dpiButtons = DPI_PRESETS.map((dpi) => node('button', { type: 'button', className: 'btn hs-step', textContent: String(dpi) }));
     dpiButtons.forEach((b, i) => { b.dataset.value = String(DPI_PRESETS[i]); });
-    const dpiConfirm = node('input', { type: 'checkbox', checked: false });
+    // The confirm box only where the mouse keeps a DPI change by itself (or the server did not say).
+    const needsConfirm = caps.can_keep_dpi_without_save !== false;
+    const dpiConfirm = needsConfirm ? node('input', { type: 'checkbox', checked: false }) : null;
+    // Preset picking only where the DPI button switches between presets that can be set one by one. `dpiSent` holds
+    // the value last sent to each preset from this tab, so the value buttons follow the preset picked.
+    const presetCount = Number.isInteger(caps.dpi_preset_count) && caps.dpi_preset_count > 1 ? caps.dpi_preset_count : 0;
+    const dpiSent = Array.from({ length: Math.max(presetCount, 1) }, () => null);
+    let preset = 1;
+    const presetButtons = Array.from({ length: presetCount }, (_, i) => {
+      const b = node('button', { type: 'button', className: 'btn hs-step', textContent: `Preset ${i + 1}` });
+      b.dataset.value = String(i + 1);
+      b.addEventListener('click', () => {
+        preset = i + 1;
+        mark(presetButtons, preset);
+        mark(dpiButtons, dpiSent[i]);
+        if (dpiSent[i]) dpiInput.value = String(dpiSent[i]);
+      });
+      return b;
+    });
     async function setDpi(dpi) {
       if (!Number.isInteger(dpi) || dpi <= 0 || dpi > 65535) {
         result.textContent = 'DPI takes a whole number from 1 to 65535';
         return;
       }
-      if (!dpiConfirm.checked) {
+      if (dpiConfirm && !dpiConfirm.checked) {
         result.textContent = 'DPI not sent: tick "The mouse may keep this DPI after unplugging" first';
         return;
       }
       // One tick allows one DPI write, as one arm of the control panel's Run button allows one run.
-      dpiConfirm.checked = false;
-      if (await send('/api/mouse/dpi', { value: dpi, confirm: true }, `DPI ${dpi}`)) {
+      if (dpiConfirm) dpiConfirm.checked = false;
+      const body = { value: dpi };
+      if (dpiConfirm) body.confirm = true;
+      if (presetCount) body.preset = preset;
+      if (await send('/api/mouse/dpi', body, presetCount ? `DPI ${dpi} (preset ${preset})` : `DPI ${dpi}`)) {
+        dpiSent[presetCount ? preset - 1 : 0] = dpi;
         dpiInput.value = String(dpi);
         mark(dpiButtons, dpi);
       }
     }
+    if (presetCount) mark(presetButtons, preset);
     dpiButtons.forEach((b) => b.addEventListener('click', () => setDpi(Number(b.dataset.value))));
     dpiSet.addEventListener('click', () => setDpi(Number(dpiInput.value)));
 
@@ -304,10 +339,11 @@
     const fieldsets = [
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'DPI' }),
-        node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI presets' }, dpiButtons),
+        ...(presetCount ? [node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI preset to set' }, presetButtons)] : []),
+        node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'DPI values' }, dpiButtons),
         node('div', { className: 'hs-line' }, [dpiInput, dpiSet]),
-        node('label', { className: 'hs-persist' }, [dpiConfirm, ' The mouse may keep this DPI after unplugging']),
-        node('span', { className: 'hint', textContent: dpiHint(caps.dpi_preset) }),
+        ...(dpiConfirm ? [node('label', { className: 'hs-persist' }, [dpiConfirm, ' The mouse may keep this DPI after unplugging'])] : []),
+        node('span', { className: 'hint', textContent: dpiHint(caps) }),
       ]),
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Polling rate' }),
