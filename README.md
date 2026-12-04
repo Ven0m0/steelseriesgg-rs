@@ -52,10 +52,10 @@ systemctl --user enable --now ssgg.service
 - Rival 600 (`0x1724`), tested on hardware (Linux, 2026-11-25 to 12-04): DPI preset 1, poll rate (125 to 1000 Hz),
   colour on all eight LEDs and on each LED alone (`--zone` 1 to 8), and `ssgg mouse save --yes`, which writes the
   running settings to the mouse's memory (DPI 1600, by feel, and 500 Hz survived a replug, the GG lighting effect and
-  rapid-fire binding stayed, 2026-12-04; whether it stores colours sent by `ssgg` is untested). Without the save, after
-  a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz that `ssgg` sent (other values
-  untested) and came back with its own stored lighting and its GG rapid-fire binding. Untested: a DPI preset 2 frame
-  (`ssgg` does not send one) and the Rival 600 Dota 2 Edition (`0x172E`).
+  rapid-fire binding stayed, 2026-12-04; a colour sent by `ssgg` and saved replaces the GG lighting effect, which only
+  GG can write back). Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of
+  125 Hz that `ssgg` sent (other values untested) and came back with its own stored lighting and its GG rapid-fire
+  binding. Untested: a DPI preset 2 frame (`ssgg` does not send one) and the Rival 600 Dota 2 Edition (`0x172E`).
 - Experimental, never run on hardware (community-fork protocol data): Aerox 3 / 5 / 9 (incl. wireless), Prime Mini /
   Prime Wireless, Rival 5: DPI, poll rate, colour, battery.
 
