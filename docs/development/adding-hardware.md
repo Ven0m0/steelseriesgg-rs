@@ -72,10 +72,11 @@ and attach the zip. Attach `device.pcap` too if it is under 25 MB (zip it first)
    board also gets a `MODEL_CAPS` row
    (`src/devices/keyboards/model_caps.rs`). Follow `.claude/rules/device-capabilities.md`: a difference between
    models is a table property, not a product ID check in code. A headset or mouse of an existing family is a
-   row in `NOVA7_MODELS` (`src/devices/headsets/nova7.rs`) or `MOUSE_MODELS` (`src/devices/mice/modern.rs`), plus
-   an arm in `device_name_from_product_id` and `device_type_from_product_id` (`src/devices/mod.rs`). Only a new
-   family needs its own driver, its own table and a lookup in `DeviceManager::open_headset` or `open_mouse`
-   (`src/devices/discovery.rs`).
+   row in `NOVA7_MODELS` (`src/devices/headsets/nova7.rs`), `MOUSE_MODELS` (`src/devices/mice/modern.rs`) or
+   `MODELS` (`src/devices/mice/rival600.rs`), plus an arm in `device_name_from_product_id` and
+   `device_type_from_product_id` (`src/devices/mod.rs`). Only a new family needs its own driver and its own table,
+   plus a lookup in `DeviceManager::open_headset` (`src/devices/discovery.rs`) or, for a mouse, a `MouseProtocol`
+   variant and an arm in `mice::protocol_for` (`src/devices/mice/mod.rs`).
    Run `node tools/profile-gui/sync-products.mjs` afterwards. The `/new-device`
    Claude Code command scaffolds this. Build every report with `HidReportBuilder`
    (`src/devices/hid_reports.rs`), never with hand-written byte arrays.

@@ -49,7 +49,8 @@ pub struct PollRateReadback {
 pub trait Mouse: Device {
     /// Set the DPI. On the Modern family the frame carries a stage count of 1, so in rivalcfg's frame format it
     /// replaces any stages set before with [`Self::set_dpi_stages`] (seen on a wired Rival 3 Gen 2, unverified on
-    /// other models); the Rival 600 sets DPI preset 1 instead. Rejects a value outside the model's range or between its steps.
+    /// other models); the Rival 600 sets DPI preset 1 instead. Rejects a value outside the model's range or between
+    /// its steps.
     fn set_dpi(&mut self, dpi: u16) -> Result<()>;
 
     /// Set 1 to 5 DPI stages, the ones the mouse's DPI button cycles through, and make stage `active` (0-based) the
@@ -131,8 +132,9 @@ impl MouseProtocol {
     }
 
     /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
-    /// with its DPI button: the new speed applies to that preset (rivalcfg; preset switching untested). `None` on a mouse where one value
-    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (2026-11-25).
+    /// with its DPI button: the new speed applies to that preset (rivalcfg; preset switching untested). `None` on a
+    /// mouse where one value replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware
+    /// (2026-11-25).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
