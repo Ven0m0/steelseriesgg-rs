@@ -19,8 +19,9 @@
 //! steady colour across a replug (2026-12-04); later both DPI presets and colours per zone, saved from the Mouse tab of
 //! `ssgg-gui` (a later change), also stayed (2026-12-04; DPI by the owner's feel, not measured; colours by eye). DPI
 //! preset 2: a lower value set from the Mouse tab of `ssgg-gui` (a later change; the frame `ssgg mouse dpi --preset 2`
-//! sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel). The Dota 2 Edition `0x172E`
-//! is untested.
+//! sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel); `ssgg mouse dpi 3200
+//! --preset 2` from the CLI made it clearly faster (2026-12-04, owner's feel); neither value survived a replug without
+//! a save. The Dota 2 Edition `0x172E` is untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -67,8 +68,9 @@ pub const MODELS: &[Rival600Model] = &[
         product_id: RIVAL_600,
         notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI presets 1 and 2, polling rate 125 \
                  to 1000 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. \
-                 Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of \
-                 125 Hz that ssgg sent (other values untested) and came back with its own stored lighting.",
+                 Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 on preset 1, 3200 on \
+                 preset 2 or a polling rate of 125 Hz that ssgg sent (other values untested) and came back with its \
+                 own stored lighting.",
         can_keep_dpi_without_save: false,
     },
     Rival600Model {

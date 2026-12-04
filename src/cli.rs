@@ -791,14 +791,14 @@ pub(crate) enum MouseAction {
     Status,
 
     /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2 and
-    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100 to
-    /// 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4, the
-    /// second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired Rival 3 Gen 2
-    /// keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival 600 `0x1724`
-    /// needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
+    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1 without --preset; range and step depend on the model,
+    /// e.g. 100 to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active,
+    /// and 4, the second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired
+    /// Rival 3 Gen 2 keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival
+    /// 600 `0x1724` needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
-        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
+        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1 without --preset
         #[arg(value_name = "DPI", required = true, num_args = 1..=5)]
         values: Vec<u16>,
 

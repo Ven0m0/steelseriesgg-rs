@@ -507,7 +507,8 @@ fn require_dpi_yes(action: &MouseAction, protocol: Option<MouseProtocol>) -> Res
     }
 }
 
-/// `--preset` takes one value and a preset the model table lists. Checked before the `--yes` gate and before the mouse is opened.
+/// `--preset` takes one value and a preset the model table lists. Checked before the `--yes` gate and before the
+/// mouse is opened.
 fn check_dpi_preset(action: &MouseAction, protocol: Option<MouseProtocol>) -> Result<()> {
     let MouseAction::Dpi {
         values,
@@ -1442,6 +1443,10 @@ mod tests {
         assert!(
             require_dpi_yes(&preset(vec![800], 2, false), mouse_protocol_for(RIVAL_600_DOTA_2)).is_err(),
             "the --preset form goes through the same gate"
+        );
+        assert!(
+            require_dpi_yes(&preset(vec![800], 2, false), mouse_protocol_for(RIVAL_600)).is_ok(),
+            "preset 2 drops a change without a save on the 0x1724, so it needs no --yes"
         );
         let rival = mouse_protocol_for(RIVAL_600);
         assert!(check_dpi_preset(&preset(vec![800], 2, false), rival).is_ok());
