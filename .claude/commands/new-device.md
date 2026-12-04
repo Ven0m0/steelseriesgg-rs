@@ -36,9 +36,11 @@ In every case, add the product ID to `product_ids` in `src/devices/mod.rs`.
 
 **For a mouse:**
 
-- A row in `MOUSE_MODELS` (`src/devices/mice/modern.rs`) with its `MouseSpec`, plus the name and type arms in
-  `src/devices/mod.rs`. A mouse outside the Modern family needs its own driver, its own table and a lookup in
-  `DeviceManager::open_mouse`.
+- A row in `MOUSE_MODELS` (`src/devices/mice/modern.rs`) with its `MouseSpec`, or in `MODELS`
+  (`src/devices/mice/rival600.rs`) for a Rival 600, plus the name and type arms in `src/devices/mod.rs`. A new mouse
+  family needs its own driver and its own table, a `MouseProtocol` variant with a lookup in `mice::protocol_for` and an
+  arm in each `MouseProtocol` method (`src/devices/mice/mod.rs`), and an arm in `DeviceManager::open_mouse`
+  (`src/devices/discovery.rs`).
 
 Then run `node tools/profile-gui/sync-products.mjs` to refresh the editor's product table.
 

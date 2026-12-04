@@ -5,9 +5,9 @@
 // `--check` (and `selftest.mjs`) fails when Rust moved and this file did not.
 globalThis.SsggProducts = {
   generatedFrom: ["src/devices/mod.rs","src/devices/keyboards/models.rs","src/devices/keyboards/onboard.rs"],
-  sourceHash: "ce553ee971accfde",
-  productCount: 100,
-  namedCount: 100,
+  sourceHash: "c13491933d0d3f15",
+  productCount: 102,
+  namedCount: 102,
   nameFallback: "Unknown SteelSeries Device",
   onboardPids: ["0x1612"],
   kindFallback: "unknown",
@@ -57,6 +57,8 @@ globalThis.SsggProducts = {
     "0x1652": {"name":"Apex 7 (2024)","kind":"keyboard","can_use_onboard_profile":false},
     "0x1660": {"name":"Apex Pro TKL (2024) Cyber","kind":"keyboard","can_use_onboard_profile":false},
     "0x1662": {"name":"Apex Pro TKL (2024) Steel","kind":"keyboard","can_use_onboard_profile":false},
+    "0x1724": {"name":"Rival 600","kind":"mouse","can_use_onboard_profile":false},
+    "0x172E": {"name":"Rival 600 Dota 2 Edition","kind":"mouse","can_use_onboard_profile":false},
     "0x1836": {"name":"Aerox 3","kind":"mouse","can_use_onboard_profile":false},
     "0x1838": {"name":"Aerox 3 Wireless (2.4 GHz)","kind":"mouse","can_use_onboard_profile":false},
     "0x183A": {"name":"Aerox 3 Wireless (wired)","kind":"mouse","can_use_onboard_profile":false},

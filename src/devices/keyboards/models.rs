@@ -1,7 +1,7 @@
 //! Keyboard models: one row per keyboard product ID. A row decides the class discovery builds, the
 //! registry name, the `[EXPERIMENTAL]` direct lighting frame, and the behaviour properties
 //! (`can_open_through_raw_hidraw`, control interfaces, zone count, zone and layout flags). Headsets and
-//! mice keep their own tables (`headsets::nova7`, `mice::modern`).
+//! mice keep their own tables (`headsets::nova7`, `mice::modern`, `mice::rival600`).
 
 use super::apex_m750::CONTROL_INTERFACE as APEX_M750_CONTROL_INTERFACE;
 use super::apex_pro_tkl_2023::{

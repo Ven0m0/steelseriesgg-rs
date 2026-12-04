@@ -28,7 +28,7 @@ src/devices/hid_reports.rs     HidReportBuilder and typed HID commands - use thi
 src/devices/discovery.rs       DeviceManager: enumeration, hot-plug, fingerprinting
 src/devices/keyboards/         Keyboard impls (apex.rs, apex_7.rs, apex_pro_tkl_2023.rs = mixed, status in the rules file, apex_m750.rs)
 src/devices/headsets/          generic headset + nova7.rs (Arctis Nova 7 family, experimental)
-src/devices/mice/              rivalcfg Modern family mice (modern.rs, dpi_tables.rs; experimental)
+src/devices/mice/              rivalcfg Modern family mice (modern.rs, dpi_tables.rs) and Rival 600 (rival600.rs); status in the rules file
 src/gamesense/server.rs        Axum HTTP server (port 27301)
 src/audio/                     feature `audio` (pulse.rs) and `sonar` (sonar.rs)
 src/gui.rs                     editor + lighting API server, served by `ssgg-gui` (lib module)

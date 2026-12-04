@@ -14,8 +14,9 @@ use super::keyboards::apex_pro_tkl_2023::ApexProTkl2023;
 pub use super::keyboards::models::KeyboardClass;
 use super::keyboards::models::keyboard_model;
 use super::keyboards::{GenericKeyboard, Keyboard};
-use super::mice::Mouse;
-use super::mice::modern::{ModernMouse, model_for as mouse_model};
+use super::mice::modern::ModernMouse;
+use super::mice::rival600::Rival600Mouse;
+use super::mice::{self, Mouse, MouseProtocol};
 use super::{
     DeviceInfo, DeviceType, STEELSERIES_CONTROL_USAGE_PAGE, device_name_from_product_id, device_type_from_product_id,
 };
@@ -40,12 +41,15 @@ fn control_score(usage_page: u16, interface_number: i32, product_id: u16, device
     if let Some(only) = keyboard_model(product_id).and_then(|model| model.only_control_interface) {
         return (interface_number == only).then_some(if usage_page >= 0xFF00 { 3_000_000 } else { 1_000_000 });
     }
-    // Modern-family mice take their commands on one interface per model (community fork; interface 3 confirmed on
-    // a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models), so no other interface qualifies, vendor page or not.
+    // Supported mice take their commands on one interface per model (Modern family: community fork, interface 3
+    // confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models; Rival 600: rivalcfg, interface 0
+    // confirmed), so no other interface qualifies, vendor page or not.
     if device_type == DeviceType::Mouse {
-        return mouse_model(product_id)
-            .filter(|model| model.interface_number == interface_number)
-            .map(|_| if usage_page >= 0xFF00 { 3_000_000 } else { 1_000_000 });
+        return (mice::control_interface(product_id) == Some(interface_number)).then_some(if usage_page >= 0xFF00 {
+            3_000_000
+        } else {
+            1_000_000
+        });
     }
     if usage_page == STEELSERIES_CONTROL_USAGE_PAGE {
         return Some(3_000_000 - interface_number.max(0) as u32);
@@ -550,7 +554,8 @@ impl DeviceManager {
         })
     }
 
-    /// Open a mouse device and return a boxed Mouse trait object. [EXPERIMENTAL] Modern family only.
+    /// Open a mouse device and return a boxed Mouse trait object. Modern family and Rival 600; status per model in
+    /// `.claude/rules/experimental-protocol.md`.
     pub fn open_mouse(&self, info: &DeviceInfo) -> Result<Box<dyn Mouse>> {
         if info.device_type != DeviceType::Mouse {
             return Err(Error::DeviceCommunication(format!(
@@ -559,13 +564,16 @@ impl DeviceManager {
             )));
         }
         reject_detect_only(info)?;
-        let model = mouse_model(info.product_id).ok_or(Error::UnsupportedDevice {
+        let protocol = mice::protocol_for(info.product_id).ok_or(Error::UnsupportedDevice {
             vendor_id: info.vendor_id,
             product_id: info.product_id,
         })?;
 
         let hid_device = self.open_device(info)?;
-        Ok(Box::new(ModernMouse::new(info.clone(), hid_device, model)))
+        Ok(match protocol {
+            MouseProtocol::Modern(model) => Box::new(ModernMouse::new(info.clone(), hid_device, model)),
+            MouseProtocol::Rival600(_) => Box::new(Rival600Mouse::new(info.clone(), hid_device)),
+        })
     }
 
     // === Hot-plug monitoring methods ===
@@ -1473,6 +1481,20 @@ mod tests {
         assert!(control_score(0x0001, 0, RIVAL_5, DeviceType::Mouse).is_some());
         assert_eq!(control_score(0xFF00, 3, RIVAL_5, DeviceType::Mouse), None);
         assert_eq!(control_score(0xFF00, 3, 0xFFFF, DeviceType::Mouse), None);
+    }
+
+    #[test]
+    fn rival_600_takes_its_commands_on_interface_0_only() {
+        use super::super::product_ids::{RIVAL_600, RIVAL_600_DOTA_2};
+
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            // The Rival 600 `0x1724` report descriptors on Linux (sysfs, 2026-12-04): interface 0 is the vendor
+            // page 0xFFC0, interfaces 1 and 2 are pointer and keyboard collections (usage page 0x0001).
+            assert!(control_score(0xFFC0, 0, pid, DeviceType::Mouse).is_some(), "{pid:#06x}");
+            assert_eq!(control_score(0x0001, 1, pid, DeviceType::Mouse), None, "{pid:#06x}");
+            assert_eq!(control_score(0x0001, 2, pid, DeviceType::Mouse), None, "{pid:#06x}");
+            assert_eq!(control_score(0xFFC0, 3, pid, DeviceType::Mouse), None, "{pid:#06x}");
+        }
     }
 
     #[test]
