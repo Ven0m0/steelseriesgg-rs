@@ -541,8 +541,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
 
     println!("Using mouse: {}", mouse_info.name);
     let protocol = mouse_protocol_for(mouse_info.product_id);
-    require_dpi_yes(&action, protocol)?;
+    // The preset first, so a mouse that cannot take it says so before it asks for --yes.
     check_dpi_preset(&action, protocol)?;
+    require_dpi_yes(&action, protocol)?;
     if let Some(protocol) = protocol {
         eprintln!("{}", protocol.notice().yellow());
     }

@@ -13,12 +13,13 @@
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
-//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
-//! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
-//! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
-//! across a replug (2026-12-04). DPI preset 2: a lower value set from the Mouse tab of `ssgg-gui` (the frame
-//! `ssgg mouse dpi --preset 2` sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel).
-//! The Dota 2 Edition `0x172E` is untested.
+//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7 in
+//! rivalcfg's order (2026-12-04); without `--preset` the DPI value applies to preset 1 only, the DPI button switches to
+//! the other preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a
+//! steady colour across a replug (2026-12-04); later both DPI presets and colours per zone, saved from the Mouse tab of
+//! `ssgg-gui` (a later change), also stayed. DPI preset 2: a lower value set from the Mouse tab of `ssgg-gui` (a later
+//! change; the frame `ssgg mouse dpi --preset 2` sends) slowed the pointer once the DPI button switched to it
+//! (2026-12-04, owner's feel). The Dota 2 Edition `0x172E` is untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{

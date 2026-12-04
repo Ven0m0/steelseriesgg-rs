@@ -161,8 +161,8 @@ pub enum CommandCode {
     MouseDpiStages = 0xF6,
     /// Rival 600 DPI preset, see [`Rival600DpiCommand`]. A tag, never a wire byte: the wire opcode 0x03 belongs to
     /// [`CommandCode::ProfileChunk`] (legacy [`OnboardBufferWriteCommand`]). From rivalcfg's `rival600` profile. Preset
-    /// 1 confirmed on `0x1724` (Linux, 2026-11-25/27; preset 1 only, by the DPI button, 2026-12-04), preset 2 on
-    /// `0x1724` (Linux, 2026-12-04, owner's feel); [EXPERIMENTAL] on `0x172E`.
+    /// 1 confirmed on `0x1724` (Linux, 2026-11-25/27; without `--preset` the value applies to preset 1 only, by the DPI
+    /// button, 2026-12-04), preset 2 on `0x1724` (Linux, 2026-12-04, owner's feel); [EXPERIMENTAL] on `0x172E`.
     Rival600Dpi = 0xF9,
     /// Rival 600 polling rate, see [`Rival600PollRateCommand`]. A tag, never a wire byte (wire opcode 0x04). From
     /// rivalcfg's `rival600` profile. Confirmed on `0x1724` for all four rates (Linux, 2026-11-25/27); [EXPERIMENTAL]
@@ -2868,8 +2868,8 @@ impl HidCommand for MouseColorCommand {
 /// (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and its test vectors. Preset 1
 /// confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the pointer speed; after a replug
 /// without the save the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); preset 2 confirmed on `0x1724`
-/// (Linux, 2026-12-04: a lower value slowed the pointer once the DPI button switched to it); [EXPERIMENTAL] on
-/// `0x172E`.
+/// (Linux, 2026-12-04: a lower value slowed the pointer once the DPI button switched to it; owner's feel, DPI not
+/// measured); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600DpiCommand {
     pub preset: u8,
@@ -2962,8 +2962,8 @@ impl HidCommand for Rival600PollRateCommand {
 /// measured) and 500 Hz (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and
 /// rapid-fire binding stayed); a steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting
 /// effect, and the rapid-fire binding stayed; both DPI presets and zone colours, set and saved from the Mouse tab of
-/// `ssgg-gui` (a later change that sends the same frames), also survived a replug (owner's check); [EXPERIMENTAL] on
-/// `0x172E`.
+/// `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the owner's feel, not
+/// measured; colours by eye); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
 
