@@ -333,9 +333,9 @@ stored lighting effect and its GG rapid-fire binding on the thumb button. 2026-1
 `dpi 400` slowed the pointer and `poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after
 a replug the mouse came back at its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored
 lighting effect; then `dpi 3200` made the pointer clearly faster, and after a replug it came back at the same usual
-speed (owner's feel). So the mouse did not keep a DPI that `ssgg` sent shortly before a replug; each time it came
-back at the same speed. Whether that 800 is the mouse's own stored value or the 800 `ssgg` sent on 2026-11-25 and
-the mouse stored later is unknown; a value left set for a long time before a replug is untested. Other DPI values
+speed (owner's feel). Each value stayed set for at least tens of seconds before the replug (the owner checked the
+speed first), longer than an on-board save takes, and each time the mouse came back at the same speed. So after a
+replug it returns to its stored DPI (800 by the owner's feel), not to the last value `ssgg` sent. Other DPI values
 and polling rates were not tested across a replug. DPI preset 2 and `0x172E` are untested.
 
 ---
