@@ -1460,7 +1460,9 @@ mod tests {
         assert_eq!(CommandCode::from_report_byte(0x92), Some(CommandCode::MouseBattery));
         assert_eq!(CommandCode::from_report_byte(0x2D), Some(CommandCode::ActuationControl));
         assert_eq!(CommandCode::from_report_byte(0x21), Some(CommandCode::RgbControl));
-        assert_eq!(CommandCode::from_report_byte(0xF2), None);
+        // 0xF2 is the keyboard layout query opcode, so the shared parser maps it to `DeviceLayout`
+        // rather than to the mouse DPI tag. 0xF3 and 0xF6 stay unparsed.
+        assert_eq!(CommandCode::from_report_byte(0xF2), Some(CommandCode::DeviceLayout));
         assert_eq!(CommandCode::from_report_byte(0xF3), None);
         assert_eq!(CommandCode::from_report_byte(0xF6), None);
         assert!(CommandCode::MouseDpi.to_string().ends_with("_EXPERIMENTAL"));

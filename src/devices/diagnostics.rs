@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tracing::{debug, warn};
 
+use super::hid_reports::CommandCode;
 use crate::{Error, Result};
 
 /// HID communication diagnostic data.
@@ -284,20 +285,10 @@ impl HidDiagnostics {
             issues.push(format!("Unexpected report ID: 0x{:02x} (expected 0x00)", data[0]));
         }
 
-        // Check for valid command bytes (known SteelSeries commands)
-        if data.len() >= 2 {
-            match data[1] {
-                0x09 => { /* Apply/Save - valid */ }
-                0x21 => { /* RGB control - valid */ }
-                0x22 => { /* Brightness - valid */ }
-                0x25 => { /* Reactive mode - valid */ }
-                0x26 => { /* Color shift - valid */ }
-                0x40 => { /* Apex 2023 per-key RGB - valid */ }
-                0x2D => { /* Actuation control - valid */ }
-                _ => {
-                    issues.push(format!("Unknown command byte: 0x{:02x}", data[1]));
-                }
-            }
+        // Check for valid command bytes against the one command table, so a new code is never
+        // reported as unknown here after it was added elsewhere.
+        if data.len() >= 2 && CommandCode::from_report_byte(data[1]).is_none() {
+            issues.push(format!("Unknown command byte: 0x{:02x}", data[1]));
         }
 
         // Log validation results

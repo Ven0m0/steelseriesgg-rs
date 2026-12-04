@@ -328,7 +328,8 @@ impl DeviceManager {
             self.devices.insert(path, info);
         }
 
-        info!("Found {} SteelSeries device(s)", self.devices.len());
+        // `self.devices` is keyed by HID path, so this counts interfaces, not physical devices.
+        info!("Found {} SteelSeries HID interface(s)", self.devices.len());
         Ok(())
     }
 

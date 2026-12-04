@@ -337,6 +337,10 @@ impl CommandCode {
             0xB6 => Some(CommandCode::KeyMappingRead),
             0x35 => Some(CommandCode::MetaToggle),
             0x75 => Some(CommandCode::RegionWrite),
+            // Wire opcodes of the layout/region queries. Their `CommandCode` values are tags (0xFB/0xFC)
+            // because 0xF2/0xF5 already name other commands, so the report byte is mapped here explicitly.
+            0xF2 => Some(CommandCode::DeviceLayout),
+            0xF5 => Some(CommandCode::DeviceRegion),
             _ => None,
         }
     }
@@ -5664,5 +5668,19 @@ mod tests {
         for tag in [0xFA, 0xFB, 0xFC] {
             assert_eq!(CommandCode::from_report_byte(tag), None);
         }
+    }
+
+    #[test]
+    fn device_query_opcodes_are_known_report_bytes() {
+        // The query commands carry tags because their opcodes collide with other codes' tags; the
+        // report validator must still recognise the opcodes it sends.
+        assert_eq!(
+            CommandCode::from_report_byte(DeviceQueryCommand::Layout.wire_byte()),
+            Some(CommandCode::DeviceLayout)
+        );
+        assert_eq!(
+            CommandCode::from_report_byte(DeviceQueryCommand::Region.wire_byte()),
+            Some(CommandCode::DeviceRegion)
+        );
     }
 }
