@@ -2090,6 +2090,12 @@ ok('a status without a mouse keeps the tab hidden', async () => {
   mouseSandbox.SsggHeadset = headset;
   return (await mouse.mount(page.doc)) === false && page.buttons.mouseView.hidden && page.tabs.hidden;
 });
+ok('a failed /api/mouse after a status that names a mouse keeps the tab hidden', async () => {
+  const page = deviceDoc();
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Any mouse' }, '/api/mouse': new Error('gone') }).live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(page.doc)) === false && page.buttons.mouseView.hidden && page.tabs.hidden;
+});
 ok('a mouse shows its tab and panel; the battery card appears only with a battery level', async () => {
   const plain = await mountMouse();
   const wireless = await mountMouse({ ...MOUSE_INFO, battery_percent: 55 });
@@ -2137,6 +2143,8 @@ ok('the preset sentence and zone count come from capabilities, and the page show
   const old = await mountMouse({ ...MOUSE_INFO, capabilities: null });
   const text = (m) => m.panel.textContent;
   return !text(stages).includes('preset 1') && text(stages).includes('all 3 LED zones')
+    && text(stages).includes('replaces every DPI stage') && !text(presets).includes('replaces every DPI stage')
+    && ![bare, old].some((m) => text(m).includes('replaces every DPI stage'))
     && text(presets).includes('sets preset 1') && text(presets).includes('all 8 LED zones')
     && text(single).includes('on its LED zone') && !text(single).includes('all 1')
     && [bare, old].every((m) => m.mounted && text(m).includes('every LED zone') && !text(m).includes('preset 1'))

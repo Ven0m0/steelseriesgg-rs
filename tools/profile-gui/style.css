@@ -131,7 +131,7 @@ span.seg {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-/* Device nav (Keyboard / Headset) in the rail: full-width items, active one marked on the left. */
+/* Device nav (Keyboard / Headset / Mouse) in the rail: full-width items, active one marked on the left. */
 .view-tabs { display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; }
 .view-tabs .btn.seg { justify-content: flex-start; min-height: 36px; padding: 4px 12px; color: var(--text); }
 .view-tabs .btn.seg.active { background: var(--raised); }

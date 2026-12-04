@@ -140,8 +140,8 @@ impl MouseProtocol {
         }
     }
 
-    /// How many LED zones `ssgg mouse color --zone` can address, one by one. From rivalcfg's model data; on the
-    /// Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
+    /// How many LED zones `ssgg mouse color --zone` can address, one by one; the Mouse tab's colour hint shows it. From
+    /// rivalcfg's model data; on the Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
     pub fn zone_count(&self) -> u8 {
         match self {
             Self::Modern(model) => model.spec.zone_count,
@@ -149,11 +149,11 @@ impl MouseProtocol {
         }
     }
 
-    /// The DPI preset that `ssgg mouse dpi <value>` changes without `--preset`, on a mouse that keeps several presets
-    /// and switches them with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`,
-    /// 2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow one).
-    /// `None` on a mouse where one value replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on
-    /// hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
+    /// The DPI preset that `ssgg mouse dpi <value>` changes without `--preset` (and the Mouse tab without a picked
+    /// preset), on a mouse that keeps several presets and switches them with its DPI button: the new speed applies to
+    /// that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400` the DPI button switched to the other, faster
+    /// preset and back to the slow one). `None` on a mouse where one value replaces all its DPI stages. Preset 1 on the
+    /// Rival 600 `0x1724` confirmed on hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,

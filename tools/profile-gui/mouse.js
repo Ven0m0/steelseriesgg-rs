@@ -1,9 +1,10 @@
 // Mouse tab: DPI, polling rate, LED colour and, on a wireless model, battery. Like headset.js it appears only when
 // `ssgg-gui` served the page and opened a supported mouse. Plain script (not a module) for the same reason app.js
-// is. A mouse cannot report its settings, so nothing is marked until a value is set from this tab. No save command is
-// sent, but a mouse may keep a DPI change after unplugging, so DPI is sent only with the confirm box ticked (the
-// server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). What the tab says about one model comes
-// from the server's `capabilities` (DPI preset, zone count), never from product ID checks or per-model text.
+// is. The tab reads no setting back from the mouse, so nothing is marked until a value is set from this tab. No save
+// command is sent, but a mouse may keep a DPI change after unplugging, so DPI is sent only with the confirm box
+// ticked (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). What the tab says about one
+// model comes from the server's `capabilities` (DPI preset, zone count), never from product ID checks or per-model
+// text.
 'use strict';
 
 (function () {
@@ -17,11 +18,15 @@
     return el;
   }
 
-  // The preset sentence shows only on a mouse that keeps several DPI presets (capabilities.dpi_preset).
+  // The preset sentence shows only on a mouse that keeps several DPI presets (capabilities.dpi_preset is a number);
+  // the stage sentence only where the server says one value replaces the DPI stages (dpi_preset is null).
   function dpiHint(preset) {
-    const presetLine = Number.isInteger(preset)
-      ? ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`
-      : '';
+    let presetLine = '';
+    if (Number.isInteger(preset)) {
+      presetLine = ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`;
+    } else if (preset === null) {
+      presetLine = ' One value replaces every DPI stage the mouse holds; the stages cannot be read back first.';
+    }
     return `The range and step depend on the model; a value outside them is refused.${presetLine} The box clears after each DPI send, also a failed one.`;
   }
 
@@ -153,13 +158,13 @@
     root.replaceChildren(node('section', { className: 'panel hs-panel' }, [
       node('div', { className: 'hs-head' }, [
         node('h2', {}, [`${info.name} `, node('span', { className: 'tag', textContent: '[EXPERIMENTAL]' })]),
-        node('p', { className: 'note', textContent: 'Close GG first: it overwrites other programs.' }),
+        node('p', { className: 'note', textContent: 'Close GG first: it can overwrite settings from other programs.' }),
         node('p', { className: 'mono note dev', textContent: pid }),
       ]),
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
-      node('p', { className: 'note', textContent: 'Settings change at once. No save command is sent and nothing goes to config.toml, and the buttons are never changed.' }),
+      node('p', { className: 'note', textContent: "Settings change at once. No save command is sent and nothing goes to config.toml, and the mouse's button bindings are never changed." }),
     ]));
 
     headset.wireTabs(doc, tabs);

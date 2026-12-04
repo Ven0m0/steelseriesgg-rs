@@ -4,7 +4,7 @@ A browser page that reads the JSON dumps `ssgg onboard read` and
 `ssgg onboard decode` write (by default into a file named from the profile name in the
 image: `Config 1` -> `config_1.json`), edits them on a drawn keyboard, and saves
 the JSON back. No build step, no dependencies: plain files
-(`index.html`, `style.css`, `app.js`, `main.js`, `live.js`, `control.js`, `headset.js`, the generated `products.generated.js`).
+(`index.html`, `style.css`, `app.js`, `main.js`, `live.js`, `control.js`, `headset.js`, `mouse.js`, the generated `products.generated.js`).
 
 `read` writes that report directly: it decodes the image it pulled. The per-pull read
 record (`read --report FILE` - chunk headers, framing stats, image hash) is capture telemetry, not a
@@ -71,8 +71,9 @@ Running the tab while `ssgg daemon` also polls the headset is untested.
 When `ssgg-gui` also opens a supported mouse (the first one, as `ssgg mouse` does), a **Mouse** tab appears in the
 header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for every
 zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are the ones
-`ssgg mouse` sends. A mouse cannot report its settings, so a value is marked only after it was set from the tab.
-No save command is sent and nothing goes to `config.toml`, and the buttons are never changed. A mouse may keep a DPI
+`ssgg mouse` sends. The tab reads no setting back from the mouse, so a value is marked only after it was set from
+the tab. No save command is sent and nothing goes to `config.toml`, and the mouse's button bindings are never
+changed. A mouse may keep a DPI
 change after unplugging, so DPI is sent only when "The mouse may keep this DPI after
 unplugging" is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses
 without `--yes`. The box clears after each DPI send, also a failed one, so one tick allows one write.

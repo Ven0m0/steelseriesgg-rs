@@ -607,6 +607,9 @@ async fn mouse_poll_rate(
     headers: HeaderMap,
     Json(body): Json<MouseValueBody>,
 ) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     set_mouse(state, headers, MouseSetting::PollRate(body.value)).await
 }
 
@@ -1163,7 +1166,10 @@ mod tests {
             }
             Ok(())
         }
-        fn set_color(&mut self, _color: Color) -> Result<()> {
+        fn set_color(&mut self, color: Color) -> Result<()> {
+            if (color.r, color.g, color.b) == (0, 0, 1) {
+                return Err(Error::DeviceCommunication("write failed".to_string()));
+            }
             Ok(())
         }
         fn battery_level(&mut self) -> Result<Option<u8>> {
@@ -1204,6 +1210,8 @@ mod tests {
             unconfirmed_dpi,
             dpi,
             refused_poll,
+            colour,
+            failed_colour,
         ] = tokio::task::spawn_blocking(move || {
             let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
             let token = page
@@ -1242,6 +1250,16 @@ mod tests {
                     &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
                     "{\"value\":300}",
                 ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"ff8000\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"000001\"}",
+                ),
             ]
         })
         .await
@@ -1264,6 +1282,11 @@ mod tests {
         assert!(no_token_poll.starts_with("HTTP/1.1 403"), "{no_token_poll}");
         assert!(unconfirmed_dpi.starts_with("HTTP/1.1 400"), "{unconfirmed_dpi}");
         assert!(dpi.starts_with("HTTP/1.1 200"), "{dpi}");
+        assert!(colour.starts_with("HTTP/1.1 200"), "{colour}");
+        assert!(
+            failed_colour.starts_with("HTTP/1.1 502"),
+            "a failed HID write is a bad gateway: {failed_colour}"
+        );
         assert_eq!(
             dpi_frames.load(std::sync::atomic::Ordering::SeqCst),
             1,
