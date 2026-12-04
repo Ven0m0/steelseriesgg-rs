@@ -15,8 +15,8 @@
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
 //! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
 //! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
-//! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI, 500 Hz and a steady colour across a replug
-//! (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
+//! across a replug (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
