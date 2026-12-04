@@ -160,8 +160,8 @@ pub enum CommandCode {
     /// other counts and active stages.
     MouseDpiStages = 0xF6,
     /// Rival 600 DPI preset, see [`Rival600DpiCommand`]. A tag, never a wire byte: the wire opcode 0x03 belongs to
-    /// [`CommandCode::OnboardBufferWrite`]. From rivalcfg's `rival600` profile. Preset 1 confirmed on `0x1724`
-    /// (Linux, 2026-11-25/27); [EXPERIMENTAL] for preset 2 and on `0x172E`.
+    /// [`CommandCode::ProfileChunk`] (legacy [`OnboardBufferWriteCommand`]). From rivalcfg's `rival600` profile.
+    /// Preset 1 confirmed on `0x1724` (Linux, 2026-11-25/27); [EXPERIMENTAL] for preset 2 and on `0x172E`.
     Rival600Dpi = 0xF9,
     /// Rival 600 polling rate, see [`Rival600PollRateCommand`]. A tag, never a wire byte (wire opcode 0x04). From
     /// rivalcfg's `rival600` profile. Confirmed on `0x1724` for all four rates (Linux, 2026-11-25/27); [EXPERIMENTAL]

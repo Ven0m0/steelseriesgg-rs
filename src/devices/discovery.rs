@@ -554,7 +554,8 @@ impl DeviceManager {
         })
     }
 
-    /// Open a mouse device and return a boxed Mouse trait object. [EXPERIMENTAL] Modern family and Rival 600.
+    /// Open a mouse device and return a boxed Mouse trait object. Modern family and Rival 600; status per model in
+    /// `.claude/rules/experimental-protocol.md`.
     pub fn open_mouse(&self, info: &DeviceInfo) -> Result<Box<dyn Mouse>> {
         if info.device_type != DeviceType::Mouse {
             return Err(Error::DeviceCommunication(format!(
