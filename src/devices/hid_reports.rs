@@ -2961,7 +2961,8 @@ impl HidCommand for Rival600PollRateCommand {
 /// `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: a faster DPI after `dpi 1600` (owner's feel; DPI not
 /// measured) and 500 Hz (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and
 /// rapid-fire binding stayed); a steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting
-/// effect, and the rapid-fire binding stayed; DPI preset 2 untested; [EXPERIMENTAL] on `0x172E`.
+/// effect, and the rapid-fire binding stayed; both DPI presets and colours per zone, set and saved from the Mouse tab,
+/// also survived a replug (owner's check); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
 

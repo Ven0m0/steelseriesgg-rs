@@ -206,8 +206,9 @@ impl MouseProtocol {
 
     /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
     /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
-    /// 500 Hz survived a replug, and so did a colour sent by ssgg; DPI preset 2 untested); `[EXPERIMENTAL]` on the Dota
-    /// 2 Edition `0x172E`; `false` on the Modern family, whose save is not implemented.
+    /// 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets and colours per zone, saved
+    /// from the Mouse tab); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`; `false` on the Modern family, whose save
+    /// is not implemented.
     pub fn can_save_settings(&self) -> bool {
         match self {
             Self::Modern(_) => false,

@@ -846,8 +846,8 @@ pub(crate) enum MouseAction {
     },
 
     /// Write the mouse's running settings to its on-board memory (rivalcfg's save), so they survive unplugging (Rival
-    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI preset 1, polling rates 500 and 1000 Hz and one colour on
-    /// all LEDs (a saved colour replaces the lighting effect set in GG); DPI preset 2 untested; EXPERIMENTAL on the
+    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI presets 1 and 2, polling rates 500 and 1000 Hz, one colour
+    /// on all LEDs and colours per zone (a saved colour replaces the lighting effect set in GG); EXPERIMENTAL on the
     /// Dota 2 Edition. Needs --yes
     Save {
         /// Confirm the write to the mouse's on-board memory
