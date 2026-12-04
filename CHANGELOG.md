@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.3](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.2...v0.2.3) (2026-12-04)
+
+
+### Added
+
+* **mouse:** Rival 600 DPI, polling rate and LED colour ([#362](https://github.com/Ven0m0/steelseriesgg-rs/issues/362)) ([2442c46](https://github.com/Ven0m0/steelseriesgg-rs/commit/2442c467972d07f09ec36cc488e4819a988dee6f))
+
+
+### Fixed
+
+* **gui:** draw the editor API token from the OS random number generator ([#363](https://github.com/Ven0m0/steelseriesgg-rs/issues/363)) ([f698b4d](https://github.com/Ven0m0/steelseriesgg-rs/commit/f698b4d40ca34ae6b2f302a49019de7096671bde))
+
 ## [0.2.2](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.1...v0.2.2) (2026-12-04)
 
 
