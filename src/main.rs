@@ -491,7 +491,7 @@ fn require_dpi_yes(action: &MouseAction) -> Result<()> {
                 .to_string(),
         )),
         MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
-            "saving writes the mouse's running settings to its on-board memory; a colour sent by ssgg then \
+            "saving writes the mouse's running settings to its on-board memory; if ssgg sent a colour, the save \
              replaces the lighting effect stored by GG, which ssgg cannot write back. Nothing was sent; pass --yes \
              to save"
                 .to_string(),

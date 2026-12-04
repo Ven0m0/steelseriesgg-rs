@@ -2864,11 +2864,11 @@ impl HidCommand for MouseColorCommand {
     }
 }
 
-/// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2;
-/// `code` is `dpi / 100 - 1` (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and
-/// its test vectors. Preset 1 confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the
-/// pointer speed; after a replug the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); [EXPERIMENTAL] for
-/// preset 2 and on `0x172E`.
+/// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2; `code` is `dpi / 100 - 1`
+/// (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and its test vectors. Preset 1
+/// confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the pointer speed; after a replug
+/// without the save the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); [EXPERIMENTAL] for preset 2 and
+/// on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600DpiCommand {
     pub preset: u8,
@@ -2954,12 +2954,12 @@ impl HidCommand for Rival600PollRateCommand {
     }
 }
 
-/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings to on-board memory, so they
-/// survive a replug. A persistent write: `ssgg mouse save` sends it only with `--yes`. Source: rivalcfg 4.17.0
-/// `rival600` profile (`save_command`, an output report `09 00`), which sends it after every change unless
-/// `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: DPI 1600 (owner's feel; not measured) and 500 Hz
-/// (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and rapid-fire binding stayed);
-/// a steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting effect, and the rapid-fire
+/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings to on-board memory, so they survive
+/// a replug. A persistent write: `ssgg mouse save` sends it only with `--yes`. Source: rivalcfg 4.17.0 `rival600`
+/// profile (`save_command`, an output report `09 00`), which sends it after every change unless `--no-save` is given.
+/// Confirmed on `0x1724` (Linux, 2026-12-04: a faster DPI after `dpi 1600` (owner's feel; DPI not measured) and 500 Hz
+/// (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and rapid-fire binding stayed); a
+/// steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting effect, and the rapid-fire
 /// binding stayed; DPI preset 2 untested; [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
