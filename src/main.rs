@@ -507,8 +507,7 @@ fn require_dpi_yes(action: &MouseAction, protocol: Option<MouseProtocol>) -> Res
     }
 }
 
-/// `--preset` takes one value and a preset the model table lists. Checked with the `--yes` gate, before the mouse is
-/// opened.
+/// `--preset` takes one value and a preset the model table lists. Checked before the `--yes` gate and before the mouse is opened.
 fn check_dpi_preset(action: &MouseAction, protocol: Option<MouseProtocol>) -> Result<()> {
     let MouseAction::Dpi {
         values,
@@ -1461,6 +1460,13 @@ mod tests {
         assert!(
             check_dpi_preset(&dpi(false), keeps).is_ok(),
             "no --preset, nothing to check"
+        );
+        let err = check_dpi_preset(&preset(vec![800], 1, false), keeps)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("out of range"),
+            "the preset error comes first, without --yes: {err}"
         );
         assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }, keeps).is_ok());
         assert!(require_save_yes(&MouseAction::Status).is_ok());

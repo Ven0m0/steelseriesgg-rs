@@ -310,11 +310,11 @@ below), Sensei (310, TEN, [RAW]), Kana v2 and Kinzu v2.
 
 Source: rivalcfg 4.17.0, profile `rivalcfg/devices/rival600.py` and the `rgbgradient` handler; the frames are
 byte-identical to rivalcfg's own output. PIDs `0x1724` (Rival 600) and `0x172E` (Dota 2 Edition), commands on
-interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command`
-types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI as above plus `--preset <n>`, without DPI stages,
-`--active` or the `info` queries; `ssgg mouse dpi` sets preset 1, `ssgg mouse dpi <value> --preset 2` preset 2
-(rivalcfg's `sensitivity2`); neither needs `--yes` on the `0x1724` (both need it on the untested
-`0x172E`); `ssgg mouse save --yes` (Rival 600 only) sends the save.
+interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command` types
+in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI as above plus `--preset <n>`, without DPI
+stages, `--active` or the `info` queries; `ssgg mouse dpi` sets preset 1, `ssgg mouse dpi <value> --preset 2` preset 2
+(rivalcfg's `sensitivity2`); neither needs `--yes` on the `0x1724` (both need it on the untested `0x172E`); `ssgg
+mouse save --yes` (Rival 600 only) sends the save.
 
 | Setting | Frame | Status |
 |---|---|---|
@@ -327,34 +327,31 @@ types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI
 #### Rival 600 (`0x1724`, wired): hardware results
 
 Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the pointer speed; polling rate measured
-on evdev at 999 Hz before any command, 500 Hz after `poll-rate 500` and 997 Hz after `poll-rate 1000`; a steady
-colour lit all eight LEDs. 2026-11-27: 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps
-8 / 4 / 1 ms); `--zone 1` lit only the wheel, `--zone 8` only the right strip's bottom LED; DPI 6400 changed the
-pointer speed, and after a replug the mouse came back at 800 DPI (owner's feel; not measured), not 6400, with its
-stored lighting effect and its GG rapid-fire binding on the thumb button. 2026-12-04: with all LEDs off first,
-`--zone` 2 to 7 each lit only their own LED, in rivalcfg's order (logo, then left/right strip top, middle, bottom);
-`dpi 400` slowed the pointer and `poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after
-a replug the mouse came back at its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored
-lighting effect; then `dpi 3200` made the pointer clearly faster, and after a replug it came back at the same usual
-speed (owner's feel). On 2026-12-04, 400 and 3200 each stayed set for at least tens of seconds before the replug
-(the owner checked the speed first), longer than an on-board save takes (owner's estimate: at most 1-2 s), and each
-time the mouse came back at the same speed. So after a replug it returns to its stored DPI (800 by the owner's
-feel), not to the last value `ssgg` sent.
-Without the save, other DPI values and polling rates were not tested across a replug. Also
-2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow preset 1, so
-`ssgg mouse dpi` changes preset 1 only. Save, 2026-12-04: after a replug, `dpi 1600 --yes`, `poll-rate 500` (gap
-2.00 ms) and `mouse save --yes`; after the next replug the pointer stayed clearly faster (owner's feel), the rate
-stayed at 500 Hz (gap 2.00 ms), and the GG lighting effect and rapid-fire binding stayed. `dpi 800 --yes`,
-`poll-rate 1000` and `save --yes` then brought back the usual speed (owner's feel) and 1000 Hz (987 Hz) after a replug.
-Then
-`mouse color blue` and `save --yes`: after a replug all LEDs were steady blue in place of the GG lighting effect,
-and rapid fire still worked (`ssgg` cannot write the effect back). Preset 2 (`--preset 2`), 2026-12-04: a lower value
-sent to it from the Mouse tab of `ssgg-gui` (a later change) slowed the pointer once the DPI button switched to it
-(owner's feel; value
-not recorded). Later the same day the owner set both presets and zone colours from the tab, saved them with its Save
-form and replugged: both presets and the zone colours stayed (values not recorded, but different from the ones stored
-before, with different colours on different zones). Whether preset 2 keeps a value
-across a replug without a save, and `0x172E`, are untested.
+on evdev at 999 Hz before any command, 500 Hz after `poll-rate 500` and 997 Hz after `poll-rate 1000`; a steady colour
+lit all eight LEDs. 2026-11-27: 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps 8 / 4 / 1 ms);
+`--zone 1` lit only the wheel, `--zone 8` only the right strip's bottom LED; DPI 6400 changed the pointer speed, and
+after a replug the mouse came back at 800 DPI (owner's feel; not measured), not 6400, with its stored lighting effect
+and its GG rapid-fire binding on the thumb button. 2026-12-04: with all LEDs off first, `--zone` 2 to 7 each lit only
+their own LED, in rivalcfg's order (logo, then left/right strip top, middle, bottom); `dpi 400` slowed the pointer and
+`poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after a replug the mouse came back at
+its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored lighting effect; then `dpi 3200`
+made the pointer clearly faster, and after a replug it came back at the same usual speed (owner's feel). On
+2026-12-04, 400 and 3200 each stayed set for at least tens of seconds before the replug (the owner checked the speed
+first), longer than an on-board save takes (owner's estimate: at most 1-2 s), and each time the mouse came back at the
+same speed. So after a replug it returns to its stored DPI (800 by the owner's feel), not to the last value `ssgg`
+sent. Without the save, other DPI values and polling rates were not tested across a replug. Also 2026-12-04: after
+`dpi 400` the DPI button switched to the other, faster preset and back to the slow preset 1, so `ssgg mouse dpi`
+changes preset 1 only. Save, 2026-12-04: after a replug, `dpi 1600 --yes`, `poll-rate 500` (gap 2.00 ms) and `mouse
+save --yes`; after the next replug the pointer stayed clearly faster (owner's feel), the rate stayed at 500 Hz (gap
+2.00 ms), and the GG lighting effect and rapid-fire binding stayed. `dpi 800 --yes`, `poll-rate 1000` and `save --yes`
+then brought back the usual speed (owner's feel) and 1000 Hz (987 Hz) after a replug. Then `mouse color blue` and
+`save --yes`: after a replug all LEDs were steady blue in place of the GG lighting effect, and rapid fire still worked
+(`ssgg` cannot write the effect back). Preset 2 (`--preset 2`), 2026-12-04: a lower value sent to it from the Mouse
+tab of `ssgg-gui` (a later change) slowed the pointer once the DPI button switched to it (owner's feel; value not
+recorded). Later the same day the owner set both presets and zone colours from the tab, saved them with its Save form
+and replugged: both presets and the zone colours stayed (DPI by the owner's feel, not measured; colours by eye; values
+not recorded, but different from the ones stored before, with different colours on different zones). Whether preset 2
+keeps a value across a replug without a save, and `0x172E`, are untested.
 
 ---
 
