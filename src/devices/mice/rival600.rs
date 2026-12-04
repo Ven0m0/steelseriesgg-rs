@@ -20,7 +20,7 @@
 use super::Mouse;
 use crate::devices::hid_reports::{
     HidCommand, HidDeviceType, HidReportBuilder, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
-    Rival600PollRateCommand,
+    Rival600PollRateCommand, Rival600SaveCommand,
 };
 use crate::devices::{Device, DeviceInfo, DeviceType, product_ids::*};
 use crate::rgb::Color;
@@ -206,6 +206,11 @@ impl Mouse for Rival600Mouse {
     fn battery_level(&mut self) -> Result<Option<u8>> {
         Ok(None)
     }
+
+    /// [EXPERIMENTAL] Sends rivalcfg's save command `09 00`.
+    fn save_settings(&mut self) -> Result<()> {
+        self.send(Rival600SaveCommand, false)
+    }
 }
 
 #[cfg(test)]
@@ -250,6 +255,11 @@ mod tests {
         }
         assert!(poll_rate_command(2000).is_err());
         assert!(Rival600PollRateCommand { code: 0 }.validate().is_err());
+    }
+
+    #[test]
+    fn save_matches_rivalcfg() {
+        assert_eq!(bytes(&Rival600SaveCommand), [0x00, 0x09, 0x00]);
     }
 
     #[test]
@@ -329,6 +339,10 @@ mod tests {
             modern.can_read_firmware(),
             "a wired-only Modern model asks for its firmware"
         );
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            assert!(protocol_for(pid).expect("Rival 600").can_save_settings(), "{pid:#06x}");
+        }
+        assert!(!modern.can_save_settings(), "the Modern-family save is not implemented");
     }
 
     #[test]
@@ -349,6 +363,7 @@ mod tests {
             CommandCode::Rival600Dpi,
             CommandCode::Rival600PollRate,
             CommandCode::Rival600Color,
+            CommandCode::Rival600Save,
         ] {
             assert!(code.to_string().ends_with("_EXPERIMENTAL"));
         }

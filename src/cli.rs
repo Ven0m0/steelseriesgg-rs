@@ -838,6 +838,15 @@ pub(crate) enum MouseAction {
         #[arg(long)]
         poll_rate: bool,
     },
+
+    /// Write the mouse's running settings (DPI, polling rate, lighting, buttons) to its on-board memory, so they
+    /// survive unplugging (EXPERIMENTAL; Rival 600 only). Writes every setting the mouse runs, not only the ones
+    /// ssgg set. Needs --yes
+    Save {
+        /// Confirm the write to the mouse's on-board memory
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// The Apex Pro TKL 2023 (0x1628) settings below come from GG's device spec. Only `set` (`38 61` layer 0) is
@@ -1484,7 +1493,20 @@ mod tests {
                 action: MouseAction::Dpi { ref values, active: 1, yes: true }
             } if values == &[800]
         ));
-        assert!(Cli::try_parse_from(["ssgg", "mouse", "save"]).is_err());
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "save"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Save { yes: false }
+            }
+        ));
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "save", "--yes"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Save { yes: true }
+            }
+        ));
         assert!(Cli::try_parse_from(["ssgg", "pollrate", "mouse", "1000"]).is_ok());
     }
 

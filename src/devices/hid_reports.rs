@@ -172,6 +172,9 @@ pub enum CommandCode {
     /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` for all
     /// eight LEDs and for each LED alone (Linux, 2026-11-25 to 12-04); [EXPERIMENTAL] on `0x172E`.
     Rival600Color = 0xF8,
+    /// [EXPERIMENTAL] Rival 600 save to on-board memory, see [`Rival600SaveCommand`]. A tag, never a wire byte: the
+    /// wire opcode 0x09 belongs to [`CommandCode::Apply`]. From rivalcfg's `rival600` profile (`save_command`).
+    Rival600Save = 0xFD,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.
     Apex3Lighting = 0xF5,
@@ -271,6 +274,7 @@ impl fmt::Display for CommandCode {
             CommandCode::Rival600Dpi => write!(f, "RIVAL600_DPI_EXPERIMENTAL"),
             CommandCode::Rival600PollRate => write!(f, "RIVAL600_POLL_RATE_EXPERIMENTAL"),
             CommandCode::Rival600Color => write!(f, "RIVAL600_COLOR_EXPERIMENTAL"),
+            CommandCode::Rival600Save => write!(f, "RIVAL600_SAVE_EXPERIMENTAL"),
             CommandCode::Apex3Lighting => write!(f, "APEX_3_LIGHTING_EXPERIMENTAL"),
             CommandCode::AnalogKeys => write!(f, "ANALOG_KEYS_EXPERIMENTAL"),
             CommandCode::Gen3ProfileRead => write!(f, "GEN3_PROFILE_READ"),
@@ -2946,6 +2950,37 @@ impl HidCommand for Rival600PollRateCommand {
 
     fn description(&self) -> String {
         format!("Rival 600 polling rate code {}", self.code)
+    }
+}
+
+/// [EXPERIMENTAL] Rival 600 save, output report `00 09 00`: the mouse writes its running settings (DPI presets,
+/// polling rate, lighting, buttons) to on-board memory, so they survive a replug. A persistent write: `ssgg mouse save`
+/// sends it only with `--yes`. Source: rivalcfg 4.17.0 `rival600` profile (`save_command`, an output report
+/// `09 00`), which sends it after every change unless `--no-save` is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rival600SaveCommand;
+
+impl Rival600SaveCommand {
+    const LEN: usize = 3;
+}
+
+impl HidCommand for Rival600SaveCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::Rival600Save
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        check_report_buffer(buffer, Self::LEN)?;
+        buffer[..Self::LEN].copy_from_slice(&[0x00, 0x09, 0x00]);
+        Ok(Self::LEN)
+    }
+
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        "Rival 600 save to on-board memory".to_string()
     }
 }
 

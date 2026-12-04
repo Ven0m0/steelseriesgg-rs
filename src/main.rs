@@ -480,13 +480,18 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
 
 /// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it
 /// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200), so it is sent only with
-/// `--yes`; checked before any mouse is looked up.
+/// `--yes`; so is a save to on-board memory. Checked before any mouse is looked up.
 fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
             "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
              the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400, \
              400 or 3200 after a replug (other models untested). Nothing was sent; pass --yes to send it"
+                .to_string(),
+        )),
+        MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
+            "saving writes every setting the mouse runs to its on-board memory (EXPERIMENTAL). Nothing was sent; \
+             pass --yes to save"
                 .to_string(),
         )),
         _ => Ok(()),
@@ -545,6 +550,17 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             let zones = protocol.map_or(0, |protocol| protocol.zone_count());
             mouse.set_zone_color(zone_index(zone, zones)?, require_color(&color)?)?;
             println!("Colour request sent for zone {zone} of {zones} ({color}).");
+        }
+        MouseAction::Save { .. } => {
+            // The capability is checked before anything is sent.
+            if !protocol.is_some_and(|protocol| protocol.can_save_settings()) {
+                return Err(Error::InvalidConfig(format!(
+                    "saving the settings to on-board memory is not supported on {}; nothing was sent",
+                    mouse_info.name
+                )));
+            }
+            mouse.save_settings()?;
+            println!("Save request sent: the mouse writes its running settings to on-board memory.");
         }
         MouseAction::Info { poll_rate } => {
             println!("Model: {}", mouse_info.name);
@@ -1353,6 +1369,11 @@ mod tests {
         assert!(require_dpi_yes(&dpi(true)).is_ok());
         assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }).is_ok());
         assert!(require_dpi_yes(&MouseAction::Status).is_ok());
+        let err = require_dpi_yes(&MouseAction::Save { yes: false })
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("pass --yes") && err.contains("Nothing was sent"), "{err}");
+        assert!(require_dpi_yes(&MouseAction::Save { yes: true }).is_ok());
     }
 
     #[test]

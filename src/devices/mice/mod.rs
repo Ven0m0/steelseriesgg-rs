@@ -43,8 +43,8 @@ pub struct PollRateReadback {
     pub hz: Option<u16>,
 }
 
-/// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a setting
-/// all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
+/// Trait for mouse-specific functionality. Only [`Mouse::save_settings`] sends the save to on-board memory; without it a
+/// mouse may keep a setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
 /// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or the colours
 /// ssgg sent (owner, Linux, 2026-11-27 and 2026-12-04).
 pub trait Mouse: Device {
@@ -96,6 +96,12 @@ pub trait Mouse: Device {
     /// [EXPERIMENTAL] on other models.
     fn last_acknowledgements(&self) -> &[SettingAck] {
         &[]
+    }
+
+    /// Write the mouse's running settings to its on-board memory, so they survive a replug. A persistent write: the
+    /// caller sends it only on an explicit request (`ssgg mouse save --yes`). [EXPERIMENTAL]
+    fn save_settings(&mut self) -> Result<()> {
+        Err(unsupported("saving the settings to on-board memory", &self.info().name))
     }
 }
 
@@ -163,6 +169,16 @@ impl MouseProtocol {
         match self {
             Self::Modern(model) => model.poll_rate_query().is_some(),
             Self::Rival600(_) => false,
+        }
+    }
+
+    /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
+    /// `[EXPERIMENTAL]` on the Rival 600 (rivalcfg's save command); `false` on the Modern family, whose save is not
+    /// implemented.
+    pub fn can_save_settings(&self) -> bool {
+        match self {
+            Self::Modern(_) => false,
+            Self::Rival600(_) => true,
         }
     }
 
