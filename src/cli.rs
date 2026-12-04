@@ -797,7 +797,7 @@ pub(crate) enum MouseAction {
     /// had, which cannot be read back first (a Rival 600 `0x1724` does not keep them)
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
-        /// stages set before (seen on a wired Rival 3 Gen 2)
+        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
         #[arg(value_name = "DPI", required = true, num_args = 1..=5)]
         values: Vec<u16>,
 
@@ -831,7 +831,7 @@ pub(crate) enum MouseAction {
         zone: Option<u8>,
     },
 
-    /// Show the model, USB id and firmware version (read-only queries, wired models without a wireless mode only;
+    /// Show the model, USB id and firmware version (read-only queries, wired Modern-family models without a wireless mode only;
     /// EXPERIMENTAL except on a Rival 3 Gen 2)
     Info {
         /// Also read the polling rate back from the mouse (EXPERIMENTAL except 1000 and 125 Hz on a Rival 3 Gen 2)

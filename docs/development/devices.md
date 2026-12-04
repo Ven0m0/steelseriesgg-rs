@@ -312,11 +312,11 @@ below), Sensei (310, TEN,
 Source: rivalcfg 4.17.0, profile `rivalcfg/devices/rival600.py` and the `rgbgradient` handler; the frames are
 byte-identical to rivalcfg's own output. PIDs `0x1724` (Rival 600) and `0x172E` (Dota 2 Edition), commands on
 interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command`
-types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`). CLI as above; `ssgg mouse dpi` sets preset 1.
+types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`). CLI as above, without DPI stages, `--active` or the `info` queries; `ssgg mouse dpi` sets preset 1.
 
 | Setting | Frame | Status |
 |---|---|---|
-| DPI preset | output `00 03 00 <preset 1/2> <dpi / 100 - 1> 00 42`, 100 to 12000 in steps of 100 | Preset 1 confirmed on `0x1724` |
+| DPI preset | output `00 03 00 <preset 1/2> <dpi / 100 - 1> 00 42`, 100 to 12000 in steps of 100 | Preset 1 confirmed on `0x1724` at 400, 800, 3200 and 6400; other values and preset 2 `[EXPERIMENTAL]` |
 | Polling rate | output `00 04 00 <4/3/2/1>` for 125/250/500/1000 Hz | Confirmed on `0x1724`, all four rates |
 | LED colour | feature `00 05 00` + 28-byte header + `<RGB> <RGB> 00`, one frame per LED 0-7 (wheel, logo, left/right strip top, middle, bottom) | Confirmed on `0x1724` for all eight LEDs and for LEDs 0 and 7 alone |
 | Save `09 00`, button mapping `31 00` | - | Not implemented: the save is a persistent write; the mapping rewrites all seven buttons at once |
@@ -327,7 +327,7 @@ Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the 
 1000 Hz measured on evdev as 500 and 997-999 Hz movement reports; a steady colour lit all eight LEDs. 2026-11-27:
 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps 8 / 4 / 1 ms); `--zone 1` lit only the wheel,
 `--zone 8` only the right strip's bottom LED; DPI 6400 changed the pointer speed, and after a replug the mouse came
-back with its stored 800 DPI, its stored lighting effect and its GG rapid-fire binding on the thumb button. The
+back at 800 DPI, not 6400 (stored or the last value ssgg sent on 2026-11-25: unknown), with its stored lighting effect and its GG rapid-fire binding on the thumb button. The
 polling rate after a replug, DPI preset 2, `--zone` 2 to 7 alone and `0x172E` are untested.
 
 ---

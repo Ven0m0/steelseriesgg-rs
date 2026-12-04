@@ -517,7 +517,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             [value] if active == 1 => {
                 mouse.set_dpi(*value)?;
                 if let Some(preset) = protocol.and_then(|protocol| protocol.dpi_preset()) {
-                    println!("DPI request sent ({value}, preset {preset}; it shows while preset {preset} is active).");
+                    println!("DPI request sent ({value}, preset {preset}).");
                 } else {
                     println!("DPI request sent ({}).", value);
                 }

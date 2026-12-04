@@ -174,7 +174,7 @@ impl Device for Rival600Mouse {
 }
 
 impl Mouse for Rival600Mouse {
-    /// Sets DPI preset 1, the one the mouse starts with.
+    /// Sets DPI preset 1 (rivalcfg's `sensitivity1`).
     fn set_dpi(&mut self, dpi: u16) -> Result<()> {
         let command = dpi_command(dpi)?;
         self.send(&command, false)
