@@ -90,10 +90,10 @@ pub trait Mouse: Device {
         Err(unsupported("reading the polling rate back", &self.info().name))
     }
 
-    /// What the mouse answered to each frame of the last setting, in the order sent. Empty when the connection reads
-    /// no answer (a 2.4 GHz receiver, or a driver that reads no echo, such as the Rival 600) or nothing has been set
-    /// yet. After a setting that failed, only the frames
-    /// answered before the failure. Confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models.
+    /// What the mouse answered to each frame of the last setting, in the order sent. Empty when the connection reads no
+    /// answer (a 2.4 GHz receiver, or a driver that reads no echo, such as the Rival 600) or nothing has been set yet.
+    /// After a setting that failed, only the frames answered before the failure. Confirmed on a wired Rival 3 Gen 2,
+    /// [EXPERIMENTAL] on other models.
     fn last_acknowledgements(&self) -> &[SettingAck] {
         &[]
     }
@@ -137,8 +137,8 @@ impl MouseProtocol {
     /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
     /// with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400`
     /// the DPI button switched to the other, faster preset and back to the slow one). `None` on a mouse where one value
-    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on
-    /// hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
+    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (DPI change 2026-11-25;
+    /// preset 1 only, by the DPI button, 2026-12-04).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
