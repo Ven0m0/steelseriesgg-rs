@@ -336,7 +336,9 @@ lighting effect; then `dpi 3200` made the pointer clearly faster, and after a re
 speed (owner's feel). Each value stayed set for at least tens of seconds before the replug (the owner checked the
 speed first), longer than an on-board save takes, and each time the mouse came back at the same speed. So after a
 replug it returns to its stored DPI (800 by the owner's feel), not to the last value `ssgg` sent. Other DPI values
-and polling rates were not tested across a replug. DPI preset 2 and `0x172E` are untested.
+and polling rates were not tested across a replug. Also 2026-12-04: after `dpi 400` the DPI button switched to the
+other, faster preset and back to the slow preset 1, so `ssgg mouse dpi` changes preset 1 only. A frame for preset 2
+and `0x172E` are untested.
 
 ---
 

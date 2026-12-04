@@ -14,11 +14,12 @@
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
 //! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
-//! in rivalcfg's order (2026-12-04). DPI preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
+//! preset and back (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
-    HidCommand, HidDeviceType, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
+    HidCommand, HidDeviceType, HidReportBuilder, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
     Rival600PollRateCommand,
 };
 use crate::devices::{Device, DeviceInfo, DeviceType, product_ids::*};
@@ -122,14 +123,14 @@ impl Rival600Mouse {
 
     /// Send one command as an output report, or as a feature report when `feature`, keeping
     /// [`COMMAND_SPACING`] since the previous one.
-    fn send(&mut self, command: &dyn HidCommand, feature: bool) -> Result<()> {
+    fn send<C: HidCommand>(&mut self, command: C, feature: bool) -> Result<()> {
         if let Some(elapsed) = self.last_write.map(|at| at.elapsed())
             && elapsed < COMMAND_SPACING
         {
             std::thread::sleep(COMMAND_SPACING - elapsed);
         }
         let mut report = [0u8; MOUSE_REPORT_BUFFER_SIZE];
-        let len = command.serialize(&mut report, HidDeviceType::Mouse)?;
+        let len = HidReportBuilder::new(HidDeviceType::Mouse).build_report(command, &mut report)?;
         let device = self.device()?.lock();
         let sent = if feature {
             device.send_feature_report(&report[..len])
@@ -179,17 +180,17 @@ impl Mouse for Rival600Mouse {
     /// Sets DPI preset 1 (rivalcfg's `sensitivity1`).
     fn set_dpi(&mut self, dpi: u16) -> Result<()> {
         let command = dpi_command(dpi)?;
-        self.send(&command, false)
+        self.send(command, false)
     }
 
     fn set_poll_rate(&mut self, hz: u16) -> Result<()> {
         let command = poll_rate_command(hz)?;
-        self.send(&command, false)
+        self.send(command, false)
     }
 
     fn set_color(&mut self, color: Color) -> Result<()> {
         for command in color_commands(color) {
-            self.send(&command, true)?;
+            self.send(command, true)?;
         }
         Ok(())
     }
@@ -199,7 +200,7 @@ impl Mouse for Rival600Mouse {
     fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
         let command = Rival600ColorCommand { led: zone, color };
         command.validate()?;
-        self.send(&command, true)
+        self.send(command, true)
     }
 
     fn battery_level(&mut self) -> Result<Option<u8>> {

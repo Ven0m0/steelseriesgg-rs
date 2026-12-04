@@ -134,9 +134,9 @@ impl MouseProtocol {
     }
 
     /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
-    /// with its DPI button: the new speed applies to that preset (rivalcfg; preset switching untested). `None` on a
-    /// mouse where one value replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware
-    /// (2026-11-25).
+    /// with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400`
+    /// the DPI button switched to the other, faster preset and back to the slow one). `None` on a mouse where one value
+    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (2026-11-25).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
