@@ -3,7 +3,7 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent. DPI 6400 and 400, 125 Hz and the LED colours sent by ssgg did not survive a replug (seen on a
+//! never sent. DPI 6400 and 400, 125 Hz and the LED colours sent before each replug did not survive it (seen on a
 //! `0x1724`: after DPI 6400 and two zone colours the mouse came back at 800 DPI with its stored lighting effect and
 //! its GG rapid-fire binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's feel) and
 //! 999 Hz, 2026-12-04); other values untested. Button mapping (`31 00`) is not implemented: in rivalcfg it rewrites
