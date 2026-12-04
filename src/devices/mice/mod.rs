@@ -112,9 +112,9 @@ const MODERN_NOTICE: &str = "[EXPERIMENTAL] Mouse commands come from a community
      DPI stages after unplugging (they cannot be read back first); colour and polling rate return to its own.";
 
 impl MouseProtocol {
-    /// The USB interface that `ssgg` sends this mouse's commands to; the mouse ignores them on its other
-    /// interfaces. From rivalcfg's model data (Modern family) and its `rival600` profile; interface 0 seen on a
-    /// Rival 600 `0x1724` (Linux, 2026-11-25).
+    /// The USB interface that `ssgg` sends this mouse's commands to; `ssgg` uses no other interface. From rivalcfg's
+    /// model data (Modern family) and its `rival600` profile; interface 0 took the commands on a Rival 600 `0x1724`
+    /// (Linux, 2026-11-25).
     pub fn control_interface(&self) -> i32 {
         match self {
             Self::Modern(model) => model.interface_number,

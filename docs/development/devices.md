@@ -324,13 +324,13 @@ types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`). CLI as abov
 
 #### Rival 600 (`0x1724`, wired): hardware results
 
-Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the pointer speed; polling rate 500 and
-1000 Hz measured on evdev as 500 and 997-999 Hz movement reports; a steady colour lit all eight LEDs. 2026-11-27:
-125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps 8 / 4 / 1 ms); `--zone 1` lit only the wheel,
-`--zone 8` only the right strip's bottom LED; DPI 6400 changed the pointer speed, and after a replug the mouse came
-back at 800 DPI, not 6400 (stored or the last value ssgg sent on 2026-11-25: unknown), with its stored lighting
-effect and its GG rapid-fire binding on the thumb button. The polling rate after a replug, DPI preset 2, `--zone` 2
-to 7 alone and `0x172E` are untested.
+Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the pointer speed; polling rate measured
+on evdev at 999 Hz before any command, 500 Hz after `poll-rate 500` and 997 Hz after `poll-rate 1000`; a steady
+colour lit all eight LEDs. 2026-11-27: 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps
+8 / 4 / 1 ms); `--zone 1` lit only the wheel, `--zone 8` only the right strip's bottom LED; DPI 6400 changed the
+pointer speed, and after a replug the mouse came back at 800 DPI, not 6400 (stored or the last value ssgg sent on
+2026-11-25: unknown), with its stored lighting effect and its GG rapid-fire binding on the thumb button. The polling
+rate after a replug, DPI preset 2, `--zone` 2 to 7 alone and `0x172E` are untested.
 
 ---
 

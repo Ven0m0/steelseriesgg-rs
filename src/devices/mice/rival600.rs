@@ -6,9 +6,8 @@
 //! never sent. A DPI of 6400 and the LED colours did not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI
 //! 6400 and two LED colours the mouse came back at 800 DPI, not 6400 (its stored value or the last value ssgg sent on
 //! 2026-11-25, unknown), with its stored lighting effect and its GG rapid-fire binding); the polling rate after a
-//! replug is untested. Button
-//! mapping (`31 00`) is not implemented: it rewrites all seven buttons at once and cannot keep a binding made in
-//! SteelSeries GG.
+//! replug is untested. Button mapping (`31 00`) is not implemented: it rewrites all seven buttons at once and cannot
+//! keep a binding made in SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and

@@ -1487,8 +1487,8 @@ mod tests {
         use super::super::product_ids::{RIVAL_600, RIVAL_600_DOTA_2};
 
         for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
-            // The Rival 600 seen on Linux: interface 0 is the vendor page 0xFFC0, interfaces 1 and 2 are pointer
-            // and keyboard collections (usage page 0x0001).
+            // The Rival 600 `0x1724` report descriptors on Linux (sysfs, 2026-12-04): interface 0 is the vendor
+            // page 0xFFC0, interfaces 1 and 2 are pointer and keyboard collections (usage page 0x0001).
             assert!(control_score(0xFFC0, 0, pid, DeviceType::Mouse).is_some(), "{pid:#06x}");
             assert_eq!(control_score(0x0001, 1, pid, DeviceType::Mouse), None, "{pid:#06x}");
             assert_eq!(control_score(0x0001, 2, pid, DeviceType::Mouse), None, "{pid:#06x}");
