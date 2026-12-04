@@ -76,7 +76,8 @@ and attach the zip. Attach `device.pcap` too if it is under 25 MB (zip it first)
    `MODELS` (`src/devices/mice/rival600.rs`), plus an arm in `device_name_from_product_id` and
    `device_type_from_product_id` (`src/devices/mod.rs`). Only a new family needs its own driver and its own table,
    plus a lookup in `DeviceManager::open_headset` (`src/devices/discovery.rs`) or, for a mouse, a `MouseProtocol`
-   variant and an arm in `mice::protocol_for` (`src/devices/mice/mod.rs`).
+   variant with an arm in `mice::protocol_for` and in each `MouseProtocol` method (`src/devices/mice/mod.rs`), and
+   an arm in `DeviceManager::open_mouse` (`src/devices/discovery.rs`).
    Run `node tools/profile-gui/sync-products.mjs` afterwards. The `/new-device`
    Claude Code command scaffolds this. Build every report with `HidReportBuilder`
    (`src/devices/hid_reports.rs`), never with hand-written byte arrays.

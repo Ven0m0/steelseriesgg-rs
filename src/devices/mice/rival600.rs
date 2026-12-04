@@ -3,10 +3,10 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent. DPI and lighting do not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI 6400 and two LED
-//! colours the mouse came back at 800 DPI, not 6400 (its stored value or the last value ssgg sent on 2026-11-25,
-//! unknown), with its stored lighting effect and its GG rapid-fire binding); the
-//! polling rate after a replug is untested. Button
+//! never sent. A DPI of 6400 and the LED colours did not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI
+//! 6400 and two LED colours the mouse came back at 800 DPI, not 6400 (its stored value or the last value ssgg sent on
+//! 2026-11-25, unknown), with its stored lighting effect and its GG rapid-fire binding); the polling rate after a
+//! replug is untested. Button
 //! mapping (`31 00`) is not implemented: it rewrites all seven buttons at once and cannot keep a binding made in
 //! SteelSeries GG.
 //!
@@ -54,8 +54,8 @@ pub const MODELS: &[Rival600Model] = &[
         product_id: RIVAL_600,
         notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
                  Hz, colour of all LEDs, and --zone 1 and 8 ([EXPERIMENTAL]: --zone 2 to 7). ssgg sends no save \
-                 command: after a replug the mouse does not keep a DPI that ssgg sent and comes back with its own \
-                 stored lighting.",
+                 command: after a replug the mouse did not keep a DPI of 6400 that ssgg sent and came back with its \
+                 own stored lighting.",
     },
     Rival600Model {
         product_id: RIVAL_600_DOTA_2,
