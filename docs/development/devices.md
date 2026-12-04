@@ -342,7 +342,7 @@ feel), not to the last value `ssgg` sent. Other DPI values and polling rates wer
 2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow preset 1, so
 `ssgg mouse dpi` changes preset 1 only. Save, 2026-12-04: after a replug, `dpi 1600 --yes`, `poll-rate 500` (gap
 2.00 ms) and `mouse save --yes`; after the next replug the pointer stayed clearly faster (owner's feel), the rate
-stayed at 500 Hz (gap 2.00 ms), and the GG lighting effect and rapid-fire binding stayed. `dpi 800`,
+stayed at 500 Hz (gap 2.00 ms), and the GG lighting effect and rapid-fire binding stayed. `dpi 800 --yes`,
 `poll-rate 1000` and `save --yes` then brought back the usual speed and 1000 Hz (987 Hz) after a replug. Then
 `mouse color blue` and `save --yes`: after a replug all LEDs were steady blue in place of the GG lighting effect,
 and rapid fire still worked (`ssgg` cannot write the effect back). A frame for preset 2 and `0x172E` are untested.
