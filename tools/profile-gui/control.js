@@ -60,7 +60,7 @@
     ]],
     ['Mouse', [
       cmd('Status', ['mouse', 'status']),
-      cmd('DPI', ['mouse', 'dpi'], [num('value', 800, { min: 100, max: 18000, step: 100 }), check('confirm the change (--yes)', '--yes')], { danger: true, note: 'Some mice keep the DPI after unplugging, and the DPI settings it replaces cannot be read back; such a mouse needs --yes. Other mice keep it only after ssgg mouse save --yes, which this panel does not offer.' }),
+      cmd('DPI', ['mouse', 'dpi'], [num('value', 800, { min: 100, max: 18000, step: 100 }), check('confirm the change (--yes)', '--yes')], { danger: true, note: 'A mouse that may keep the DPI after unplugging, or one no model table knows, needs --yes; the DPI settings that the change replaces cannot be read back. Other mice keep it only after ssgg mouse save --yes, which this panel does not offer.' }),
       cmd('Poll rate', ['mouse', 'poll-rate'], [pick('Hz', ['1000', '500', '250', '125'])]),
       cmd('Colour', ['mouse', 'color'], [text('colour', 'red')]),
     ]],
