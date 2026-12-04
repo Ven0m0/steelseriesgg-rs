@@ -524,20 +524,30 @@ table.grid.rapid input.num { width: 52px; }
 .hs-step:disabled, .hs-set input:disabled { opacity: 0.5; cursor: not-allowed; }
 .hs-persist { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); min-height: 28px; }
 .hs-off { margin: 0; padding: 12px 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
-/* Mouse tab zones: a top-view drawing whose markers show the colour sent from the tab, next to one box per zone. */
+/* Mouse tab zones: a generic top-view schematic whose LED shapes show the colour sent from the tab, with a leader
+   line from each zone to its toggle in the left or right column; a plain grid of boxes where the places are unknown. */
 .mz-set { grid-column: 1 / -1; }
-.mz { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-.mz-map { width: 150px; height: 225px; flex: none; }
+.mz { display: flex; flex-direction: column; gap: 12px; }
+.mz-schematic { display: grid; grid-template-columns: minmax(150px, 1fr) 240px minmax(150px, 1fr); align-items: start; overflow-x: auto; }
+.mz-map { display: block; width: 240px; height: 240px; }
+.mz-col { height: 240px; display: flex; flex-direction: column; }
+.mz-row { flex: 1; display: flex; align-items: center; min-height: 0; }
+.mz-col.left .mz-row { justify-content: flex-end; }
+.mz-col.left .check { flex-direction: row-reverse; text-align: right; }
+.mz-col .check { color: var(--text); }
+.mz-num { color: var(--muted); font: var(--fs-xs) var(--mono); }
 .mz-body { fill: var(--bg); stroke: var(--ctl); stroke-width: 1.5; }
 .mz-seam { fill: none; stroke: var(--line); stroke-width: 1; }
+.mz-leader { fill: none; stroke: var(--line); stroke-width: 1; }
+.mz-leader.picked { stroke: var(--muted); }
 .mz-zone { cursor: pointer; }
-.mz-zone circle { stroke: var(--bg); stroke-width: 1.5; }
-.mz-zone.unknown circle:not(.mz-ring) { stroke: var(--muted); stroke-dasharray: 2 2; }
-.mz-zone .mz-ring { fill: none; stroke: transparent; stroke-width: 2; }
-.mz-zone.picked .mz-ring { stroke: var(--text); }
-.mz-zone text { fill: #fff; stroke: #000; stroke-width: 2.5px; paint-order: stroke; font: 700 9px var(--sans); text-anchor: middle; pointer-events: none; }
-.mz-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 16px; flex: 1; min-width: 240px; align-content: start; }
-.mz-checks .mz-all { grid-column: 1 / -1; color: var(--text); }
+.mz-zone .mz-led, .mz-zone .mz-halo { fill: none; stroke-linecap: round; }
+.mz-zone .mz-halo { stroke: transparent; }
+.mz-zone.picked .mz-halo { stroke: var(--text); }
+.mz-zone.unknown .mz-led { stroke-dasharray: 3 3; }
+.mz-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 16px; align-content: start; }
+.mz-checks .mz-all { grid-column: 1 / -1; }
+.mz-all { color: var(--text); }
 .mz-swatch { width: 16px; height: 16px; display: inline-grid; place-items: center; font: 700 10px var(--sans); color: var(--muted); background: var(--bg); }
 
 /* Motion only on hover/focus, and not at all when the user asks for less. */

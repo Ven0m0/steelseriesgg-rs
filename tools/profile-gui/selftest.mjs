@@ -2285,7 +2285,36 @@ ok('a marker click and All zones toggle the boxes; no zone picked sends nothing'
   await settle();
   const bodies = m.sent('/api/mouse/color');
   return toggled && none && refused && bodies.length === 1 && eq(bodies[0].zones, [8])
-    && m.message().includes('zone 8 sent') && markers[7].querySelectorAll('circle')[1].getAttribute('fill') === '#FF8000' && !markers[7].classList.contains('unknown') && markers[6].classList.contains('unknown');
+    && m.message().includes('zone 8 sent') && markers[7].querySelectorAll('path')[1].getAttribute('stroke') === '#FF8000' && !markers[7].classList.contains('unknown') && markers[6].classList.contains('unknown');
+});
+ok('the schematic names each zone by its place, puts its toggle on its side and draws one leader line per zone', async () => {
+  const rival = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const strip = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'middle', 'rear'] } });
+  const plain = await mountMouse();
+  const side = (m, which) => m.panel.querySelectorAll('div').filter((d) => d.className === `mz-col ${which}`)[0]
+    .querySelectorAll('input').map((input) => input.ariaLabel);
+  const labels = (m) => m.panel.querySelectorAll('input').filter((input) => input.dataset.zone)
+    .sort((a, b) => Number(a.dataset.zone) - Number(b.dataset.zone)).map((input) => input.ariaLabel);
+  return eq(labels(rival), ['Zone 1: Wheel', 'Zone 2: Logo', 'Zone 3: Left strip top', 'Zone 4: Right strip top',
+    'Zone 5: Left strip middle', 'Zone 6: Right strip middle', 'Zone 7: Left strip bottom', 'Zone 8: Right strip bottom'])
+    && eq(side(rival, 'left'), ['Zone 1: Wheel', 'Zone 3: Left strip top', 'Zone 5: Left strip middle', 'Zone 7: Left strip bottom'])
+    && eq(side(rival, 'right'), ['Zone 4: Right strip top', 'Zone 6: Right strip middle', 'Zone 2: Logo', 'Zone 8: Right strip bottom'])
+    && rival.panel.querySelectorAll('polyline').length === 8 && rival.panel.querySelectorAll('g.mz-zone').length === 8
+    && eq(labels(strip), ['Zone 1: Front', 'Zone 2: Middle', 'Zone 3: Rear'])
+    && strip.panel.querySelectorAll('polyline').length === 3
+    && eq(labels(plain), ['Zone 1', 'Zone 2', 'Zone 3']) && plain.panel.querySelectorAll('polyline').length === 0
+    && rival.panel.textContent.includes('Right strip middle') && !/Rival|0x17/.test(rival.panel.querySelectorAll('div').filter((d) => d.className === 'mz-schematic')[0].textContent);
+}, async () => (await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } }))
+  .panel.querySelectorAll('input').map((input) => input.ariaLabel));
+ok('a picked zone lights its outline and its leader line; an unpicked one dims both', async () => {
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  zoneBox(m, 4).checked = false;
+  zoneBox(m, 4).dispatch('change');
+  const zones = m.panel.querySelectorAll('g.mz-zone');
+  const lines = m.panel.querySelectorAll('polyline');
+  return !zones[3].classList.contains('picked') && zones[2].classList.contains('picked')
+    && !lines[3].classList.contains('picked') && lines[2].classList.contains('picked')
+    && zones.every((zone) => zone.classList.contains('unknown'));
 });
 ok('a failed colour send marks the picked zones unknown again', async () => {
   const m = await mountMouse(MOUSE_INFO, { '/api/mouse/color': { ok: true } });

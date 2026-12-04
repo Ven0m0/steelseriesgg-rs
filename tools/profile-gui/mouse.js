@@ -13,14 +13,25 @@
 (function () {
   const DPI_PRESETS = [400, 800, 1600, 3200];
   const SVG_NS = ['http', '://www', '.w3', '.org/2000/svg'].join('');
-  // Marker centres on the generic top-view outline below (viewBox 0 0 100 150), by `zone_places` identifier.
-  const ZONE_XY = {
-    wheel: [50, 27], logo: [50, 102],
-    'left-top': [21, 54], 'left-middle': [18, 80], 'left-bottom': [21, 106],
-    'right-top': [79, 54], 'right-middle': [82, 80], 'right-bottom': [79, 106],
-    front: [50, 46], middle: [50, 82], rear: [50, 118],
+  // The zone schematic: a generic top view of a mouse (not the model's shape) in a MAP x MAP pixel box. Each
+  // `zone_places` identifier has an LED shape, the point its leader line starts from, the side its toggle sits on and
+  // a short label. The labels name a place on the mouse, never a model.
+  const MAP = 240;
+  const BODY = 'M120 12 C160 12 178 44 178 96 L176 172 C174 206 150 226 120 226 C90 226 66 206 64 172 L62 96 C62 44 80 12 120 12 Z';
+  const SEAMS = 'M120 12 L120 80 M63 80 C92 87 148 87 177 80';
+  const ZONES = {
+    wheel: { d: 'M120 30 L120 54', width: 11, at: [120, 42], side: 'left', label: 'Wheel' },
+    logo: { circle: [120, 158, 11], width: 5, at: [131, 158], side: 'right', label: 'Logo' },
+    'left-top': { d: 'M73 100 L71 126', width: 7, at: [72, 113], side: 'left', label: 'Left strip top' },
+    'left-middle': { d: 'M71 134 L71 160', width: 7, at: [71, 147], side: 'left', label: 'Left strip middle' },
+    'left-bottom': { d: 'M71 168 L75 194', width: 7, at: [73, 181], side: 'left', label: 'Left strip bottom' },
+    'right-top': { d: 'M167 100 L169 126', width: 7, at: [168, 113], side: 'right', label: 'Right strip top' },
+    'right-middle': { d: 'M169 134 L169 160', width: 7, at: [169, 147], side: 'right', label: 'Right strip middle' },
+    'right-bottom': { d: 'M169 168 L165 194', width: 7, at: [167, 181], side: 'right', label: 'Right strip bottom' },
+    front: { d: 'M120 94 L120 118', width: 7, at: [120, 106], side: 'left', label: 'Front' },
+    middle: { d: 'M120 128 L120 152', width: 7, at: [120, 140], side: 'right', label: 'Middle' },
+    rear: { d: 'M120 162 L120 186', width: 7, at: [120, 174], side: 'left', label: 'Rear' },
   };
-  const OUTLINE = 'M50 6 C78 6 88 30 88 62 L86 112 C84 134 68 144 50 144 C32 144 16 134 14 112 L12 62 C12 30 22 6 50 6 Z';
   const POLL_RATES = [125, 250, 500, 1000];
 
   function node(tag, props, children) {
@@ -45,7 +56,7 @@
   function colourHint(zones) {
     if (zones === 1) return 'One steady colour on its LED zone.';
     if (Number.isInteger(zones) && zones > 1) {
-      return `One steady colour on the zones picked (all ${zones} LED zones when every box is ticked); the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone. The zones show the colours sent from this tab: ssgg cannot read colours back from the mouse, so a zone not set here shows ? (a dashed outline on the drawing, where a ring marks the zones picked).`;
+      return `One steady colour on the zones picked (all ${zones} LED zones when every box is ticked); the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone. The zones show the colours sent from this tab: ssgg cannot read colours back from the mouse, so a zone not set here shows ? (a dashed LED on the drawing, where a light outline marks the zones picked).`;
     }
     return 'One steady colour on every LED zone.';
   }
@@ -60,7 +71,7 @@
   // The places draw only when there is one known place per zone; otherwise the boxes alone pick the zones.
   function zonePlaces(caps, count) {
     const places = Array.isArray(caps.zone_places) ? caps.zone_places : [];
-    return places.length === count && places.every((place) => place in ZONE_XY) ? places : null;
+    return places.length === count && places.every((place) => Object.hasOwn(ZONES, place)) ? places : null;
   }
 
   const SAVE_HINT = 'Writes the running settings (DPI, polling rate, colour) to the mouse\'s on-board memory, so they stay after unplugging. A colour sent from this tab replaces the lighting effect stored by GG, which ssgg cannot write back. The box clears after each save, also a failed one.';
@@ -168,9 +179,10 @@
         swatches[i].style.background = colour;
         swatches[i].textContent = sent[i] ? '' : '?';
         if (markers[i]) {
-          markers[i].circle.setAttribute('fill', colour || 'var(--raised)');
+          markers[i].led.setAttribute('stroke', colour || 'var(--muted)');
           markers[i].group.classList.toggle('unknown', !sent[i]);
           markers[i].group.classList.toggle('picked', box.checked);
+          markers[i].leader.classList.toggle('picked', box.checked);
         }
       });
       if (allBox) allBox.checked = zoneBoxes.every((box) => box.checked);
@@ -181,41 +193,61 @@
         for (const box of zoneBoxes) box.checked = allBox.checked;
         paintZones();
       });
-      const chips = [node('label', { className: 'check mz-all' }, [allBox, ' All zones'])];
+      const places = zonePlaces(caps, zoneCount);
+      const toggles = [];
       for (let i = 0; i < zoneCount; i += 1) {
-        const box = node('input', { type: 'checkbox', checked: true, ariaLabel: `Zone ${i + 1}` });
+        const label = places ? ZONES[places[i]].label : `Zone ${i + 1}`;
+        const box = node('input', { type: 'checkbox', checked: true, ariaLabel: places ? `Zone ${i + 1}: ${label}` : label });
         box.dataset.zone = String(i + 1);
         box.addEventListener('change', paintZones);
         const swatch = node('span', { className: 'swatch mz-swatch' });
         zoneBoxes.push(box);
         swatches.push(swatch);
-        chips.push(node('label', { className: 'check' }, [box, swatch, ` Zone ${i + 1}`]));
+        const text = places ? [` ${label} `, node('span', { className: 'mz-num', textContent: String(i + 1) })] : [` ${label}`];
+        toggles.push(node('label', { className: 'check' }, [box, swatch, ...text]));
       }
-      const places = zonePlaces(caps, zoneCount);
+      const all = node('label', { className: 'check mz-all' }, [allBox, ' All zones']);
       const parts = [];
       if (places) {
-        const map = svgNode('svg', { class: 'mz-map', viewBox: '0 0 100 150', 'aria-hidden': 'true' }, [
-          svgNode('path', { class: 'mz-body', d: OUTLINE }),
-          svgNode('path', { class: 'mz-seam', d: 'M50 6 L50 46 M13 46 C30 50 70 50 87 46' }),
+        // Each side lists its zones from top to bottom in equal rows; a row's centre is where its leader line ends.
+        const map = svgNode('svg', { class: 'mz-map', viewBox: `0 0 ${MAP} ${MAP}`, width: MAP, height: MAP, 'aria-hidden': 'true' }, [
+          svgNode('path', { class: 'mz-body', d: BODY }),
+          svgNode('path', { class: 'mz-seam', d: SEAMS }),
         ]);
+        const columns = { left: [], right: [] };
+        places.forEach((place, i) => columns[ZONES[place].side].push(i));
+        for (const side of ['left', 'right']) columns[side].sort((a, b) => ZONES[places[a]].at[1] - ZONES[places[b]].at[1]);
+        const leaders = [];
+        const shapes = [];
         places.forEach((place, i) => {
-          const [x, y] = ZONE_XY[place];
-          const circle = svgNode('circle', { cx: x, cy: y, r: 7.5 });
-          const group = svgNode('g', { class: 'mz-zone' }, [
-            svgNode('circle', { cx: x, cy: y, r: 11, class: 'mz-ring' }),
-            circle,
-            svgNode('text', { x, y: y + 3.5 }, [String(i + 1)]),
-          ]);
+          const zone = ZONES[place];
+          const column = columns[zone.side];
+          const rowY = ((column.indexOf(i) + 0.5) * MAP) / column.length;
+          const [x, y] = zone.at;
+          const [elbow, edge] = zone.side === 'left' ? [36, 0] : [MAP - 36, MAP];
+          const leader = svgNode('polyline', { class: 'mz-leader', points: `${x},${y} ${elbow},${rowY} ${edge},${rowY}` });
+          const shape = (cls, extra) => (zone.circle
+            ? svgNode('circle', { cx: zone.circle[0], cy: zone.circle[1], r: zone.circle[2], class: cls, 'stroke-width': zone.width + extra })
+            : svgNode('path', { d: zone.d, class: cls, 'stroke-width': zone.width + extra }));
+          const led = shape('mz-led', 0);
+          const group = svgNode('g', { class: 'mz-zone' }, [shape('mz-halo', 6), led]);
+          group.dataset.zone = String(i + 1);
           group.addEventListener('click', () => {
             zoneBoxes[i].checked = !zoneBoxes[i].checked;
             paintZones();
           });
-          markers.push({ group, circle });
-          map.append(group);
+          markers[i] = { group, led, leader };
+          leaders.push(leader);
+          shapes.push(group);
         });
-        parts.push(map);
+        // Leader lines under the shapes, so a line never hides an LED.
+        for (const el of [...leaders, ...shapes]) map.append(el);
+        const column = (side) => node('div', { className: `mz-col ${side}`, role: 'group', ariaLabel: `LED zones, ${side} side` },
+          columns[side].map((i) => node('div', { className: 'mz-row' }, [toggles[i]])));
+        parts.push(all, node('div', { className: 'mz-schematic' }, [column('left'), map, column('right')]));
+      } else {
+        parts.push(node('div', { className: 'mz-checks', role: 'group', ariaLabel: 'LED zones' }, [all, ...toggles]));
       }
-      parts.push(node('div', { className: 'mz-checks', role: 'group', ariaLabel: 'LED zones' }, chips));
       zonePicker = node('div', { className: 'mz' }, parts);
       paintZones();
     }
