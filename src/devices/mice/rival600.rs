@@ -55,8 +55,9 @@ pub struct Rival600Model {
     pub product_id: u16,
     pub notice: &'static str,
     /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`.
-    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 did not survive a replug without `ssgg mouse save`
-    /// (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation stays (`[EXPERIMENTAL]`).
+    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 on preset 1 and 3200 on preset 2 did not survive a replug
+    /// without `ssgg mouse save` (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation
+    /// stays (`[EXPERIMENTAL]`).
     pub can_keep_dpi_without_save: bool,
 }
 

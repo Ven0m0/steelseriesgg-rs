@@ -350,8 +350,10 @@ then brought back the usual speed (owner's feel) and 1000 Hz (987 Hz) after a re
 tab of `ssgg-gui` (a later change) slowed the pointer once the DPI button switched to it (owner's feel; value not
 recorded). Later the same day the owner set both presets and zone colours from the tab, saved them with its Save form
 and replugged: both presets and the zone colours stayed (DPI by the owner's feel, not measured; colours by eye; values
-not recorded, but different from the ones stored before, with different colours on different zones). Whether preset 2
-keeps a value across a replug without a save, and `0x172E`, are untested.
+not recorded, but different from the ones stored before, with different colours on different zones). Later the same
+day, `ssgg mouse dpi 3200 --preset 2` from the CLI (no `--yes`, no save) made preset 2 clearly faster once the DPI
+button switched to it; after a replug preset 2 was back at its stored 400 DPI (owner's feel), so preset 2, like preset
+1, keeps no DPI change without a save. `0x172E` is untested.
 
 ---
 
