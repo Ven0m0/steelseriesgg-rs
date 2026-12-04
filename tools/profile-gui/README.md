@@ -70,7 +70,7 @@ Running the tab while `ssgg daemon` also polls the headset is untested.
 
 When `ssgg-gui` also opens the first mouse (as `ssgg mouse` picks it) and supports it, a **Mouse** tab appears in
 the header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for
-every zone or for one zone through `/api/mouse/*`, saves the settings on a mouse that can, and shows the battery of a
+every zone or for the zones picked through `/api/mouse/*`, saves the settings on a mouse that can, and shows the battery of a
 wireless model. **`[EXPERIMENTAL]`**: the calls are the ones `ssgg mouse` sends. The tab reads no setting back from
 the mouse, so a value is marked only after it was set from the tab. Nothing goes to `config.toml`, and the mouse's
 button bindings are never changed. A mouse may keep a DPI change after unplugging, so DPI is sent only when
@@ -78,8 +78,14 @@ button bindings are never changed. A mouse may keep a DPI change after unpluggin
 `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`. The box clears after each DPI send, also a failed
 one, so one tick allows one write.
 
-The zone picker shows only on a mouse with more than one LED zone; zone numbers are those of
-`ssgg mouse color --zone` (1-based), and `/api/mouse/color` refuses a zone outside them before anything is sent.
+On a mouse with more than one LED zone, the tab shows one box per zone and an "All zones" box; zone numbers are
+those of `ssgg mouse color --zone` (1-based). Every box ticked sends one all-zone frame; otherwise
+`/api/mouse/color` gets `"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone outside
+`1..=zone_count` before anything is sent, and a failed frame answers 502 with the zones that were set before it.
+Where `capabilities.zone_places` has one known place per zone, a top-view drawing (a generic outline, not the model's
+shape) shows the zones; a click on a marker toggles its box. The drawing and the boxes show the colour last sent to
+each zone from the tab. `ssgg` cannot read colours back from the mouse, so a zone never set from the tab, or one
+whose send failed, shows `?` (a dashed outline on the drawing).
 The **Save** form shows only where `can_save_settings` is true. It sends `ssgg mouse save` only when
 "The mouse keeps its current settings after unplugging" is ticked: `/api/mouse/save` refuses a request without
 `"confirm": true`, as `ssgg mouse save` refuses without `--yes`, and refuses on a mouse without `can_save_settings`.
@@ -87,9 +93,10 @@ Its box also clears after each save. A colour sent from the tab and then saved r
 by GG, which `ssgg` cannot write back; the form's hint says so.
 
 `GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
-(the preset one DPI value sets, or `null`), `zone_count` and `can_save_settings`. The tab shows the preset sentence
+(the preset one DPI value sets, or `null`), `zone_count`, `zone_places` (an identifier per zone such as `wheel` or
+`left-top`, or `[]` where the places are unknown) and `can_save_settings`. The tab shows the preset sentence
 only when `dpi_preset` is set, says that one value may replace every DPI stage when it is `null`, names the zone
-count and offers the zone picker and the Save form from these values. The page shows no text about one model (the
+count and offers the zone boxes, the drawing and the Save form from these values. The page shows no text about one model (the
 test-status notice stays in `ssgg mouse`), and it never checks product IDs itself.
 
 ### Device control panel (`ssgg-gui`)

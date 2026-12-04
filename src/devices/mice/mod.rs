@@ -113,6 +113,45 @@ pub trait Mouse: Device {
     }
 }
 
+/// Where one LED zone sits on the mouse, seen from above. The Mouse tab draws its zone markers from these; the page
+/// gets only the identifiers ([`ZonePlace::key`]) and shows no model text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZonePlace {
+    /// The scroll wheel.
+    Wheel,
+    /// The logo on the palm rest.
+    Logo,
+    LeftTop,
+    LeftMiddle,
+    LeftBottom,
+    RightTop,
+    RightMiddle,
+    RightBottom,
+    /// The front, middle and rear of one strip along the body.
+    Front,
+    Middle,
+    Rear,
+}
+
+impl ZonePlace {
+    /// The identifier the Mouse tab gets in `capabilities.zone_places`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Wheel => "wheel",
+            Self::Logo => "logo",
+            Self::LeftTop => "left-top",
+            Self::LeftMiddle => "left-middle",
+            Self::LeftBottom => "left-bottom",
+            Self::RightTop => "right-top",
+            Self::RightMiddle => "right-middle",
+            Self::RightBottom => "right-bottom",
+            Self::Front => "front",
+            Self::Middle => "middle",
+            Self::Rear => "rear",
+        }
+    }
+}
+
 /// The command set a supported mouse takes, with its model data. Callers ask it for a behaviour (interface, zone
 /// count, DPI preset, firmware and polling-rate read-back, notice) instead of testing product IDs, so a new model is
 /// a table row, not a new branch.
@@ -140,12 +179,23 @@ impl MouseProtocol {
         }
     }
 
-    /// How many LED zones `ssgg mouse color --zone` and the Mouse tab's zone picker can address, one by one. From
+    /// How many LED zones `ssgg mouse color --zone` and the Mouse tab's zone boxes can address, one by one. From
     /// rivalcfg's model data; on the Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
     pub fn zone_count(&self) -> u8 {
         match self {
             Self::Modern(model) => model.spec.zone_count,
             Self::Rival600(_) => crate::devices::hid_reports::Rival600ColorCommand::LED_COUNT,
+        }
+    }
+
+    /// Where each LED zone sits, in zone order (zone 1 first), or an empty list where the places are not known; then
+    /// the Mouse tab shows numbered zones without a mouse outline. Seen zone by zone on the Rival 600 `0x1724`
+    /// (2026-11-27 and 2026-12-04; `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`) and on the wired Rival 3 Gen 2
+    /// `0x1870` (2026-11-18); empty on the other models.
+    pub fn zone_places(&self) -> &'static [ZonePlace] {
+        match self {
+            Self::Modern(model) => model.spec.zone_places,
+            Self::Rival600(_) => &rival600::ZONE_PLACES,
         }
     }
 
@@ -238,4 +288,59 @@ pub fn protocol_for(product_id: u16) -> Option<MouseProtocol> {
 /// USB interface that takes a supported mouse's commands; `None` for every other product ID.
 pub fn control_interface(product_id: u16) -> Option<i32> {
     protocol_for(product_id).map(|protocol| protocol.control_interface())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::devices::product_ids::{AEROX_3, RIVAL_3_GEN_2, RIVAL_600, RIVAL_600_DOTA_2};
+
+    #[test]
+    fn zone_places_are_empty_or_one_per_zone() {
+        let product_ids = modern::MOUSE_MODELS
+            .iter()
+            .map(|model| model.product_id)
+            .chain(rival600::MODELS.iter().map(|model| model.product_id));
+        for product_id in product_ids {
+            let protocol = protocol_for(product_id).expect("a table row has a protocol");
+            let places = protocol.zone_places();
+            assert!(
+                places.is_empty() || places.len() == usize::from(protocol.zone_count()),
+                "{product_id:#06x}"
+            );
+            let mut keys: Vec<_> = places.iter().map(|place| place.key()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), places.len(), "{product_id:#06x}: one zone per place");
+        }
+    }
+
+    #[test]
+    fn zone_places_are_known_only_where_seen() {
+        let keys = |product_id| -> Vec<&str> {
+            protocol_for(product_id)
+                .expect("a mouse")
+                .zone_places()
+                .iter()
+                .map(|place| place.key())
+                .collect()
+        };
+        let rival_600 = [
+            "wheel",
+            "logo",
+            "left-top",
+            "right-top",
+            "left-middle",
+            "right-middle",
+            "left-bottom",
+            "right-bottom",
+        ];
+        assert_eq!(keys(RIVAL_600), rival_600);
+        assert_eq!(keys(RIVAL_600_DOTA_2), rival_600);
+        assert_eq!(keys(RIVAL_3_GEN_2), ["front", "middle", "rear"]);
+        assert!(
+            keys(AEROX_3).is_empty(),
+            "the Aerox 3 shares the spec but its places are unknown"
+        );
+    }
 }

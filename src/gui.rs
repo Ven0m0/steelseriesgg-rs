@@ -169,9 +169,9 @@ struct MouseDpiBody {
 #[derive(Deserialize)]
 struct MouseColorBody {
     color: String,
-    /// One LED zone, 1-based as in `ssgg mouse color --zone`; absent sets every zone.
+    /// LED zones, 1-based as in `ssgg mouse color --zone`; absent sets every zone with one frame.
     #[serde(default)]
-    zone: Option<u8>,
+    zones: Option<Vec<u8>>,
 }
 
 #[derive(Deserialize)]
@@ -192,8 +192,8 @@ enum MouseSetting {
     Dpi(u16),
     PollRate(u16),
     Color(Color),
-    /// A 0-based zone, already checked against the model's zone count.
-    ZoneColor(u8, Color),
+    /// 0-based zones, already checked against the model's zone count, sorted and without repeats.
+    ZoneColors(Vec<u8>, Color),
     Save,
 }
 
@@ -203,7 +203,23 @@ impl MouseSetting {
             Self::Dpi(dpi) => mouse.set_dpi(dpi),
             Self::PollRate(hz) => mouse.set_poll_rate(hz),
             Self::Color(color) => mouse.set_color(color),
-            Self::ZoneColor(zone, color) => mouse.set_zone_color(zone, color),
+            Self::ZoneColors(zones, color) => {
+                // One frame per zone; a failure names the zones that were already set.
+                for (sent, &zone) in zones.iter().enumerate() {
+                    if let Err(e) = mouse.set_zone_color(zone, color) {
+                        if sent == 0 {
+                            return Err(e);
+                        }
+                        let done: Vec<String> = zones[..sent].iter().map(|zone| (zone + 1).to_string()).collect();
+                        return Err(Error::DeviceCommunication(format!(
+                            "zone {}: {e}; zone(s) {} were set before it",
+                            zone + 1,
+                            done.join(", ")
+                        )));
+                    }
+                }
+                Ok(())
+            }
             Self::Save => mouse.save_settings(),
         }
     }
@@ -609,6 +625,9 @@ async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> R
                 "dpi_preset": protocol.and_then(|protocol| protocol.dpi_preset()),
                 "zone_count": protocol.map_or(0, |protocol| protocol.zone_count()),
                 "can_save_settings": protocol.is_some_and(|protocol| protocol.can_save_settings()),
+                "zone_places": protocol.map_or_else(Vec::new, |protocol| {
+                    protocol.zone_places().iter().map(|place| place.key()).collect()
+                }),
             },
         }))
     })
@@ -651,20 +670,26 @@ async fn mouse_color(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body)
             Error::Other(format!("Invalid color: {}", body.color)).to_string(),
         );
     };
-    let Some(zone) = body.zone else {
+    let Some(mut zones) = body.zones else {
         return set_mouse(state, headers, MouseSetting::Color(color)).await;
     };
     if state.mouse.is_none() {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
     }
-    let zones = mouse_protocol(&state).map_or(0, |protocol| protocol.zone_count());
-    if zone == 0 || zone > zones {
+    let count = mouse_protocol(&state).map_or(0, |protocol| protocol.zone_count());
+    if zones.is_empty() {
+        return error_response(StatusCode::BAD_REQUEST, "no zone picked. Nothing was sent");
+    }
+    if let Some(zone) = zones.iter().find(|&&zone| zone == 0 || zone > count) {
         return error_response(
             StatusCode::BAD_REQUEST,
-            format!("zone {zone} is out of range: this mouse has {zones} LED zone(s). Nothing was sent"),
+            format!("zone {zone} is out of range: this mouse has {count} LED zone(s). Nothing was sent"),
         );
     }
-    set_mouse(state, headers, MouseSetting::ZoneColor(zone - 1, color)).await
+    zones.sort_unstable();
+    zones.dedup();
+    let zones = zones.into_iter().map(|zone| zone - 1).collect();
+    set_mouse(state, headers, MouseSetting::ZoneColors(zones, color)).await
 }
 
 /// Write the running settings to the mouse's on-board memory, like `ssgg mouse save --yes`. The confirmation and the
@@ -1170,7 +1195,7 @@ mod tests {
                 request(
                     port,
                     &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
-                    "{\"color\":\"ff8000\",\"zone\":0}",
+                    "{\"color\":\"ff8000\",\"zones\":[0]}",
                 ),
             ]
         })
@@ -1212,13 +1237,12 @@ mod tests {
         }
         assert!(overview.contains("\"mouse\":null"), "{overview}");
     }
-    /// What a test mouse received: DPI frames, saves and the last 0-based zone of a one-zone colour (`usize::MAX`
-    /// before any).
+    /// What a test mouse received: DPI frames, saves and the 0-based zones of one-zone colour frames, in order.
     #[derive(Default)]
     struct Frames {
         dpi: std::sync::atomic::AtomicUsize,
         saves: std::sync::atomic::AtomicUsize,
-        last_zone: std::sync::atomic::AtomicUsize,
+        zones: Mutex<Vec<u8>>,
     }
 
     /// A wireless mouse that is asleep: every setting works, the battery query fails.
@@ -1253,10 +1277,11 @@ mod tests {
             self.1.dpi.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        fn set_zone_color(&mut self, zone: u8, _color: Color) -> Result<()> {
-            self.1
-                .last_zone
-                .store(usize::from(zone), std::sync::atomic::Ordering::SeqCst);
+        fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
+            if (color.r, color.g, color.b) == (0, 0, 2) && zone == 2 {
+                return Err(Error::DeviceCommunication("write failed".to_string()));
+            }
+            self.1.zones.lock().push(zone);
             Ok(())
         }
         fn save_settings(&mut self) -> Result<()> {
@@ -1282,10 +1307,7 @@ mod tests {
 
     /// Serve the editor with a [`SleepyMouse`] of this product ID; answers the port and what the mouse receives.
     async fn serve_test_mouse(name: &'static str, product_id: u16) -> (u16, std::sync::Arc<Frames>) {
-        let frames = std::sync::Arc::new(Frames {
-            last_zone: std::sync::atomic::AtomicUsize::new(usize::MAX),
-            ..Frames::default()
-        });
+        let frames = std::sync::Arc::new(Frames::default());
         let info = crate::devices::DeviceInfo {
             name: std::borrow::Cow::Borrowed(name),
             device_type: DeviceType::Mouse,
@@ -1340,6 +1362,9 @@ mod tests {
             zone_zero,
             zone_past_last,
             unsupported_save,
+            several_zones,
+            no_zones,
+            failed_third_zone,
         ] = tokio::task::spawn_blocking(move || {
             let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
             let token = page
@@ -1391,22 +1416,37 @@ mod tests {
                 request(
                     port,
                     &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
-                    &format!("{{\"color\":\"00ff00\",\"zone\":{zones}}}"),
+                    &format!("{{\"color\":\"00ff00\",\"zones\":[{zones}]}}"),
                 ),
                 request(
                     port,
                     &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
-                    "{\"color\":\"00ff00\",\"zone\":0}",
+                    "{\"color\":\"00ff00\",\"zones\":[1,0]}",
                 ),
                 request(
                     port,
                     &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
-                    &format!("{{\"color\":\"00ff00\",\"zone\":{}}}", zones + 1),
+                    &format!("{{\"color\":\"00ff00\",\"zones\":[1,{}]}}", zones + 1),
                 ),
                 request(
                     port,
                     &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
                     "{\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"00ff00\",\"zones\":[3,1,1]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"00ff00\",\"zones\":[]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"000002\",\"zones\":[1,2,3]}",
                 ),
             ]
         })
@@ -1418,7 +1458,7 @@ mod tests {
         assert!(info.contains("Sleepy Aerox"), "{info}");
         assert!(
             info.contains(&format!(
-                "\"capabilities\":{{\"can_save_settings\":false,\"dpi_preset\":null,\"zone_count\":{zones}}}"
+                "\"capabilities\":{{\"can_save_settings\":false,\"dpi_preset\":null,\"zone_count\":{zones},\"zone_places\":[]}}"
             )),
             "the Modern family's capabilities: {info}"
         );
@@ -1439,17 +1479,24 @@ mod tests {
             "confirm: false never reaches the mouse"
         );
         assert!(last_zone_colour.starts_with("HTTP/1.1 200"), "{last_zone_colour}");
-        assert_eq!(
-            frames.last_zone.load(std::sync::atomic::Ordering::SeqCst),
-            usize::from(zones - 1),
-            "the page's 1-based zone reaches the mouse 0-based"
-        );
-        for reply in [&zone_zero, &zone_past_last] {
+        assert!(several_zones.starts_with("HTTP/1.1 200"), "{several_zones}");
+        for reply in [&zone_zero, &zone_past_last, &no_zones] {
             assert!(
                 reply.starts_with("HTTP/1.1 400") && reply.contains("Nothing was sent"),
-                "a zone outside 1..=zone_count never reaches the mouse: {reply}"
+                "a zone outside 1..=zone_count, or no zone, never reaches the mouse: {reply}"
             );
         }
+        assert!(
+            failed_third_zone.starts_with("HTTP/1.1 502")
+                && failed_third_zone.contains("zone 3: ")
+                && failed_third_zone.contains("zone(s) 1, 2 were set before it"),
+            "a failed frame names the zones already set: {failed_third_zone}"
+        );
+        assert_eq!(
+            *frames.zones.lock(),
+            [zones - 1, 0, 2, 0, 1],
+            "1-based zones reach the mouse 0-based, sorted and once each; a request with a bad zone sends nothing"
+        );
         assert!(
             unsupported_save.starts_with("HTTP/1.1 400") && unsupported_save.contains("nothing was sent"),
             "a mouse without can_save_settings gets no save: {unsupported_save}"
@@ -1494,6 +1541,13 @@ mod tests {
         .expect("requests");
 
         assert!(info.contains("\"can_save_settings\":true"), "{info}");
+        assert!(
+            info.contains(
+                "\"zone_places\":[\"wheel\",\"logo\",\"left-top\",\"right-top\",\"left-middle\",\"right-middle\",\
+                 \"left-bottom\",\"right-bottom\"]"
+            ),
+            "the drawing's places come from the model table: {info}"
+        );
         assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
         assert!(
             unconfirmed.starts_with("HTTP/1.1 400") && unconfirmed.contains("Nothing was sent"),

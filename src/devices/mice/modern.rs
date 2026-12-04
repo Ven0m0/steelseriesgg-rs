@@ -117,6 +117,9 @@ pub struct MouseSpec {
     /// How many LED zones `ssgg mouse color --zone` can address; the three zones of the `0x1870` are confirmed
     /// (2026-11-18).
     pub zone_count: u8,
+    /// Where each zone sits, zone 1 first; empty where unknown. The `0x1870`'s front, middle and rear were seen one by
+    /// one (2026-11-18); no other model's places are known.
+    pub zone_places: &'static [super::ZonePlace],
     /// The mouse runs on a battery and `ssgg mouse info` can ask for its charge (`92`, `D2` through a receiver).
     /// From the community rivalcfg-derived fork; `[EXPERIMENTAL]`, untested on hardware.
     pub can_report_battery: bool,
@@ -142,6 +145,7 @@ const SPEC_AEROX_3: MouseSpec = MouseSpec {
     poll_codes: [4, 3, 2, 1],
     color_layout: MouseColorLayout::Mask8,
     zone_count: 3,
+    zone_places: &[],
     can_report_battery: false,
     can_read_firmware_and_poll_rate: true,
 };
@@ -157,6 +161,11 @@ const SPEC_RIVAL_3_GEN_2: MouseSpec = MouseSpec {
         can_set_dpi_stages: true,
         ..SPEC_AEROX_3.dpi
     },
+    zone_places: &[
+        super::ZonePlace::Front,
+        super::ZonePlace::Middle,
+        super::ZonePlace::Rear,
+    ],
     ..SPEC_AEROX_3
 };
 
@@ -174,6 +183,7 @@ const SPEC_AEROX_5: MouseSpec = MouseSpec {
     poll_codes: [4, 3, 2, 1],
     color_layout: MouseColorLayout::Mask8,
     zone_count: 3,
+    zone_places: &[],
     can_report_battery: false,
     can_read_firmware_and_poll_rate: true,
 };

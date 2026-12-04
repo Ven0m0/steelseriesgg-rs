@@ -1,15 +1,26 @@
-// Mouse tab: DPI, polling rate, LED colour (every zone or one), save to on-board memory and, on a wireless model,
+// Mouse tab: DPI, polling rate, LED colour (every zone or the zones picked), save to on-board memory and, on a wireless model,
 // battery. Like headset.js it appears only when `ssgg-gui` served the page and opened a supported mouse. Plain script
 // (not a module) for the same reason app.js is. The tab reads no setting back from the mouse, so nothing is marked
 // until a value is set from this tab. A mouse may keep a DPI change after unplugging, so DPI is sent only with its
 // confirm box ticked (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). The save has its
-// own confirm box (as `ssgg mouse save --yes`) and shows only where `capabilities.can_save_settings` is true. What the
-// tab says about one model comes from the server's `capabilities` (DPI preset, zone count, save), never from product
-// ID checks or per-model text.
+// own confirm box (as `ssgg mouse save --yes`) and shows only where `capabilities.can_save_settings` is true. The zone
+// drawing places its markers from `capabilities.zone_places` (identifiers, no text) and shows the colours sent from
+// this tab, since ssgg cannot read colours back from a mouse. What the tab says about one model comes from the
+// server's `capabilities` (DPI preset, zone count, zone places, save), never from product ID checks or per-model
+// text.
 'use strict';
 
 (function () {
   const DPI_PRESETS = [400, 800, 1600, 3200];
+  const SVG_NS = ['http', '://www', '.w3', '.org/2000/svg'].join('');
+  // Marker centres on the generic top-view outline below (viewBox 0 0 100 150), by `zone_places` identifier.
+  const ZONE_XY = {
+    wheel: [50, 27], logo: [50, 102],
+    'left-top': [21, 54], 'left-middle': [18, 80], 'left-bottom': [21, 106],
+    'right-top': [79, 54], 'right-middle': [82, 80], 'right-bottom': [79, 106],
+    front: [50, 46], middle: [50, 82], rear: [50, 118],
+  };
+  const OUTLINE = 'M50 6 C78 6 88 30 88 62 L86 112 C84 134 68 144 50 144 C32 144 16 134 14 112 L12 62 C12 30 22 6 50 6 Z';
   const POLL_RATES = [125, 250, 500, 1000];
 
   function node(tag, props, children) {
@@ -34,9 +45,22 @@
   function colourHint(zones) {
     if (zones === 1) return 'One steady colour on its LED zone.';
     if (Number.isInteger(zones) && zones > 1) {
-      return `One steady colour on all ${zones} LED zones, or on the zone picked; the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone.`;
+      return `One steady colour on the zones picked (all ${zones} LED zones when every box is ticked); the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone. The zones show the colours sent from this tab: ssgg cannot read colours back from the mouse, so a zone not set here shows ? (a dashed outline on the drawing, where a ring marks the zones picked).`;
     }
     return 'One steady colour on every LED zone.';
+  }
+
+  function svgNode(tag, attrs, children) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+    for (const child of children || []) el.append(child);
+    return el;
+  }
+
+  // The places draw only when there is one known place per zone; otherwise the boxes alone pick the zones.
+  function zonePlaces(caps, count) {
+    const places = Array.isArray(caps.zone_places) ? caps.zone_places : [];
+    return places.length === count && places.every((place) => place in ZONE_XY) ? places : null;
   }
 
   const SAVE_HINT = 'Writes the running settings (DPI, polling rate, colour) to the mouse\'s on-board memory, so they stay after unplugging. A colour sent from this tab replaces the lighting effect stored by GG, which ssgg cannot write back. The box clears after each save, also a failed one.';
@@ -128,18 +152,88 @@
       const hex = live.normalizeHex(colorText.value);
       if (hex) colorPick.value = `#${hex.toLowerCase()}`;
     });
-    // A zone picker only where the mouse has more than one zone; its value is 1-based as in --zone, '' for all.
+    // Zone picking only where the mouse has more than one zone: one box per zone (1-based, as --zone) plus "All
+    // zones", and a drawing whose markers toggle the same boxes. `sent` holds the colour last sent to each zone from
+    // this tab, or null where it is unknown (never sent, or a send that failed).
     const zoneCount = Number.isInteger(caps.zone_count) ? caps.zone_count : 0;
-    const zoneSelect = zoneCount > 1
-      ? node('select', { ariaLabel: 'LED zone' }, [
-        node('option', { value: '', textContent: 'All zones' }),
-        ...Array.from({ length: zoneCount }, (_, i) => node('option', { value: String(i + 1), textContent: `Zone ${i + 1}` })),
-      ])
-      : null;
-    function setColor(value) {
-      const zone = zoneSelect && zoneSelect.value ? Number(zoneSelect.value) : null;
-      if (zone === null) return send('/api/mouse/color', { color: value }, `Colour ${value}`);
-      return send('/api/mouse/color', { color: value, zone }, `Colour ${value} on zone ${zone}`);
+    const sent = Array.from({ length: Math.max(zoneCount, 0) }, () => null);
+    const zoneBoxes = [];
+    const swatches = [];
+    const markers = [];
+    let zonePicker = null;
+    let allBox = null;
+    function paintZones() {
+      zoneBoxes.forEach((box, i) => {
+        const colour = sent[i] ? `#${sent[i]}` : '';
+        swatches[i].style.background = colour;
+        swatches[i].textContent = sent[i] ? '' : '?';
+        if (markers[i]) {
+          markers[i].circle.setAttribute('fill', colour || 'var(--raised)');
+          markers[i].group.classList.toggle('unknown', !sent[i]);
+          markers[i].group.classList.toggle('picked', box.checked);
+        }
+      });
+      if (allBox) allBox.checked = zoneBoxes.every((box) => box.checked);
+    }
+    if (zoneCount > 1) {
+      allBox = node('input', { type: 'checkbox', checked: true, ariaLabel: 'All zones' });
+      allBox.addEventListener('change', () => {
+        for (const box of zoneBoxes) box.checked = allBox.checked;
+        paintZones();
+      });
+      const chips = [node('label', { className: 'check mz-all' }, [allBox, ' All zones'])];
+      for (let i = 0; i < zoneCount; i += 1) {
+        const box = node('input', { type: 'checkbox', checked: true, ariaLabel: `Zone ${i + 1}` });
+        box.dataset.zone = String(i + 1);
+        box.addEventListener('change', paintZones);
+        const swatch = node('span', { className: 'swatch mz-swatch' });
+        zoneBoxes.push(box);
+        swatches.push(swatch);
+        chips.push(node('label', { className: 'check' }, [box, swatch, ` Zone ${i + 1}`]));
+      }
+      const places = zonePlaces(caps, zoneCount);
+      const parts = [];
+      if (places) {
+        const map = svgNode('svg', { class: 'mz-map', viewBox: '0 0 100 150', 'aria-hidden': 'true' }, [
+          svgNode('path', { class: 'mz-body', d: OUTLINE }),
+          svgNode('path', { class: 'mz-seam', d: 'M50 6 L50 46 M13 46 C30 50 70 50 87 46' }),
+        ]);
+        places.forEach((place, i) => {
+          const [x, y] = ZONE_XY[place];
+          const circle = svgNode('circle', { cx: x, cy: y, r: 7.5 });
+          const group = svgNode('g', { class: 'mz-zone' }, [
+            svgNode('circle', { cx: x, cy: y, r: 11, class: 'mz-ring' }),
+            circle,
+            svgNode('text', { x, y: y + 3.5 }, [String(i + 1)]),
+          ]);
+          group.addEventListener('click', () => {
+            zoneBoxes[i].checked = !zoneBoxes[i].checked;
+            paintZones();
+          });
+          markers.push({ group, circle });
+          map.append(group);
+        });
+        parts.push(map);
+      }
+      parts.push(node('div', { className: 'mz-checks', role: 'group', ariaLabel: 'LED zones' }, chips));
+      zonePicker = node('div', { className: 'mz' }, parts);
+      paintZones();
+    }
+    async function setColor(value) {
+      const hex = live.normalizeHex(value);
+      if (!zonePicker) return send('/api/mouse/color', { color: value }, `Colour ${value}`);
+      const picked = zoneBoxes.filter((box) => box.checked).map((box) => Number(box.dataset.zone));
+      if (picked.length === 0) {
+        result.textContent = 'Colour not sent: pick at least one zone';
+        return false;
+      }
+      const all = picked.length === zoneCount;
+      const ok = all
+        ? await send('/api/mouse/color', { color: value }, `Colour ${value}`)
+        : await send('/api/mouse/color', { color: value, zones: picked }, `Colour ${value} on zone${picked.length > 1 ? 's' : ''} ${picked.join(', ')}`);
+      for (const zone of picked) sent[zone - 1] = ok && hex ? hex : null;
+      paintZones();
+      return ok;
     }
     colorSet.addEventListener('click', () => setColor(colorText.value.trim()));
     colorOff.addEventListener('click', () => setColor('000000'));
@@ -182,9 +276,10 @@
         node('div', { className: 'hs-steps', role: 'group', ariaLabel: 'Polling rate' }, pollButtons),
         node('span', { className: 'hint', textContent: 'Reports per second the mouse sends.' }),
       ]),
-      node('fieldset', { className: 'hs-set' }, [
+      node('fieldset', { className: zonePicker ? 'hs-set mz-set' : 'hs-set' }, [
         node('legend', { textContent: 'Colour' }),
-        node('div', { className: 'hs-line' }, [...(zoneSelect ? [zoneSelect] : []), colorPick, colorText, colorSet, colorOff]),
+        ...(zonePicker ? [zonePicker] : []),
+        node('div', { className: 'hs-line' }, [colorPick, colorText, colorSet, colorOff]),
         node('span', { className: 'hint', textContent: colourHint(caps.zone_count) }),
       ]),
     ];

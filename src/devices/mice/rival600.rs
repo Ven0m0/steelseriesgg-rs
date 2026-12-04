@@ -23,7 +23,7 @@
 //! --preset 2` from the CLI made it clearly faster (2026-12-04, owner's feel); neither value survived a replug without
 //! a save. The Dota 2 Edition `0x172E` is untested.
 
-use super::Mouse;
+use super::{Mouse, ZonePlace};
 use crate::devices::hid_reports::{
     HidCommand, HidDeviceType, HidReportBuilder, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
     Rival600PollRateCommand, Rival600SaveCommand,
@@ -61,6 +61,19 @@ pub struct Rival600Model {
     /// stays (`[EXPERIMENTAL]`).
     pub can_keep_dpi_without_save: bool,
 }
+
+/// Where LEDs 0-7 sit, in rivalcfg's order. Each LED was lit alone on a `0x1724` (0 and 7 on 2026-11-27, 1 to 6 on
+/// 2026-12-04); the Dota 2 Edition `0x172E` is assumed to match, `[EXPERIMENTAL]`.
+pub const ZONE_PLACES: [ZonePlace; Rival600ColorCommand::LED_COUNT as usize] = [
+    ZonePlace::Wheel,
+    ZonePlace::Logo,
+    ZonePlace::LeftTop,
+    ZonePlace::RightTop,
+    ZonePlace::LeftMiddle,
+    ZonePlace::RightMiddle,
+    ZonePlace::LeftBottom,
+    ZonePlace::RightBottom,
+];
 
 /// Every product ID served by [`Rival600Mouse`]. A new variant is a new row here, not a new code branch.
 pub const MODELS: &[Rival600Model] = &[

@@ -14,6 +14,7 @@ export class FakeNode {
     this.parentNode = null;
     this.value = '';
     this.checked = false;
+    this.style = {};
     this._text = '';
     const self = this;
     this.classList = {

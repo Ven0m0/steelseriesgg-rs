@@ -524,6 +524,21 @@ table.grid.rapid input.num { width: 52px; }
 .hs-step:disabled, .hs-set input:disabled { opacity: 0.5; cursor: not-allowed; }
 .hs-persist { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); min-height: 28px; }
 .hs-off { margin: 0; padding: 12px 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+/* Mouse tab zones: a top-view drawing whose markers show the colour sent from the tab, next to one box per zone. */
+.mz-set { grid-column: 1 / -1; }
+.mz { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.mz-map { width: 150px; height: 225px; flex: none; }
+.mz-body { fill: var(--bg); stroke: var(--ctl); stroke-width: 1.5; }
+.mz-seam { fill: none; stroke: var(--line); stroke-width: 1; }
+.mz-zone { cursor: pointer; }
+.mz-zone circle { stroke: var(--bg); stroke-width: 1.5; }
+.mz-zone.unknown circle:not(.mz-ring) { stroke: var(--muted); stroke-dasharray: 2 2; }
+.mz-zone .mz-ring { fill: none; stroke: transparent; stroke-width: 2; }
+.mz-zone.picked .mz-ring { stroke: var(--text); }
+.mz-zone text { fill: #fff; stroke: #000; stroke-width: 2.5px; paint-order: stroke; font: 700 9px var(--sans); text-anchor: middle; pointer-events: none; }
+.mz-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 16px; flex: 1; min-width: 240px; align-content: start; }
+.mz-checks .mz-all { grid-column: 1 / -1; color: var(--text); }
+.mz-swatch { width: 16px; height: 16px; display: inline-grid; place-items: center; font: 700 10px var(--sans); color: var(--muted); background: var(--bg); }
 
 /* Motion only on hover/focus, and not at all when the user asks for less. */
 @media (prefers-reduced-motion: reduce) {

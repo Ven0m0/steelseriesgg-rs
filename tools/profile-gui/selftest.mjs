@@ -2022,7 +2022,7 @@ ok('index.html loads mouse.js after headset.js, with both device tabs and the mo
 });
 
 // The tab bar and views of index.html on the fake DOM, and a stub server that records what the page sends.
-const fakeDocument = { createElement: (tag) => new FakeNode(tag) };
+const fakeDocument = { createElement: (tag) => new FakeNode(tag), createElementNS: (ns, tag) => new FakeNode(tag, ns) };
 headsetSandbox.document = fakeDocument;
 mouseSandbox.document = fakeDocument;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -2235,25 +2235,77 @@ ok('a refused setting shows the server message and leaves its button unmarked', 
     && m.sent('/api/mouse/poll-rate').length === 1
     && ['125 Hz', '250 Hz', '500 Hz', '1000 Hz'].every((text) => !m.button(text).classList.contains('active'));
 });
-ok('the zone picker shows only with more than one zone; a picked zone goes as zone, All zones sends none', async () => {
-  const m = await mountMouse();
+const RIVAL_PLACES = ['wheel', 'logo', 'left-top', 'right-top', 'left-middle', 'right-middle', 'left-bottom', 'right-bottom'];
+const zoneBox = (m, zone) => m.panel.querySelectorAll('input').find((input) => input.dataset.zone === String(zone));
+const allZones = (m) => m.panel.querySelectorAll('input').find((input) => input.ariaLabel === 'All zones');
+const swatchText = (m) => m.panel.querySelectorAll('span.mz-swatch').map((swatch) => swatch.textContent || swatch.style.background);
+ok('zone boxes show only with more than one zone; the drawing only with one known place per zone', async () => {
+  const boxesOnly = await mountMouse();
+  const drawn = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const short = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'rear'] } });
+  const unknown = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'middle', 'nose'] } });
   const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
   const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
-  const picker = m.panel.querySelectorAll('select')[0];
-  const options = picker.children.map((o) => o.value);
-  picker.value = '2';
+  const boxes = (m) => m.panel.querySelectorAll('input').filter((input) => input.dataset.zone).length;
+  return boxes(boxesOnly) === 3 && boxesOnly.panel.querySelectorAll('svg').length === 0
+    && [1, 2, 3].every((zone) => zoneBox(boxesOnly, zone).checked) && allZones(boxesOnly).checked
+    && boxes(drawn) === 8 && drawn.panel.querySelectorAll('g.mz-zone').length === 8
+    && [short, unknown].every((m) => boxes(m) === 3 && m.panel.querySelectorAll('svg').length === 0)
+    && [single, bare].every((m) => boxes(m) === 0 && !allZones(m))
+    && eq(swatchText(boxesOnly), ['?', '?', '?']);
+}, async () => (await mountMouse()).panel.querySelectorAll('input').map((input) => input.dataset.zone ?? input.type));
+ok('every zone ticked sends one all-zone frame; some zones go as zones; the zones show what was sent', async () => {
+  const m = await mountMouse();
   m.button('Set colour').click();
   await settle();
-  picker.value = '';
+  zoneBox(m, 2).checked = false;
+  zoneBox(m, 2).dispatch('change');
+  const allCleared = allZones(m).checked === false;
   m.button('Off').click();
   await settle();
   const bodies = m.sent('/api/mouse/color');
-  return eq(options, ['', '1', '2', '3'])
-    && single.panel.querySelectorAll('select').length === 0 && bare.panel.querySelectorAll('select').length === 0
-    && bodies.length === 2 && bodies[0].zone === 2 && bodies[0].color === 'FF8000' && !('zone' in bodies[1])
-    && bodies[1].color === '000000' && m.message().includes('Colour 000000 sent')
-    && m.panel.textContent.includes('or on the zone picked');
-}, async () => (await mountMouse()).panel.querySelectorAll('select').map((s) => s.children.length));
+  return bodies.length === 2 && !('zones' in bodies[0]) && bodies[0].color === 'FF8000'
+    && eq(bodies[1].zones, [1, 3]) && bodies[1].color === '000000' && allCleared
+    && m.message().includes('zones 1, 3 sent')
+    && eq(swatchText(m), ['#000000', '#FF8000', '#000000']);
+}, async () => swatchText(await mountMouse()));
+ok('a marker click and All zones toggle the boxes; no zone picked sends nothing', async () => {
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const markers = m.panel.querySelectorAll('g.mz-zone');
+  markers[0].click();
+  const toggled = !zoneBox(m, 1).checked && !markers[0].classList.contains('picked') && markers[1].classList.contains('picked');
+  allZones(m).checked = false;
+  allZones(m).dispatch('change');
+  const none = [1, 2, 3, 4, 5, 6, 7, 8].every((zone) => !zoneBox(m, zone).checked);
+  m.button('Set colour').click();
+  await settle();
+  const refused = m.sent('/api/mouse/color').length === 0 && m.message().includes('pick at least one zone');
+  markers[7].click();
+  m.button('Set colour').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/color');
+  return toggled && none && refused && bodies.length === 1 && eq(bodies[0].zones, [8])
+    && m.message().includes('zone 8 sent') && markers[7].querySelectorAll('circle')[1].getAttribute('fill') === '#FF8000' && !markers[7].classList.contains('unknown') && markers[6].classList.contains('unknown');
+});
+ok('a failed colour send marks the picked zones unknown again', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/color': { ok: true } });
+  m.button('Set colour').click();
+  await settle();
+  const before = eq(swatchText(m), ['#FF8000', '#FF8000', '#FF8000']);
+  const failing = await mountMouse(MOUSE_INFO, { '/api/mouse/color': new Error('zone 2: write failed; zone(s) 1 were set before it') });
+  zoneBox(failing, 3).checked = false;
+  zoneBox(failing, 3).dispatch('change');
+  failing.button('Set colour').click();
+  await settle();
+  return before && eq(swatchText(failing), ['?', '?', '?']) && failing.message().includes('zone(s) 1 were set before it');
+});
+ok('a mouse with one zone or none sends one all-zone frame and shows no zone boxes', async () => {
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
+  single.button('Set colour').click();
+  await settle();
+  const bodies = single.sent('/api/mouse/color');
+  return bodies.length === 1 && !('zones' in bodies[0]) && single.message().includes('Colour FF8000 sent');
+});
 const SAVING_MOUSE = { ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, can_save_settings: true } };
 const saveBox = (m) => m.panel.querySelectorAll('label.hs-persist')[1].querySelector('input');
 ok('the Save form shows only where capabilities.can_save_settings is true, and the note follows it', async () => {
