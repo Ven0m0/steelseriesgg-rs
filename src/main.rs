@@ -594,9 +594,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
 }
 
 /// [EXPERIMENTAL] How many frames of the setting just sent a wired mouse echoed, and their status bytes; `None` when
-/// nothing was read (a 2.4 GHz receiver, or no setting). A missing echo is not an error: the frames were sent. Only
-/// status `00` has been seen (a wired Rival 3 Gen 2, in GG's capture and from `ssgg`), so the line reads no success
-/// or failure into it.
+/// nothing was read (a 2.4 GHz receiver, a driver that reads no echo such as the Rival 600, or no setting). A missing
+/// echo is not an error: the frames were sent. Only status `00` has been seen (a wired Rival 3 Gen 2, in GG's capture
+/// and from `ssgg`), so the line reads no success or failure into it.
 fn acknowledgement_line(acks: &[SettingAck]) -> Option<String> {
     if acks.is_empty() {
         return None;

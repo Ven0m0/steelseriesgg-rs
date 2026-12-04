@@ -43,10 +43,10 @@ pub struct PollRateReadback {
     pub hz: Option<u16>,
 }
 
-/// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a
-/// setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
-/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or its colours
-/// (owner, Linux, 2026-11-27 and 2026-12-04).
+/// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a setting
+/// all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
+/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or the colours
+/// ssgg sent (owner, Linux, 2026-11-27 and 2026-12-04).
 pub trait Mouse: Device {
     /// Set the DPI. On the Modern family the frame carries a stage count of 1, so in rivalcfg's frame format it
     /// replaces any stages set before with [`Self::set_dpi_stages`] (seen on a wired Rival 3 Gen 2, unverified on
@@ -91,7 +91,8 @@ pub trait Mouse: Device {
     }
 
     /// What the mouse answered to each frame of the last setting, in the order sent. Empty when the connection reads
-    /// no answer (a 2.4 GHz receiver) or nothing has been set yet. After a setting that failed, only the frames
+    /// no answer (a 2.4 GHz receiver, or a driver that reads no echo, such as the Rival 600) or nothing has been set
+    /// yet. After a setting that failed, only the frames
     /// answered before the failure. Confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models.
     fn last_acknowledgements(&self) -> &[SettingAck] {
         &[]
@@ -136,7 +137,8 @@ impl MouseProtocol {
     /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
     /// with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400`
     /// the DPI button switched to the other, faster preset and back to the slow one). `None` on a mouse where one value
-    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (2026-11-25).
+    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on
+    /// hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
