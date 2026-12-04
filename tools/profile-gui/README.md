@@ -68,15 +68,15 @@ Running the tab while `ssgg daemon` also polls the headset is untested.
 
 ### Mouse tab (`ssgg-gui`)
 
-When `ssgg-gui` also opens a supported mouse (the first one, as `ssgg mouse` does), a **Mouse** tab appears in the
-header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for every
-zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are the ones
-`ssgg mouse` sends. The tab reads no setting back from the mouse, so a value is marked only after it was set from
-the tab. No save command is sent and nothing goes to `config.toml`, and the mouse's button bindings are never
-changed. A mouse may keep a DPI
-change after unplugging, so DPI is sent only when "The mouse may keep this DPI after
-unplugging" is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses
-without `--yes`. The box clears after each DPI send, also a failed one, so one tick allows one write.
+When `ssgg-gui` also opens the first mouse (as `ssgg mouse` picks it) and supports it, a **Mouse** tab appears in
+the header. The mouse tab (`mouse.js`) sets the DPI (presets or any value), the polling rate and one LED colour for
+every zone through `/api/mouse/*`, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are
+the ones `ssgg mouse` sends. The tab reads no setting back from the mouse, so a value is marked only after it was
+set from the tab. No save command is sent and nothing goes to `config.toml`, and the mouse's button bindings are
+never changed. A mouse may keep a DPI change after unplugging, so DPI is sent only when
+"The mouse may keep this DPI after unplugging" is ticked: `/api/mouse/dpi` refuses a request without
+`"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`. The box clears after each DPI send, also a failed
+one, so one tick allows one write.
 
 `GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
 (the preset one DPI value sets, or `null`) and `zone_count`. The tab shows the preset sentence only when

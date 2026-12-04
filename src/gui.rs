@@ -273,7 +273,8 @@ pub fn open_first_headset(manager: &DeviceManager) -> Option<HeadsetHandle> {
     })
 }
 
-/// Open the first supported mouse for the mouse tab; `None` leaves the tab hidden.
+/// Open the first mouse for the mouse tab, as `ssgg mouse` picks it; `None` (tab hidden) when it is unsupported or does
+/// not open.
 pub fn open_first_mouse(manager: &DeviceManager) -> Option<MouseHandle> {
     let info = manager.first_device_of_type(DeviceType::Mouse)?;
     let mut device = match manager.open_mouse(info) {
@@ -553,9 +554,9 @@ async fn set_headset(
 
 const NO_MOUSE: &str = "no supported mouse is connected";
 
-/// The mouse's model and battery level (`null` without a battery or a readable reply). A failed battery query (a
-/// sleeping wireless mouse, a receiver with no mouse) is logged and answered as `null`, so the tab still offers the
-/// settings that do not need it.
+/// The mouse's name, product ID, `capabilities` and battery level (`null` without a battery or a readable reply). A
+/// failed battery query (a sleeping wireless mouse, a receiver with no mouse) is logged and answered as `null`, so the
+/// tab still offers the settings that do not need it.
 async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();

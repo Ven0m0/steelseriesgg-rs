@@ -41,7 +41,7 @@
     return el;
   }
 
-  // Show one view (keyboardView / headsetView) and mark its tab.
+  // Show one view (keyboardView / headsetView / mouseView) and mark its tab.
   function showView(doc, tabs, id) {
     for (const button of tabs.querySelectorAll('button[data-view]')) {
       const on = button.dataset.view === id;
