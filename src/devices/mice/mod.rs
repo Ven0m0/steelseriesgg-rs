@@ -173,6 +173,18 @@ impl MouseProtocol {
         }
     }
 
+    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`: the
+    /// value replaces stored DPI settings that cannot be read back first. Seen on the wired Rival 3 Gen 2 `0x1870`
+    /// (2026-11-17/18: one stage, later four stages, came back after a replug); `[EXPERIMENTAL]`, assumed, on the other
+    /// Modern models. `false` on the Rival 600: DPI 6400, 400 and 3200 did not survive a replug without
+    /// `ssgg mouse save` on a `0x1724` (2026-11-27 and 2026-12-04); the Dota 2 Edition `0x172E` is assumed to match.
+    pub fn can_keep_dpi_without_save(&self) -> bool {
+        match self {
+            Self::Modern(_) => true,
+            Self::Rival600(_) => false,
+        }
+    }
+
     /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
     /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
     /// 500 Hz survived a replug, and so did a colour sent by ssgg; DPI preset 2 untested); `[EXPERIMENTAL]` on the Dota

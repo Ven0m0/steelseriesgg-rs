@@ -196,7 +196,7 @@ all zones and on one zone, DPI as one stage, as 2 stages with the first active a
 (see `.claude/rules/experimental-protocol.md`).
 Code: `src/devices/mice/` (`modern.rs` holds the per-PID table `MOUSE_MODELS`, `dpi_tables.rs` the sensor code
 tables) and the `Mouse*Command` types in `src/devices/hid_reports.rs`. CLI: `ssgg mouse status |
-dpi <value>... [--active <n>] --yes | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
+dpi <value>... [--active <n>] [--yes] | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
 
 Supported (24 PIDs): Aerox 3 `0x1836`; Aerox 3 Wireless `0x1838` (2.4 GHz), `0x183A`, `0x1878`, `0x187A`;
 Aerox 5 `0x1850`; Aerox 5 Wireless `0x1852`, `0x1854`, `0x185C`, `0x185E`, `0x1860`, `0x1862`; Aerox 9 Wireless

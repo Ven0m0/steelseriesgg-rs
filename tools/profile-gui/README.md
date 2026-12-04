@@ -87,7 +87,7 @@ Three rules shape the panel:
   a way to try them, not a way to keep them alive.
 - **Entries that change the device or system settings** (deleting a profile, writing an on-board
   profile, running a config slot, setting a polling rate, setting the mouse DPI) arm on the first click
-  and run on the second. The mouse DPI form also has the `--yes` box the CLI needs for it. `--dry-run`
+  and run on the second. The mouse DPI form also has the `--yes` box the CLI needs for it on a mouse that keeps a DPI change with no save. `--dry-run`
   is offered wherever the CLI has it, and `validate` and `verify-performance` accept the same `--output`
   file the CLI does.
 

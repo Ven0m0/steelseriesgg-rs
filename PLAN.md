@@ -177,8 +177,9 @@ status per command is in the rules file):
   2 stages with the first active and as 4 with the second active, poll rate 125 and 1000 Hz, the firmware and poll-rate
   queries, the echo. That mouse keeps its DPI stages across a replug without a save; colour and poll rate revert. Every
   other model untested.
-  Since 2026-11-24 `ssgg mouse dpi` sends nothing without `--yes`, on every model, and the editor's DPI form arms on
-  the first click and has the `--yes` box. With `--yes` the other models still get the single-stage `0x2D` frame,
+  Since 2026-11-24 `ssgg mouse dpi` sends nothing without `--yes`, and the editor's DPI form arms on the first click
+  and has the `--yes` box; since 2026-12-04 only on a mouse with `can_keep_dpi_without_save` (the Modern family) or
+  an unknown one, not on the Rival 600, which keeps no DPI change without `ssgg mouse save`. With `--yes` the other models still get the single-stage `0x2D` frame,
   though no DPI write is confirmed on them (the rules file asks for a hardware-confirmed family as well).
 - Headsets: Arctis Nova 7 protocol family (34 PIDs: Nova 7, Arctis 7+, Nova 4, Nova 5 / Nova 3 Wireless, Nova Pro)
   with sidetone, auto-off, mic volume, status via `ssgg headset`. No save `00 09` is ever sent, so settings do not
