@@ -3,17 +3,17 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent. A DPI of 6400 and the LED colours did not survive a replug (seen on a `0x1724`, 2026-11-27: after DPI
-//! 6400 and the `--zone 1` and `--zone 8` colours the mouse came back at 800 DPI, not 6400 (its stored value or the
-//! last value ssgg sent on 2026-11-25, unknown), with its stored lighting effect and its GG rapid-fire binding); the
-//! polling rate after a replug is untested. Button mapping (`31 00`) is not implemented: in rivalcfg it rewrites all
+//! never sent. DPI, polling rate and LED colours sent by ssgg did not survive a replug (seen on a `0x1724`: after
+//! DPI 6400 and two zone colours the mouse came back at 800 DPI with its stored lighting effect and its GG rapid-fire
+//! binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed and 1000 Hz, 2026-12-04). Button
+//! mapping (`31 00`) is not implemented: in rivalcfg it rewrites all
 //! seven buttons at once and cannot keep a binding made in SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
-//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27). DPI preset 2,
-//! zones 2-7 one by one and the Dota 2 Edition `0x172E` are untested.
+//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
+//! in rivalcfg's order (2026-12-04). DPI preset 2 and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -52,9 +52,9 @@ pub const MODELS: &[Rival600Model] = &[
     Rival600Model {
         product_id: RIVAL_600,
         notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
-                 Hz, colour of all LEDs, and --zone 1 and 8 ([EXPERIMENTAL]: --zone 2 to 7). ssgg sends no save \
-                 command: after a replug the mouse did not keep a DPI of 6400 that ssgg sent and came back with its \
-                 own stored lighting.",
+                 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8). ssgg sends no save command: after a \
+                 replug the mouse kept no DPI or polling rate that ssgg sent and came back with its own stored \
+                 lighting.",
     },
     Rival600Model {
         product_id: RIVAL_600_DOTA_2,
@@ -194,7 +194,7 @@ impl Mouse for Rival600Mouse {
     }
 
     /// One LED (0-7: wheel, logo, left/right strip top, middle, bottom); the frame `set_color` sends for that LED.
-    /// Confirmed on `0x1724` for LEDs 0 and 7 (2026-11-27); the others only through `set_color`.
+    /// Confirmed on `0x1724` for each LED (0 and 7 on 2026-11-27, 1 to 6 on 2026-12-04).
     fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
         let command = Rival600ColorCommand { led: zone, color };
         command.validate()?;

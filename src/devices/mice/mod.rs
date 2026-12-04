@@ -5,9 +5,9 @@
 //! wireless families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2
 //! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
 //! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
-//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25/27): DPI preset 1, polling
-//! rate 125 to 1000 Hz, colour on all eight LEDs and on LEDs 0 and 7 alone. Every other model is untested; status per
-//! command in `.claude/rules/experimental-protocol.md`.
+//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25 to 12-04): DPI preset 1,
+//! polling rate 125 to 1000 Hz, colour on all eight LEDs and on each LED alone. Every other model is untested; status
+//! per command in `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
 pub mod modern;
@@ -123,7 +123,7 @@ impl MouseProtocol {
     }
 
     /// How many LED zones `ssgg mouse color --zone` can address, one by one. From rivalcfg's model data; on the
-    /// Rival 600 `0x1724` zones 1 and 8 were seen alone (2026-11-27), the others are `[EXPERIMENTAL]`.
+    /// Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
     pub fn zone_count(&self) -> u8 {
         match self {
             Self::Modern(model) => model.spec.zone_count,

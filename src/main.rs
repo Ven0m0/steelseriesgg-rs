@@ -484,8 +484,8 @@ fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
             "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
-             the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400 \
-             after a replug (other models untested). Nothing was sent; pass --yes to send it"
+             the stages it had, which cannot be read back first; a Rival 600 (0x1724) kept no DPI after \
+             a replug (other models untested). Nothing was sent; pass --yes to send it"
                 .to_string(),
         )),
         _ => Ok(()),

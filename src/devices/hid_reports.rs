@@ -169,7 +169,7 @@ pub enum CommandCode {
     Rival600PollRate = 0xF7,
     /// Rival 600 LED colour, see [`Rival600ColorCommand`]. A tag, never a wire byte: the wire opcode 0x05 belongs
     /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` for all
-    /// eight LEDs and for LEDs 0 and 7 alone (Linux, 2026-11-25/27); [EXPERIMENTAL] on `0x172E`.
+    /// eight LEDs and for each LED alone (Linux, 2026-11-25 to 12-04); [EXPERIMENTAL] on `0x172E`.
     Rival600Color = 0xF8,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.
@@ -2857,8 +2857,8 @@ impl HidCommand for MouseColorCommand {
 /// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2;
 /// `code` is `dpi / 100 - 1` (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and
 /// its test vectors. Preset 1 confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the
-/// pointer speed; after a replug the mouse did not keep 6400, it came back at 800); [EXPERIMENTAL] for preset 2
-/// and on `0x172E`.
+/// pointer speed; after a replug the mouse kept neither 6400 nor 400, 2026-11-27 and 12-04); [EXPERIMENTAL] for
+/// preset 2 and on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600DpiCommand {
     pub preset: u8,
@@ -2906,7 +2906,8 @@ impl HidCommand for Rival600DpiCommand {
 
 /// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg
 /// 4.17.0 `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25/27: 125, 250, 500 and
-/// 1000 Hz measured as 125, 250, 500 and 997-1000 Hz movement reports); [EXPERIMENTAL] on `0x172E`.
+/// 1000 Hz measured as 125, 250, 500 and 997-1000 Hz movement reports; not kept after a replug, 2026-12-04);
+/// [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600PollRateCommand {
     pub code: u8,
@@ -2948,8 +2949,8 @@ impl HidCommand for Rival600PollRateCommand {
 /// steady colour) at 22, the button-trigger mask (0) at 23 and the colour-stop count (1) at 27. Body: the start
 /// colour, then one stop `<RGB> <position step 0>`. LEDs 0 to 7: wheel, logo, then the left and right strips
 /// top, middle and bottom (2/3, 4/5, 6/7). Source: rivalcfg 4.17.0 `rival600` profile and `rgbgradient` handler.
-/// Confirmed on `0x1724` (Linux, owner-observed: blue on all eight LEDs 2026-11-25; LED 0 and LED 7 on their own,
-/// 2026-11-27, each lit only that LED); [EXPERIMENTAL] on `0x172E`.
+/// Confirmed on `0x1724` (Linux, owner-observed: blue on all eight LEDs 2026-11-25; each LED on its own lit only
+/// that LED, 0 and 7 on 2026-11-27, 1 to 6 on 2026-12-04); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600ColorCommand {
     pub led: u8,

@@ -69,8 +69,8 @@ pub(crate) enum Commands {
         action: HeadsetAction,
     },
 
-    /// Control Modern-family mice: Aerox, Prime Mini/Wireless, Rival 3 Gen 2, Rival 5 (EXPERIMENTAL; partly confirmed
-    /// on a wired Rival 3 Gen 2, the only model tested on hardware)
+    /// Control mice: Modern family (Aerox, Prime Mini/Wireless, Rival 3 Gen 2, Rival 5) and Rival 600 (EXPERIMENTAL;
+    /// partly confirmed on a wired Rival 3 Gen 2 and a Rival 600 `0x1724`, the only models tested on hardware)
     Mouse {
         #[command(subcommand)]
         action: MouseAction,
@@ -794,7 +794,7 @@ pub(crate) enum MouseAction {
     /// and on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100
     /// to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4,
     /// the second active). Needs --yes: a wired Rival 3 Gen 2 keeps them after unplugging, in place of the stages it
-    /// had, which cannot be read back first (a Rival 600 `0x1724` did not keep 6400 after a replug)
+    /// had, which cannot be read back first (a Rival 600 `0x1724` kept no DPI after a replug)
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
         /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
@@ -806,7 +806,7 @@ pub(crate) enum MouseAction {
         active: u8,
 
         /// Confirm the change: the mouse may store it (a wired Rival 3 Gen 2 keeps it after unplugging, a Rival 600
-        /// `0x1724` did not keep 6400 after a replug; other models untested), and the stages it replaces cannot be
+        /// `0x1724` kept none after a replug; other models untested), and the stages it replaces cannot be
         /// read back first
         #[arg(long)]
         yes: bool,
@@ -820,14 +820,13 @@ pub(crate) enum MouseAction {
     },
 
     /// Set every LED zone, or one with --zone, to one colour (EXPERIMENTAL except on a wired Rival 3 Gen 2, and on a
-    /// Rival 600 `0x1724` for all zones and zones 1 and 8 alone)
+    /// Rival 600 `0x1724` for all zones and each zone alone)
     Color {
         /// Colour name or hex (e.g. red, FF8800)
         color: String,
 
         /// Only this LED zone, 1-based up to the model's zone count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear;
-        /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom; 2 to 7 from
-        /// rivalcfg, untested)
+        /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom)
         #[arg(long, value_name = "N")]
         zone: Option<u8>,
     },

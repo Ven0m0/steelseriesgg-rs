@@ -317,8 +317,8 @@ types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`). CLI as abov
 | Setting | Frame | Status |
 |---|---|---|
 | DPI preset | output `00 03 00 <preset 1/2> <dpi / 100 - 1> 00 42`, 100 to 12000 in steps of 100 | Preset 1 confirmed on `0x1724` (tested at 400, 800, 3200 and 6400 DPI); preset 2 `[EXPERIMENTAL]` |
-| Polling rate | output `00 04 00 <4/3/2/1>` for 125/250/500/1000 Hz | Confirmed on `0x1724`, all four rates |
-| LED colour | feature `00 05 00` + 28-byte header + `<RGB> <RGB> 00`, one frame per LED 0-7 (wheel, logo, left/right strip top, middle, bottom) | Confirmed on `0x1724` for all eight LEDs and for LEDs 0 and 7 alone |
+| Polling rate | output `00 04 00 <4/3/2/1>` for 125/250/500/1000 Hz | Confirmed on `0x1724`, all four rates; not kept after a replug |
+| LED colour | feature `00 05 00` + 28-byte header + `<RGB> <RGB> 00`, one frame per LED 0-7 (wheel, logo, left/right strip top, middle, bottom) | Confirmed on `0x1724` for all eight LEDs and for each LED alone |
 | Save `09 00`, button mapping `31 00` | - | Not implemented: the save is a persistent write; in rivalcfg the mapping rewrites all seven buttons at once |
 
 #### Rival 600 (`0x1724`, wired): hardware results
@@ -327,9 +327,12 @@ Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the 
 on evdev at 999 Hz before any command, 500 Hz after `poll-rate 500` and 997 Hz after `poll-rate 1000`; a steady
 colour lit all eight LEDs. 2026-11-27: 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps
 8 / 4 / 1 ms); `--zone 1` lit only the wheel, `--zone 8` only the right strip's bottom LED; DPI 6400 changed the
-pointer speed, and after a replug the mouse came back at 800 DPI, not 6400 (stored or the last value ssgg sent on
-2026-11-25: unknown), with its stored lighting effect and its GG rapid-fire binding on the thumb button. The polling
-rate after a replug, DPI preset 2, `--zone` 2 to 7 alone and `0x172E` are untested.
+pointer speed, and after a replug the mouse came back at 800 DPI, not 6400, with its stored lighting effect and its
+GG rapid-fire binding on the thumb button. 2026-12-04: with all LEDs off first, `--zone` 2 to 7 each lit only their
+own LED, in rivalcfg's order (logo, then left/right strip top, middle, bottom); `dpi 400` slowed the pointer and
+`poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after a replug the mouse came back at
+its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored lighting effect. So it keeps no
+DPI or polling rate that `ssgg` sends. DPI preset 2 and `0x172E` are untested.
 
 ---
 
