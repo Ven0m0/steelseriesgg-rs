@@ -43,10 +43,10 @@ pub struct PollRateReadback {
     pub hz: Option<u16>,
 }
 
-/// Trait for mouse-specific functionality. Only [`Mouse::save_settings`] sends the save to on-board memory; without it a
-/// mouse may keep a setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
-/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or the colours
-/// ssgg sent (owner, Linux, 2026-11-27 and 2026-12-04).
+/// Trait for mouse-specific functionality. Only [`Mouse::save_settings`] sends the save to on-board memory; without it
+/// a mouse may keep a setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour
+/// or polling rate (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200,
+/// 125 Hz or the colours ssgg sent (owner, Linux, 2026-11-27 and 2026-12-04).
 pub trait Mouse: Device {
     /// Set the DPI. On the Modern family the frame carries a stage count of 1, so in rivalcfg's frame format it
     /// replaces any stages set before with [`Self::set_dpi_stages`] (seen on a wired Rival 3 Gen 2, unverified on
@@ -99,7 +99,8 @@ pub trait Mouse: Device {
     }
 
     /// Write the mouse's running settings to its on-board memory, so they survive a replug. A persistent write: the
-    /// caller sends it only on an explicit request (`ssgg mouse save --yes`). [EXPERIMENTAL]
+    /// caller sends it only on an explicit request (`ssgg mouse save --yes`). Confirmed on a Rival 600 `0x1724`
+    /// (2026-12-04); [EXPERIMENTAL] otherwise.
     fn save_settings(&mut self) -> Result<()> {
         Err(unsupported("saving the settings to on-board memory", &self.info().name))
     }
@@ -173,7 +174,8 @@ impl MouseProtocol {
     }
 
     /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
-    /// `[EXPERIMENTAL]` on the Rival 600 (rivalcfg's save command); `false` on the Modern family, whose save is not
+    /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: DPI 1600 and 500 Hz survived a
+    /// replug); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`; `false` on the Modern family, whose save is not
     /// implemented.
     pub fn can_save_settings(&self) -> bool {
         match self {

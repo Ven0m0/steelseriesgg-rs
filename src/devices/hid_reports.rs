@@ -172,8 +172,9 @@ pub enum CommandCode {
     /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` for all
     /// eight LEDs and for each LED alone (Linux, 2026-11-25 to 12-04); [EXPERIMENTAL] on `0x172E`.
     Rival600Color = 0xF8,
-    /// [EXPERIMENTAL] Rival 600 save to on-board memory, see [`Rival600SaveCommand`]. A tag, never a wire byte: the
-    /// wire opcode 0x09 belongs to [`CommandCode::Apply`]. From rivalcfg's `rival600` profile (`save_command`).
+    /// Rival 600 save to on-board memory, see [`Rival600SaveCommand`]. A tag, never a wire byte: the wire opcode 0x09
+    /// belongs to [`CommandCode::Apply`]. From rivalcfg's `rival600` profile (`save_command`). Confirmed on `0x1724`
+    /// (Linux, 2026-12-04); [EXPERIMENTAL] on `0x172E`.
     Rival600Save = 0xFD,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.
@@ -2953,10 +2954,12 @@ impl HidCommand for Rival600PollRateCommand {
     }
 }
 
-/// [EXPERIMENTAL] Rival 600 save, output report `00 09 00`: the mouse writes its running settings (DPI presets,
-/// polling rate, lighting, buttons) to on-board memory, so they survive a replug. A persistent write: `ssgg mouse save`
-/// sends it only with `--yes`. Source: rivalcfg 4.17.0 `rival600` profile (`save_command`, an output report
-/// `09 00`), which sends it after every change unless `--no-save` is given.
+/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings (DPI presets, polling rate,
+/// lighting, buttons) to on-board memory, so they survive a replug. A persistent write: `ssgg mouse save` sends it only
+/// with `--yes`. Source: rivalcfg 4.17.0 `rival600` profile (`save_command`, an output report `09 00`), which sends it
+/// after every change unless `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: DPI 1600 and 500 Hz
+/// survived a replug after the save, and the GG lighting effect and rapid-fire binding stayed); [EXPERIMENTAL] on
+/// `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
 
