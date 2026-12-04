@@ -2914,10 +2914,10 @@ impl HidCommand for Rival600DpiCommand {
     }
 }
 
-/// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg
-/// 4.17.0 `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25/27: 125, 250, 500 and
-/// 1000 Hz measured as 125, 250, 500 and 997-1000 Hz movement reports; 125 Hz not kept after a replug, 2026-12-04);
-/// [EXPERIMENTAL] on `0x172E`.
+/// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg 4.17.0
+/// `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25/27: 125, 250, 500 and 1000 Hz
+/// measured as 125, 250, 500 and 997-1000 Hz movement reports; 125 Hz not kept after a replug without the save,
+/// 2026-12-04); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600PollRateCommand {
     pub code: u8,

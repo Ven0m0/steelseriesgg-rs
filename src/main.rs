@@ -478,20 +478,22 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
     Ok(())
 }
 
-/// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it
-/// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200), so it is sent only with
-/// `--yes`; so is a save to on-board memory. Checked before any mouse is looked up.
+/// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it replaces
+/// cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200 without a save), so it is sent only
+/// with `--yes`; so is a save to on-board memory. Checked before any mouse is looked up.
 fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
             "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
-             the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400, \
-             400 or 3200 after a replug (other models untested). Nothing was sent; pass --yes to send it"
+             the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400, 400 or \
+             3200 after a replug without `ssgg mouse save` (other models untested). Nothing was sent; pass --yes \
+             to send it"
                 .to_string(),
         )),
         MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
-            "saving writes the mouse's running settings to its on-board memory. Nothing was sent; pass --yes to \
-             save"
+            "saving writes the mouse's running settings to its on-board memory; a colour sent by ssgg then \
+             replaces the lighting effect stored by GG, which ssgg cannot write back. Nothing was sent; pass --yes \
+             to save"
                 .to_string(),
         )),
         _ => Ok(()),
