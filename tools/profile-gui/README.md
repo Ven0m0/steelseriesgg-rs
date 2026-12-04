@@ -82,8 +82,8 @@ On a mouse with more than one LED zone, the tab shows one box per zone and an "A
 those of `ssgg mouse color --zone` (1-based). Every box ticked sends one all-zone frame; otherwise
 `/api/mouse/color` gets `"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone outside
 `1..=zone_count` before anything is sent, and a failed frame answers 502 with the zones that were set before it.
-Where `capabilities.zone_places` has one known place per zone, a top-view schematic (a generic outline, not the
-model's shape) draws each LED zone, and a leader line runs from it to its toggle in the left or right column. The
+Where `capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model,
+drawn after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right column. The
 toggle carries a short label for the place (`Wheel`, `Logo`, `Left strip top`, `Front`, ...) and the zone number; a
 click on an LED toggles its box. Without known places the boxes are labelled `Zone 1`, `Zone 2`, ... The schematic
 and the boxes show the colour last sent to each zone from the tab. `ssgg` cannot read colours back from the mouse,

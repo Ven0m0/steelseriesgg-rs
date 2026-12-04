@@ -13,24 +13,30 @@
 (function () {
   const DPI_PRESETS = [400, 800, 1600, 3200];
   const SVG_NS = ['http', '://www', '.w3', '.org/2000/svg'].join('');
-  // The zone schematic: a generic top view of a mouse (not the model's shape) in a MAP x MAP pixel box. Each
+  // The zone schematic: a top view of a mouse in a MAP x MAP pixel box, drawn after a top-view photo of the mouse
+  // whose places are known in most detail (side strips along the top shell's lower edges, logo on the palm rest). Each
   // `zone_places` identifier has an LED shape, the point its leader line starts from, the side its toggle sits on and
   // a short label. The labels name a place on the mouse, never a model.
   const MAP = 240;
-  const BODY = 'M120 12 C160 12 178 44 178 96 L176 172 C174 206 150 226 120 226 C90 226 66 206 64 172 L62 96 C62 44 80 12 120 12 Z';
-  const SEAMS = 'M120 12 L120 80 M63 80 C92 87 148 87 177 80';
+  const BODY = 'M120 6 C142 6 160 9 168 16 C175 22 176 30 175 36 C174 60 176 100 174 123 C173 145 175 160 174 170 '
+    + 'C172 200 158 234 120 234 C82 234 68 200 66 170 C65 160 67 145 66 123 C64 100 66 60 65 36 C64 30 65 22 72 16 '
+    + 'C80 9 98 6 120 6 Z';
+  // The button split above the wheel, the top shell's lower edges (the strips sit along them) and the button behind
+  // the wheel.
+  const SEAMS = 'M120 6 L120 18 M98 104 C86 100 73 92 65 80 M142 104 C154 100 167 92 175 80 '
+    + 'M114 82 L126 82 L126 108 L114 108 Z';
   const ZONES = {
-    wheel: { d: 'M120 30 L120 54', width: 11, at: [120, 42], side: 'left', label: 'Wheel' },
-    logo: { circle: [120, 158, 11], width: 5, at: [131, 158], side: 'right', label: 'Logo' },
-    'left-top': { d: 'M73 100 L71 126', width: 7, at: [72, 113], side: 'left', label: 'Left strip top' },
-    'left-middle': { d: 'M71 134 L71 160', width: 7, at: [71, 147], side: 'left', label: 'Left strip middle' },
-    'left-bottom': { d: 'M71 168 L75 194', width: 7, at: [73, 181], side: 'left', label: 'Left strip bottom' },
-    'right-top': { d: 'M167 100 L169 126', width: 7, at: [168, 113], side: 'right', label: 'Right strip top' },
-    'right-middle': { d: 'M169 134 L169 160', width: 7, at: [169, 147], side: 'right', label: 'Right strip middle' },
-    'right-bottom': { d: 'M169 168 L165 194', width: 7, at: [167, 181], side: 'right', label: 'Right strip bottom' },
-    front: { d: 'M120 94 L120 118', width: 7, at: [120, 106], side: 'left', label: 'Front' },
-    middle: { d: 'M120 128 L120 152', width: 7, at: [120, 140], side: 'right', label: 'Middle' },
-    rear: { d: 'M120 162 L120 186', width: 7, at: [120, 174], side: 'left', label: 'Rear' },
+    wheel: { d: 'M120 24 L120 66', width: 12, at: [120, 45], side: 'left', label: 'Wheel' },
+    logo: { circle: [120, 198, 10], width: 5, at: [130, 198], side: 'right', label: 'Logo' },
+    'left-top': { d: 'M98 105 L91 118', width: 6, at: [94, 111], side: 'left', label: 'Left strip top' },
+    'left-middle': { d: 'M88 125 L82 140', width: 6, at: [85, 132], side: 'left', label: 'Left strip middle' },
+    'left-bottom': { d: 'M80 147 L73 163', width: 6, at: [76, 155], side: 'left', label: 'Left strip bottom' },
+    'right-top': { d: 'M142 105 L149 118', width: 6, at: [146, 111], side: 'right', label: 'Right strip top' },
+    'right-middle': { d: 'M152 125 L158 140', width: 6, at: [155, 132], side: 'right', label: 'Right strip middle' },
+    'right-bottom': { d: 'M160 147 L167 163', width: 6, at: [164, 155], side: 'right', label: 'Right strip bottom' },
+    front: { d: 'M120 118 L120 140', width: 7, at: [120, 129], side: 'left', label: 'Front' },
+    middle: { d: 'M120 148 L120 170', width: 7, at: [120, 159], side: 'right', label: 'Middle' },
+    rear: { d: 'M120 178 L120 200', width: 7, at: [120, 189], side: 'left', label: 'Rear' },
   };
   const POLL_RATES = [125, 250, 500, 1000];
 

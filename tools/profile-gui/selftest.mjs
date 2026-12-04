@@ -2298,7 +2298,7 @@ ok('the schematic names each zone by its place, puts its toggle on its side and 
   return eq(labels(rival), ['Zone 1: Wheel', 'Zone 2: Logo', 'Zone 3: Left strip top', 'Zone 4: Right strip top',
     'Zone 5: Left strip middle', 'Zone 6: Right strip middle', 'Zone 7: Left strip bottom', 'Zone 8: Right strip bottom'])
     && eq(side(rival, 'left'), ['Zone 1: Wheel', 'Zone 3: Left strip top', 'Zone 5: Left strip middle', 'Zone 7: Left strip bottom'])
-    && eq(side(rival, 'right'), ['Zone 4: Right strip top', 'Zone 6: Right strip middle', 'Zone 2: Logo', 'Zone 8: Right strip bottom'])
+    && eq(side(rival, 'right'), ['Zone 4: Right strip top', 'Zone 6: Right strip middle', 'Zone 8: Right strip bottom', 'Zone 2: Logo'])
     && rival.panel.querySelectorAll('polyline').length === 8 && rival.panel.querySelectorAll('g.mz-zone').length === 8
     && eq(labels(strip), ['Zone 1: Front', 'Zone 2: Middle', 'Zone 3: Rear'])
     && strip.panel.querySelectorAll('polyline').length === 3
