@@ -196,7 +196,7 @@ all zones and on one zone, DPI as one stage, as 2 stages with the first active a
 (see `.claude/rules/experimental-protocol.md`).
 Code: `src/devices/mice/` (`modern.rs` holds the per-PID table `MOUSE_MODELS`, `dpi_tables.rs` the sensor code
 tables) and the `Mouse*Command` types in `src/devices/hid_reports.rs`. CLI: `ssgg mouse status |
-dpi <value>... [--active <n>] --yes | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
+dpi <value>... [--active <n> | --preset <n>] --yes | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
 
 Supported (24 PIDs): Aerox 3 `0x1836`; Aerox 3 Wireless `0x1838` (2.4 GHz), `0x183A`, `0x1878`, `0x187A`;
 Aerox 5 `0x1850`; Aerox 5 Wireless `0x1852`, `0x1854`, `0x185C`, `0x185E`, `0x1860`, `0x1862`; Aerox 9 Wireless
@@ -312,8 +312,9 @@ Source: rivalcfg 4.17.0, profile `rivalcfg/devices/rival600.py` and the `rgbgrad
 byte-identical to rivalcfg's own output. PIDs `0x1724` (Rival 600) and `0x172E` (Dota 2 Edition), commands on
 interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command`
 types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI as above, without DPI stages,
-`--active` or the `info` queries; `ssgg mouse dpi` sets preset 1 and needs no `--yes` on the `0x1724` (it needs it on
-the untested `0x172E`); `ssgg mouse save --yes` (Rival 600 only) sends the save.
+`--active` or the `info` queries; `ssgg mouse dpi` sets preset 1, `ssgg mouse dpi <value> --preset 2` preset 2
+(`[EXPERIMENTAL]`, rivalcfg's `sensitivity2`); neither needs `--yes` on the `0x1724` (both need it on the untested
+`0x172E`); `ssgg mouse save --yes` (Rival 600 only) sends the save.
 
 | Setting | Frame | Status |
 |---|---|---|
@@ -347,7 +348,7 @@ stayed at 500 Hz (gap 2.00 ms), and the GG lighting effect and rapid-fire bindin
 `poll-rate 1000` and `save --yes` then brought back the usual speed (owner's feel) and 1000 Hz (987 Hz) after a replug.
 Then
 `mouse color blue` and `save --yes`: after a replug all LEDs were steady blue in place of the GG lighting effect,
-and rapid fire still worked (`ssgg` cannot write the effect back). A frame for preset 2 and `0x172E` are untested.
+and rapid fire still worked (`ssgg` cannot write the effect back). A preset 2 frame (`--preset 2`, built like rivalcfg's `sensitivity2` vectors) and `0x172E` are untested.
 
 ---
 

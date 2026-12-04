@@ -806,6 +806,11 @@ pub(crate) enum MouseAction {
         #[arg(long, value_name = "N", default_value_t = 1)]
         active: u8,
 
+        /// Set only this DPI preset, 1-based, on a mouse whose DPI button switches between presets (Rival 600: 1 or
+        /// 2; preset 2 EXPERIMENTAL, untested on hardware). Without it, one value sets preset 1 there
+        #[arg(long, value_name = "N", conflicts_with = "active")]
+        preset: Option<u8>,
+
         /// Confirm the change on a mouse that may store it with no save command (a wired Rival 3 Gen 2 keeps it after
         /// unplugging; other models of its family untested); the stages it replaces cannot be read back first. Not
         /// needed on a Rival 600 `0x1724`
@@ -1485,16 +1490,24 @@ mod tests {
         assert!(matches!(
             parsed.command,
             Commands::Mouse {
-                action: MouseAction::Dpi { ref values, active: 1, yes: false }
+                action: MouseAction::Dpi { ref values, active: 1, preset: None, yes: false }
             } if values == &[800]
         ));
         let parsed = Cli::try_parse_from(["ssgg", "mouse", "dpi", "--yes", "800"]).unwrap();
         assert!(matches!(
             parsed.command,
             Commands::Mouse {
-                action: MouseAction::Dpi { ref values, active: 1, yes: true }
+                action: MouseAction::Dpi { ref values, active: 1, preset: None, yes: true }
             } if values == &[800]
         ));
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "dpi", "1600", "--preset", "2"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Dpi { ref values, preset: Some(2), .. }
+            } if values == &[1600]
+        ));
+        assert!(Cli::try_parse_from(["ssgg", "mouse", "dpi", "800", "--preset", "2", "--active", "1"]).is_err());
         let parsed = Cli::try_parse_from(["ssgg", "mouse", "save"]).unwrap();
         assert!(matches!(
             parsed.command,

@@ -529,6 +529,27 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             Some(percent) => println!("Battery: {}%", percent),
             None => println!("Battery: unknown or not a wireless model"),
         },
+        MouseAction::Dpi {
+            values,
+            preset: Some(preset),
+            ..
+        } => {
+            let [value] = values.as_slice() else {
+                return Err(Error::InvalidConfig(
+                    "--preset takes one DPI value. Nothing was sent".to_string(),
+                ));
+            };
+            // The preset is checked against the table before anything is sent.
+            let count = protocol.map_or(0, |protocol| protocol.dpi_preset_count());
+            if preset == 0 || preset > count {
+                return Err(Error::InvalidConfig(format!(
+                    "--preset {preset} is out of range: this mouse has {count} DPI preset(s) that ssgg can set. \
+                     Nothing was sent"
+                )));
+            }
+            mouse.set_dpi_preset(preset, *value)?;
+            println!("DPI request sent ({value}, preset {preset}).");
+        }
         MouseAction::Dpi { values, active, .. } => match values.as_slice() {
             [value] if active == 1 => {
                 mouse.set_dpi(*value)?;
@@ -1373,6 +1394,7 @@ mod tests {
         let dpi = |yes| MouseAction::Dpi {
             values: vec![400, 800],
             active: 1,
+            preset: None,
             yes,
         };
         let keeps = mouse_protocol_for(RIVAL_3_GEN_2);

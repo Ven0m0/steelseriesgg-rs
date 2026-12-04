@@ -54,6 +54,13 @@ pub trait Mouse: Device {
     /// its steps.
     fn set_dpi(&mut self, dpi: u16) -> Result<()>;
 
+    /// Set one DPI preset (1-based, up to [`MouseProtocol::dpi_preset_count`]) on a mouse that keeps several presets
+    /// and switches them with its DPI button; the other presets keep their values. Rejects a value outside the
+    /// model's range or between its steps.
+    fn set_dpi_preset(&mut self, _preset: u8, _dpi: u16) -> Result<()> {
+        Err(unsupported("setting one DPI preset", &self.info().name))
+    }
+
     /// Set 1 to 5 DPI stages, the ones the mouse's DPI button cycles through, and make stage `active` (0-based) the
     /// running one; both axes get the same DPI. Confirmed on a wired Rival 3 Gen 2 for 2 stages with `active` 0 and
     /// 4 stages with `active` 1; other counts and active stages [EXPERIMENTAL]. Rejects a value outside the model's
@@ -151,6 +158,17 @@ impl MouseProtocol {
         match self {
             Self::Modern(_) => None,
             Self::Rival600(_) => Some(rival600::DPI_PRESET),
+        }
+    }
+
+    /// How many DPI presets `ssgg mouse dpi --preset` can set one by one; the mouse's DPI button switches between
+    /// them. 0 on a mouse without such presets (the Modern family sets DPI stages instead). On the Rival 600: 2, from
+    /// rivalcfg's `sensitivity1` and `sensitivity2`; preset 1 confirmed on a `0x1724` (2026-11-25), preset 2
+    /// `[EXPERIMENTAL]`: the frame matches rivalcfg's, but no preset 2 frame was sent from `ssgg` on hardware.
+    pub fn dpi_preset_count(&self) -> u8 {
+        match self {
+            Self::Modern(_) => 0,
+            Self::Rival600(_) => rival600::DPI_PRESET_COUNT,
         }
     }
 
