@@ -2203,7 +2203,7 @@ ok('with a headset and a mouse, each tab button switches the view with one handl
     '/api/status': { headset: 'Arctis Nova 5 (TX)', mouse: 'Rival 3 Gen 2' },
     '/api/headset': {
       name: 'Arctis Nova 5 (TX)', product_id: 0x2232, saved: {},
-      capabilities: { status: false, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
+      capabilities: { can_report_status: false, can_report_chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, can_set_auto_off: false },
     },
   }).live;
   const headsetMounted = await headset.mount(page.doc);
@@ -2241,7 +2241,7 @@ ok('a headset with status polls once when its tab is opened, and not when the Mo
     '/api/status': { headset: 'Arctis Nova 7 Gen 2', mouse: 'Rival 3 Gen 2' },
     '/api/headset': {
       name: 'Arctis Nova 7 Gen 2', product_id: 0x227E, saved: {},
-      capabilities: { status: true, chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, auto_off: false },
+      capabilities: { can_report_status: true, can_report_chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, can_set_auto_off: false },
     },
     '/api/headset/status': { connected: true, charging: false, battery_percent: 80, chat_mix: null },
   });
