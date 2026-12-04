@@ -1650,4 +1650,35 @@ mod tests {
             "only the confirmed, authorised save reaches the mouse"
         );
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_mouse_no_table_knows_needs_confirm_for_dpi() {
+        let (port, frames) = serve_test_mouse("Unknown mouse", 0x0001).await;
+        assert!(crate::devices::mice::protocol_for(0x0001).is_none());
+        let host = format!("Host: 127.0.0.1:{port}");
+        let [unconfirmed, confirmed] = tokio::task::spawn_blocking(move || {
+            let token = page_token(port, &host);
+            let authed = format!("{host}\r\nContent-Type: application/json\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+        assert!(
+            unconfirmed.starts_with("HTTP/1.1 400") && unconfirmed.contains("Nothing was sent"),
+            "{unconfirmed}"
+        );
+        assert!(confirmed.starts_with("HTTP/1.1 200"), "{confirmed}");
+        assert_eq!(frames.dpi.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }
