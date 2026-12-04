@@ -4550,6 +4550,7 @@ dependencies = [
  "colored",
  "directories",
  "evdev",
+ "getrandom 0.4.3",
  "hidapi",
  "indicatif",
  "libc",

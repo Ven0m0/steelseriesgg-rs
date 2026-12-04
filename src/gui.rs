@@ -13,9 +13,7 @@
 //! `[EXPERIMENTAL]` The headset calls are the ones `ssgg headset` sends, and a value the page asks to persist
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
 
-use std::collections::hash_map::RandomState;
 use std::fmt::Write as _;
-use std::hash::{BuildHasher, Hasher};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -230,7 +228,7 @@ pub async fn serve(
     headset: Option<HeadsetHandle>,
 ) -> Result<()> {
     let port = listener.local_addr()?.port();
-    let token = new_token();
+    let token = new_token()?;
     let meta = format!("<meta name=\"ssgg-live-token\" content=\"{token}\">\n</head>");
     let state = Arc::new(GuiState {
         port,
@@ -260,19 +258,19 @@ fn router(state: Arc<GuiState>) -> Router {
         .with_state(state)
 }
 
-/// 128 bits from the per-process random keys of std's `RandomState`.
-///
-/// shortcut: not a CSPRNG; enough to stop a web page from guessing a loopback token, swap for `getrandom` if the
-/// token ever guards more than lighting.
-fn new_token() -> String {
+/// 128 bits from the operating system's random number generator (`getrandom`), as hex. The token guards the
+/// lighting, headset and CLI calls, and the CLI calls can write to a device's on-board memory, so it must not be
+/// predictable; std's `RandomState` keys carry no such guarantee.
+fn new_token() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| Error::Other(format!("could not read random bytes for the editor token: {e}")))?;
     let mut token = String::with_capacity(32);
-    for salt in 0u64..2 {
-        let mut hasher = RandomState::new().build_hasher();
-        hasher.write_u64(salt);
+    for byte in bytes {
         // Writing to a String cannot fail.
-        let _ = write!(token, "{:016x}", hasher.finish());
+        let _ = write!(token, "{byte:02x}");
     }
-    token
+    Ok(token)
 }
 
 /// The request names this server, under this port, and was not sent from another origin.
@@ -738,7 +736,7 @@ mod tests {
 
     #[test]
     fn tokens_are_32_hex_digits_and_differ() {
-        let (a, b) = (new_token(), new_token());
+        let (a, b) = (new_token().expect("token"), new_token().expect("token"));
         assert_eq!(a.len(), 32);
         assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);

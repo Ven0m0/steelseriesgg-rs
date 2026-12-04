@@ -67,6 +67,10 @@ colored = "3.1.1"
 
 # Configuration
 directories = "6.0.0"
+
+# OS random numbers for the ssgg-gui API token (src/gui.rs)
+getrandom = "0.4.3"
+
 # hidapi is configured per-platform — see [target.*] sections below
 
 # Terminal UI
