@@ -1,14 +1,17 @@
 //! Mouse support.
 //!
-//! Only the Modern family of the community rivalcfg project is covered (see [`modern`]). Prime and Prime+,
-//! the older Rival, Sensei and Kana families and the older wireless families use other command sets and are
-//! not implemented. Only the wired Rival 3 Gen 2 (`0x1870`) has been tested on hardware (contributor, Linux, 2026-11-16
-//! to 18): colour on all zones and on one zone, DPI as one stage, as 2 stages with the first active and as 4 with the
-//! second, polling rate 125 and 1000 Hz, the firmware and polling-rate queries and the setting echo work. Every other
-//! model is untested; status per command in `.claude/rules/experimental-protocol.md`.
+//! The Modern family of the community rivalcfg project (see [`modern`]) and rivalcfg's Rival 600 profile (see
+//! [`rival600`]) are covered. Prime and Prime+, the other older Rival, Sensei and Kana families and the older
+//! wireless families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2
+//! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
+//! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
+//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25 to 12-04): DPI preset 1,
+//! polling rate 125 to 1000 Hz, colour on all eight LEDs and on each LED alone. Every other model is untested; status
+//! per command in `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
 pub mod modern;
+pub mod rival600;
 
 use super::Device;
 use crate::rgb::Color;
@@ -40,13 +43,15 @@ pub struct PollRateReadback {
     pub hz: Option<u16>,
 }
 
-/// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a
-/// setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
-/// (contributor, Linux, 2026-11-17/18).
+/// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a setting
+/// all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
+/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or the colours
+/// ssgg sent (owner, Linux, 2026-11-27 and 2026-12-04).
 pub trait Mouse: Device {
-    /// Set the DPI as a single stage. The frame carries a stage count of 1, so in rivalcfg's frame format it replaces
-    /// any stages set before with [`Self::set_dpi_stages`] (seen on a wired Rival 3 Gen 2, unverified on other
-    /// models). Rejects a value outside the model's range or between its steps.
+    /// Set the DPI. On the Modern family the frame carries a stage count of 1, so in rivalcfg's frame format it
+    /// replaces any stages set before with [`Self::set_dpi_stages`] (seen on a wired Rival 3 Gen 2, unverified on
+    /// other models); the Rival 600 sets DPI preset 1 instead. Rejects a value outside the model's range or between
+    /// its steps.
     fn set_dpi(&mut self, dpi: u16) -> Result<()>;
 
     /// Set 1 to 5 DPI stages, the ones the mouse's DPI button cycles through, and make stage `active` (0-based) the
@@ -64,7 +69,8 @@ pub trait Mouse: Device {
     fn set_color(&mut self, color: Color) -> Result<()>;
 
     /// Set one LED zone (0-based, below the model's zone count) to a steady colour; only that zone's frame is sent.
-    /// Confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models.
+    /// Confirmed on a wired Rival 3 Gen 2 and on a Rival 600 `0x1724` for each zone; [EXPERIMENTAL]
+    /// otherwise.
     fn set_zone_color(&mut self, _zone: u8, _color: Color) -> Result<()> {
         Err(unsupported("setting one LED zone", &self.info().name))
     }
@@ -84,10 +90,99 @@ pub trait Mouse: Device {
         Err(unsupported("reading the polling rate back", &self.info().name))
     }
 
-    /// What the mouse answered to each frame of the last setting, in the order sent. Empty when the connection reads
-    /// no answer (a 2.4 GHz receiver) or nothing has been set yet. After a setting that failed, only the frames
-    /// answered before the failure. Confirmed on a wired Rival 3 Gen 2, [EXPERIMENTAL] on other models.
+    /// What the mouse answered to each frame of the last setting, in the order sent. Empty when the connection reads no
+    /// answer (a 2.4 GHz receiver, or a driver that reads no echo, such as the Rival 600) or nothing has been set yet.
+    /// After a setting that failed, only the frames answered before the failure. Confirmed on a wired Rival 3 Gen 2,
+    /// [EXPERIMENTAL] on other models.
     fn last_acknowledgements(&self) -> &[SettingAck] {
         &[]
     }
+}
+
+/// The command set a supported mouse takes, with its model data. Callers ask it for a behaviour (interface, zone
+/// count, DPI preset, firmware and polling-rate read-back, notice) instead of testing product IDs, so a new model is
+/// a table row, not a new branch.
+#[derive(Clone, Copy, Debug)]
+pub enum MouseProtocol {
+    /// rivalcfg's Modern family ([`modern`]).
+    Modern(&'static modern::MouseModel),
+    /// rivalcfg's `rival600` profile ([`rival600`]).
+    Rival600(&'static rival600::Rival600Model),
+}
+
+/// What `ssgg mouse` says about the Modern family's test status.
+const MODERN_NOTICE: &str = "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a \
+     wired Rival 3 Gen 2 (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its \
+     DPI stages after unplugging (they cannot be read back first); colour and polling rate return to its own.";
+
+impl MouseProtocol {
+    /// The USB interface that `ssgg` sends this mouse's commands to; `ssgg` uses no other interface. From rivalcfg's
+    /// model data (Modern family) and its `rival600` profile; interface 0 took the commands on a Rival 600 `0x1724`
+    /// (Linux, 2026-11-25).
+    pub fn control_interface(&self) -> i32 {
+        match self {
+            Self::Modern(model) => model.interface_number,
+            Self::Rival600(_) => rival600::CONTROL_INTERFACE,
+        }
+    }
+
+    /// How many LED zones `ssgg mouse color --zone` can address, one by one. From rivalcfg's model data; on the
+    /// Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
+    pub fn zone_count(&self) -> u8 {
+        match self {
+            Self::Modern(model) => model.spec.zone_count,
+            Self::Rival600(_) => crate::devices::hid_reports::Rival600ColorCommand::LED_COUNT,
+        }
+    }
+
+    /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
+    /// with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400`
+    /// the DPI button switched to the other, faster preset and back to the slow one). `None` on a mouse where one value
+    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (DPI change 2026-11-25;
+    /// preset 1 only, by the DPI button, 2026-12-04).
+    pub fn dpi_preset(&self) -> Option<u8> {
+        match self {
+            Self::Modern(_) => None,
+            Self::Rival600(_) => Some(rival600::DPI_PRESET),
+        }
+    }
+
+    /// `ssgg mouse info` can ask this mouse for its firmware version. Confirmed on the wired Rival 3 Gen 2
+    /// `0x1870` (2026-11-17); `[EXPERIMENTAL]` on the other wired-only Modern models; `false` where no query is known.
+    pub fn can_read_firmware(&self) -> bool {
+        match self {
+            Self::Modern(model) => model.firmware_query().is_some(),
+            Self::Rival600(_) => false,
+        }
+    }
+
+    /// `ssgg mouse info --poll-rate` can read the polling rate back from this mouse. Confirmed on the wired Rival 3
+    /// Gen 2 `0x1870` (2026-11-17); `[EXPERIMENTAL]` on the other wired-only Modern models; `false` where no query is
+    /// known.
+    pub fn can_read_poll_rate(&self) -> bool {
+        match self {
+            Self::Modern(model) => model.poll_rate_query().is_some(),
+            Self::Rival600(_) => false,
+        }
+    }
+
+    /// What `ssgg mouse` tells the user about the model's hardware test status.
+    pub fn notice(&self) -> &'static str {
+        match self {
+            Self::Modern(_) => MODERN_NOTICE,
+            Self::Rival600(model) => model.notice,
+        }
+    }
+}
+
+/// The command set `product_id` takes; `None` for a product ID no mouse driver serves.
+pub fn protocol_for(product_id: u16) -> Option<MouseProtocol> {
+    rival600::model_for(product_id)
+        .map(MouseProtocol::Rival600)
+        .or_else(|| modern::model_for(product_id).map(MouseProtocol::Modern))
+}
+
+/// USB interface that takes a supported mouse's commands; `None` for every other product ID.
+pub fn control_interface(product_id: u16) -> Option<i32> {
+    protocol_for(product_id).map(|protocol| protocol.control_interface())
 }

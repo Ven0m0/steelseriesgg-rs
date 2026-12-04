@@ -24,8 +24,7 @@ use steelseries_gg::config::Config;
 use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::nova7::HARDWARE_CONFIRMED;
 use steelseries_gg::devices::keyboards::Keyboard;
-use steelseries_gg::devices::mice::modern::model_for as mouse_model;
-use steelseries_gg::devices::mice::{PollRateReadback, SettingAck};
+use steelseries_gg::devices::mice::{PollRateReadback, SettingAck, protocol_for as mouse_protocol_for};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType, KeyAddress, KeyId,
     diagnostics::{init_global_diagnostics, with_global_diagnostics},
@@ -479,14 +478,15 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
     Ok(())
 }
 
-/// A DPI change is stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it replaces
-/// cannot be read back first), so it is sent only with `--yes`; checked before any mouse is looked up.
+/// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it
+/// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200), so it is sent only with
+/// `--yes`; checked before any mouse is looked up.
 fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
-            "a DPI change is stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of the \
-             stages it had, which cannot be read back first (other models untested). Nothing was sent; pass --yes to \
-             send it"
+            "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
+             the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400, \
+             400 or 3200 after a replug (other models untested). Nothing was sent; pass --yes to send it"
                 .to_string(),
         )),
         _ => Ok(()),
@@ -500,13 +500,10 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         .ok_or_else(|| Error::Other("No supported mouse found".to_string()))?;
 
     println!("Using mouse: {}", mouse_info.name);
-    eprintln!(
-        "{}",
-        "[EXPERIMENTAL] Mouse commands come from a community rivalcfg-derived fork; only a wired Rival 3 Gen 2 \
-         (0x1870) has been tested on hardware. ssgg sends no save command, but that mouse keeps its DPI stages after \
-         unplugging (they cannot be read back first); colour and polling rate return to its own."
-            .yellow()
-    );
+    let protocol = mouse_protocol_for(mouse_info.product_id);
+    if let Some(protocol) = protocol {
+        eprintln!("{}", protocol.notice().yellow());
+    }
     warn_if_gg_engine_running();
 
     let mut mouse = manager.open_mouse(mouse_info)?;
@@ -520,7 +517,11 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
         MouseAction::Dpi { values, active, .. } => match values.as_slice() {
             [value] if active == 1 => {
                 mouse.set_dpi(*value)?;
-                println!("DPI request sent ({}).", value);
+                if let Some(preset) = protocol.and_then(|protocol| protocol.dpi_preset()) {
+                    println!("DPI request sent ({value}, preset {preset}).");
+                } else {
+                    println!("DPI request sent ({}).", value);
+                }
             }
             _ => {
                 let index = active_stage_index(active, values.len())?;
@@ -541,7 +542,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             color,
             zone: Some(zone),
         } => {
-            let zones = mouse_model(mouse_info.product_id).map_or(0, |model| model.spec.zone_count);
+            let zones = protocol.map_or(0, |protocol| protocol.zone_count());
             mouse.set_zone_color(zone_index(zone, zones)?, require_color(&color)?)?;
             println!("Colour request sent for zone {zone} of {zones} ({color}).");
         }
@@ -550,8 +551,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             println!("USB id: {:04x}:{:04x}", mouse_info.vendor_id, mouse_info.product_id);
             // Support is checked here, before anything is sent, so a read or write failure below ends the command
             // with an error instead of a printed line.
-            let model = mouse_model(mouse_info.product_id);
-            if model.and_then(|model| model.firmware_query()).is_some() {
+            if protocol.is_some_and(|protocol| protocol.can_read_firmware()) {
                 match mouse.firmware_version()? {
                     Some(version) => println!("Firmware: {version}"),
                     None => println!(
@@ -559,10 +559,12 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                     ),
                 }
             } else {
-                println!("Firmware: not queried (only the wired models without a wireless mode are)");
+                println!(
+                    "Firmware: not queried (ssgg queries it only on wired Modern-family mice without a wireless mode)"
+                );
             }
             if poll_rate {
-                if model.and_then(|model| model.poll_rate_query()).is_some() {
+                if protocol.is_some_and(|protocol| protocol.can_read_poll_rate()) {
                     match mouse.poll_rate_readback()? {
                         Some(PollRateReadback { reply, hz }) => {
                             match hz {
@@ -577,7 +579,8 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
                     }
                 } else {
                     println!(
-                        "Polling rate (read back, EXPERIMENTAL): not queried (only the wired models without a wireless mode are)"
+                        "Polling rate (read back, EXPERIMENTAL): not queried (ssgg queries it only on wired \
+                         Modern-family mice without a wireless mode)"
                     );
                 }
             }
@@ -591,9 +594,9 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
 }
 
 /// [EXPERIMENTAL] How many frames of the setting just sent a wired mouse echoed, and their status bytes; `None` when
-/// nothing was read (a 2.4 GHz receiver, or no setting). A missing echo is not an error: the frames were sent. Only
-/// status `00` has been seen (a wired Rival 3 Gen 2, in GG's capture and from `ssgg`), so the line reads no success
-/// or failure into it.
+/// nothing was read (a 2.4 GHz receiver, a driver that reads no echo, such as the Rival 600, or no setting). A missing
+/// echo is not an error: the frames were sent. Only status `00` has been seen (a wired Rival 3 Gen 2, in GG's capture
+/// and from `ssgg`), so the line reads no success or failure into it.
 fn acknowledgement_line(acks: &[SettingAck]) -> Option<String> {
     if acks.is_empty() {
         return None;
