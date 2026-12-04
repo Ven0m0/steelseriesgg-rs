@@ -3,11 +3,11 @@
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is
-//! never sent. DPI, polling rate and LED colours sent by ssgg did not survive a replug (seen on a `0x1724`: after
-//! DPI 6400 and two zone colours the mouse came back at 800 DPI with its stored lighting effect and its GG rapid-fire
-//! binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed and 1000 Hz, 2026-12-04). Button
-//! mapping (`31 00`) is not implemented: in rivalcfg it rewrites all
-//! seven buttons at once and cannot keep a binding made in SteelSeries GG.
+//! never sent. DPI 6400 and 400, 125 Hz and the LED colours sent by ssgg did not survive a replug (seen on a
+//! `0x1724`: after DPI 6400 and two zone colours the mouse came back at 800 DPI with its stored lighting effect and
+//! its GG rapid-fire binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's feel) and
+//! 999 Hz, 2026-12-04); other values untested. Button mapping (`31 00`) is not implemented: in rivalcfg it rewrites
+//! all seven buttons at once and cannot keep a binding made in SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
@@ -53,8 +53,8 @@ pub const MODELS: &[Rival600Model] = &[
         product_id: RIVAL_600,
         notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
                  Hz, colour of all LEDs and of each LED alone (--zone 1 to 8). ssgg sends no save command: after a \
-                 replug the mouse kept no DPI or polling rate that ssgg sent and came back with its own stored \
-                 lighting.",
+                 replug the mouse did not keep DPI 6400 or 400 or a polling rate of 125 Hz that ssgg sent (other \
+                 values untested) and came back with its own stored lighting.",
     },
     Rival600Model {
         product_id: RIVAL_600_DOTA_2,

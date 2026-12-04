@@ -794,7 +794,8 @@ pub(crate) enum MouseAction {
     /// and on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100
     /// to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4,
     /// the second active). Needs --yes: a wired Rival 3 Gen 2 keeps them after unplugging, in place of the stages it
-    /// had, which cannot be read back first (a Rival 600 `0x1724` kept no DPI after a replug)
+    /// had, which cannot be read back first (a Rival 600 `0x1724` did not keep 6400 or
+    /// 400 after a replug)
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
         /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
@@ -806,8 +807,8 @@ pub(crate) enum MouseAction {
         active: u8,
 
         /// Confirm the change: the mouse may store it (a wired Rival 3 Gen 2 keeps it after unplugging, a Rival 600
-        /// `0x1724` kept none after a replug; other models untested), and the stages it replaces cannot be
-        /// read back first
+        /// `0x1724` did not keep 6400 or 400 after a replug; other models untested), and the stages it replaces
+        /// cannot be read back first
         #[arg(long)]
         yes: bool,
     },

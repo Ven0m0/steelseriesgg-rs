@@ -68,7 +68,8 @@ pub trait Mouse: Device {
     fn set_color(&mut self, color: Color) -> Result<()>;
 
     /// Set one LED zone (0-based, below the model's zone count) to a steady colour; only that zone's frame is sent.
-    /// Confirmed on a wired Rival 3 Gen 2 and on a Rival 600 `0x1724` for zones 0 and 7; [EXPERIMENTAL] otherwise.
+    /// Confirmed on a wired Rival 3 Gen 2 and on a Rival 600 `0x1724` for each zone; [EXPERIMENTAL]
+    /// otherwise.
     fn set_zone_color(&mut self, _zone: u8, _color: Color) -> Result<()> {
         Err(unsupported("setting one LED zone", &self.info().name))
     }
