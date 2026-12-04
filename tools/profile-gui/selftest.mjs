@@ -2143,8 +2143,8 @@ ok('the preset sentence and zone count come from capabilities, and the page show
   const old = await mountMouse({ ...MOUSE_INFO, capabilities: null });
   const text = (m) => m.panel.textContent;
   return !text(stages).includes('preset 1') && text(stages).includes('all 3 LED zones')
-    && text(stages).includes('replaces every DPI stage') && !text(presets).includes('replaces every DPI stage')
-    && ![bare, old].some((m) => text(m).includes('replaces every DPI stage'))
+    && text(stages).includes('replace every DPI stage') && !text(presets).includes('replace every DPI stage')
+    && ![bare, old].some((m) => text(m).includes('replace every DPI stage'))
     && text(presets).includes('sets preset 1') && text(presets).includes('all 8 LED zones')
     && text(single).includes('on its LED zone') && !text(single).includes('all 1')
     && [bare, old].every((m) => m.mounted && text(m).includes('every LED zone') && !text(m).includes('preset 1'))

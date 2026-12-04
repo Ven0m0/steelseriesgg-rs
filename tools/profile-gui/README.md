@@ -80,8 +80,9 @@ without `--yes`. The box clears after each DPI send, also a failed one, so one t
 
 `GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
 (the preset one DPI value sets, or `null`) and `zone_count`. The tab shows the preset sentence only when
-`dpi_preset` is set and names the zone count. The page shows no text about one model (the test-status notice stays
-in `ssgg mouse`), and it never checks product IDs itself.
+`dpi_preset` is set, says that one value may replace every DPI stage when it is `null`, and names the zone count.
+The page shows no text about one model (the test-status notice stays in `ssgg mouse`), and it never checks product
+IDs itself.
 
 ### Device control panel (`ssgg-gui`)
 

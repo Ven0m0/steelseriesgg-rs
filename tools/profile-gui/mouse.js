@@ -25,7 +25,7 @@
     if (Number.isInteger(preset)) {
       presetLine = ` This mouse keeps several DPI presets: this sets preset ${preset}, so the pointer speed changes only while preset ${preset} is active.`;
     } else if (preset === null) {
-      presetLine = ' One value replaces every DPI stage the mouse holds; the stages cannot be read back first.';
+      presetLine = ' One value may replace every DPI stage the mouse holds; the stages cannot be read back first.';
     }
     return `The range and step depend on the model; a value outside them is refused.${presetLine} The box clears after each DPI send, also a failed one.`;
   }
@@ -90,7 +90,7 @@
         return;
       }
       if (!dpiConfirm.checked) {
-        result.textContent = 'DPI not sent: tick "The mouse may keep this DPI" first';
+        result.textContent = 'DPI not sent: tick "The mouse may keep this DPI after unplugging" first';
         return;
       }
       // One tick allows one DPI write, as one arm of the control panel's Run button allows one run.
