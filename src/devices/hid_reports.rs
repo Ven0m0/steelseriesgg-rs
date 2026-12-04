@@ -2857,7 +2857,7 @@ impl HidCommand for MouseColorCommand {
 /// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2;
 /// `code` is `dpi / 100 - 1` (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and
 /// its test vectors. Preset 1 confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the
-/// pointer speed; after a replug the mouse kept neither 6400 nor 400, 2026-11-27 and 12-04); [EXPERIMENTAL] for
+/// pointer speed; after a replug the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); [EXPERIMENTAL] for
 /// preset 2 and on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600DpiCommand {

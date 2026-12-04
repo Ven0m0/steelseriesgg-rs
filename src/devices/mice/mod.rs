@@ -45,7 +45,7 @@ pub struct PollRateReadback {
 
 /// Trait for mouse-specific functionality. No method sends the save to on-board memory, but a mouse may keep a
 /// setting all the same: a wired Rival 3 Gen 2 keeps its DPI stages across a replug, not its colour or polling rate
-/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400 or 400, 125 Hz or its colours
+/// (contributor, Linux, 2026-11-17/18); a Rival 600 `0x1724` did not keep DPI 6400, 400 or 3200, 125 Hz or its colours
 /// (owner, Linux, 2026-11-27 and 2026-12-04).
 pub trait Mouse: Device {
     /// Set the DPI. On the Modern family the frame carries a stage count of 1, so in rivalcfg's frame format it

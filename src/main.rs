@@ -479,7 +479,7 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
 }
 
 /// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it
-/// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400 or 400), so it is sent only with
+/// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200), so it is sent only with
 /// `--yes`; checked before any mouse is looked up.
 fn require_dpi_yes(action: &MouseAction) -> Result<()> {
     match action {
