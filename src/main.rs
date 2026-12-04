@@ -482,9 +482,9 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
 fn require_save_yes(action: &MouseAction) -> Result<()> {
     match action {
         MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
-            "saving writes the mouse's running settings to its on-board memory; if ssgg sent a colour, the save \
-             replaces the lighting effect stored by GG, which ssgg cannot write back. Nothing was sent; pass --yes \
-             to save"
+            "saving writes the mouse's running settings to its on-board memory, including the DPI and polling rate \
+             sent since it was plugged in; if ssgg sent a colour, the save replaces the lighting effect stored by GG, \
+             which ssgg cannot write back. Nothing was sent; pass --yes to save"
                 .to_string(),
         )),
         _ => Ok(()),
@@ -498,8 +498,8 @@ fn require_dpi_yes(action: &MouseAction, protocol: Option<MouseProtocol>) -> Res
     let keeps_dpi = protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save());
     match action {
         MouseAction::Dpi { yes: false, .. } if keeps_dpi => Err(Error::InvalidConfig(
-            "this mouse stores a DPI change with no save command: a wired Rival 3 Gen 2 keeps it after unplugging, \
-             in place of the stages it had, which cannot be read back first (other models of its family untested). \
+            "this mouse may store a DPI change with no save command: a wired Rival 3 Gen 2 keeps it after \
+             unplugging, in place of the stages it had, which cannot be read back first (other models untested). \
              Nothing was sent; pass --yes to send it"
                 .to_string(),
         )),
@@ -1369,7 +1369,7 @@ mod tests {
 
     #[test]
     fn a_mouse_dpi_change_needs_yes_only_where_the_mouse_keeps_it() {
-        use steelseries_gg::devices::product_ids::{RIVAL_3_GEN_2, RIVAL_600};
+        use steelseries_gg::devices::product_ids::{RIVAL_3_GEN_2, RIVAL_600, RIVAL_600_DOTA_2};
         let dpi = |yes| MouseAction::Dpi {
             values: vec![400, 800],
             active: 1,
@@ -1386,6 +1386,10 @@ mod tests {
         assert!(
             require_dpi_yes(&dpi(false), mouse_protocol_for(RIVAL_600)).is_ok(),
             "a mouse that drops DPI on a replug needs no --yes; its save has its own"
+        );
+        assert!(
+            require_dpi_yes(&dpi(false), mouse_protocol_for(RIVAL_600_DOTA_2)).is_err(),
+            "an untested model keeps the confirmation"
         );
         assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }, keeps).is_ok());
         assert!(require_save_yes(&MouseAction::Status).is_ok());

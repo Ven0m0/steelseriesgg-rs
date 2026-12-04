@@ -48,6 +48,10 @@ const POLL_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
 pub struct Rival600Model {
     pub product_id: u16,
     pub notice: &'static str,
+    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`.
+    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 did not survive a replug without `ssgg mouse save`
+    /// (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation stays (`[EXPERIMENTAL]`).
+    pub can_keep_dpi_without_save: bool,
 }
 
 /// Every product ID served by [`Rival600Mouse`]. A new variant is a new row here, not a new code branch.
@@ -58,12 +62,14 @@ pub const MODELS: &[Rival600Model] = &[
                  Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. Without \
                  the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz \
                  that ssgg sent (other values untested) and came back with its own stored lighting.",
+        can_keep_dpi_without_save: false,
     },
     Rival600Model {
         product_id: RIVAL_600_DOTA_2,
         notice: "[EXPERIMENTAL] Rival 600 Dota 2 Edition: the commands come from rivalcfg and were tested only on the \
                  Rival 600 (0x1724). Whether this mouse keeps a setting after unplugging, with or without \
                  `ssgg mouse save --yes`, is untested.",
+        can_keep_dpi_without_save: true,
     },
 ];
 
@@ -342,6 +348,13 @@ mod tests {
         );
         for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
             assert!(protocol_for(pid).expect("Rival 600").can_save_settings(), "{pid:#06x}");
+        }
+        for (pid, keeps) in [(RIVAL_600, false), (RIVAL_600_DOTA_2, true)] {
+            assert_eq!(
+                protocol_for(pid).expect("Rival 600").can_keep_dpi_without_save(),
+                keeps,
+                "{pid:#06x}: only the tested 0x1724 drops the DPI confirmation"
+            );
         }
         assert!(!modern.can_save_settings(), "the Modern-family save is not implemented");
     }

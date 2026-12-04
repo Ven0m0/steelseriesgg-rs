@@ -2974,6 +2974,7 @@ impl HidCommand for Rival600SaveCommand {
     }
 
     fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
         check_report_buffer(buffer, Self::LEN)?;
         buffer[..Self::LEN].copy_from_slice(&[0x00, 0x09, 0x00]);
         Ok(Self::LEN)

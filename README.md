@@ -47,8 +47,8 @@ systemctl --user enable --now ssgg.service
 ### Mice (`ssgg mouse`)
 - Rival 3 Gen 2 (wired, `0x1870`), tested on hardware (Linux, 2026-11-17/18; Windows untested): DPI, DPI stages (2
   with the first active, 4 with the second; other combinations untested), poll rate (125 and 1000 Hz), colour on all
-  zones or one, firmware version. `ssgg` sends no save command, but this mouse keeps its DPI stages after
-  unplugging, so `ssgg mouse dpi` needs `--yes`; colour and poll rate return to the mouse's own.
+  zones or one, firmware version. `ssgg` sends no save command to this mouse (`ssgg mouse save` refuses on its
+  family), but it keeps its DPI stages after unplugging, so `ssgg mouse dpi` needs `--yes`; colour and poll rate return to the mouse's own.
 - Rival 600 (`0x1724`), tested on hardware (Linux, 2026-11-25 to 12-04): DPI preset 1, poll rate (125 to 1000 Hz),
   colour on all eight LEDs and on each LED alone (`--zone` 1 to 8), and `ssgg mouse save --yes`, which writes the
   running settings to the mouse's memory (a faster DPI, by feel, and 500 Hz survived a replug, the GG lighting effect
