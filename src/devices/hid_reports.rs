@@ -2954,12 +2954,12 @@ impl HidCommand for Rival600PollRateCommand {
     }
 }
 
-/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings (DPI presets, polling rate,
-/// lighting, buttons) to on-board memory, so they survive a replug. A persistent write: `ssgg mouse save` sends it only
-/// with `--yes`. Source: rivalcfg 4.17.0 `rival600` profile (`save_command`, an output report `09 00`), which sends it
-/// after every change unless `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: DPI 1600 and 500 Hz
-/// survived a replug after the save, and the GG lighting effect and rapid-fire binding stayed); [EXPERIMENTAL] on
-/// `0x172E`.
+/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings to on-board memory, so they
+/// survive a replug. A persistent write: `ssgg mouse save` sends it only with `--yes`. Source: rivalcfg 4.17.0
+/// `rival600` profile (`save_command`, an output report `09 00`), which sends it after every change unless
+/// `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: DPI 1600 (owner's feel; not measured) and 500 Hz
+/// (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and rapid-fire binding stayed);
+/// whether it stores colours sent by ssgg or DPI preset 2 is untested; [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
 

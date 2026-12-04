@@ -490,7 +490,7 @@ fn require_dpi_yes(action: &MouseAction) -> Result<()> {
                 .to_string(),
         )),
         MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
-            "saving writes every setting the mouse runs to its on-board memory. Nothing was sent; pass --yes to \
+            "saving writes the mouse's running settings to its on-board memory. Nothing was sent; pass --yes to \
              save"
                 .to_string(),
         )),

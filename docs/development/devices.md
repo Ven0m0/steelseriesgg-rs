@@ -320,7 +320,7 @@ save.
 | DPI preset | output `00 03 00 <preset 1/2> <dpi / 100 - 1> 00 42`, 100 to 12000 in steps of 100 | Preset 1 confirmed on `0x1724` (tested at 400, 800, 3200 and 6400 DPI); 6400, 400 and 3200 not kept after a replug; preset 2 `[EXPERIMENTAL]` |
 | Polling rate | output `00 04 00 <4/3/2/1>` for 125/250/500/1000 Hz | Confirmed on `0x1724`, all four rates; 125 Hz not kept after a replug (2026-12-04) |
 | LED colour | feature `00 05 00` + 28-byte header + `<RGB> <RGB> 00`, one frame per LED 0-7 (wheel, logo, left/right strip top, middle, bottom) | Confirmed on `0x1724` for all eight LEDs and for each LED alone |
-| Save | output `00 09 00`, `ssgg mouse save --yes` | Confirmed on `0x1724` (2026-12-04): DPI 1600 and 500 Hz survived a replug, the GG lighting effect and rapid-fire binding stayed |
+| Save | output `00 09 00`, `ssgg mouse save --yes` | Confirmed on `0x1724` (2026-12-04): DPI 1600 (owner's feel) and 500 Hz survived a replug, the GG lighting effect and rapid-fire binding stayed; whether it stores colours sent by `ssgg` or DPI preset 2 is untested |
 | Button mapping `31 00` | - | Not implemented: in rivalcfg the mapping rewrites all seven buttons at once |
 
 #### Rival 600 (`0x1724`, wired): hardware results

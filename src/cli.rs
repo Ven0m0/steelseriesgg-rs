@@ -839,9 +839,9 @@ pub(crate) enum MouseAction {
         poll_rate: bool,
     },
 
-    /// Write the mouse's running settings (DPI, polling rate, lighting, buttons) to its on-board memory, so they
-    /// survive unplugging (Rival 600 only; confirmed on a Rival 600 `0x1724`, EXPERIMENTAL on the Dota 2 Edition).
-    /// Writes every setting the mouse runs, not only the ones ssgg set. Needs --yes
+    /// Write the mouse's running settings to its on-board memory (rivalcfg's save), so they survive unplugging
+    /// (Rival 600 only). Confirmed for DPI preset 1 and polling rate on a Rival 600 `0x1724`; whether it stores
+    /// colours sent by ssgg or DPI preset 2 is untested; EXPERIMENTAL on the Dota 2 Edition. Needs --yes
     Save {
         /// Confirm the write to the mouse's on-board memory
         #[arg(long)]

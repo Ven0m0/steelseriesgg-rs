@@ -172,7 +172,7 @@ status per command is in the rules file):
 - Input remapper: feature `remap` (`src/input/`, `ssgg remap run|list`). Only key-to-key and key-to-combo, no
   macros/text/launch; escape chord LCtrl+RCtrl+LShift+RShift held 2 s. Never run against a real keyboard.
 - Mice, rivalcfg "Modern" family only (24 PIDs: Aerox 3/5/9, Prime Mini/Wireless, Rival 3 Gen 2, Rival 5): DPI, poll
-  rate, colour, battery via `ssgg mouse`. No save command anywhere. Confirmed on the wired Rival 3 Gen 2 `0x1870`
+  rate, colour, battery via `ssgg mouse`. No save command for this family. Confirmed on the wired Rival 3 Gen 2 `0x1870`
   (contributor, Linux, 2026-11-16 to 18, fw 1.1.6 read on 11-17): colour on all zones and per zone, DPI as one stage, as
   2 stages with the first active and as 4 with the second active, poll rate 125 and 1000 Hz, the firmware and poll-rate
   queries, the echo. That mouse keeps its DPI stages across a replug without a save; colour and poll rate revert. Every
