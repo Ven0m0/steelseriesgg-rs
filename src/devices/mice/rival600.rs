@@ -16,8 +16,9 @@
 //! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
 //! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
 //! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
-//! across a replug (2026-12-04). DPI preset 2 (`ssgg mouse dpi --preset 2`): a lower value slowed the pointer once the
-//! DPI button switched to it (2026-12-04, owner's feel). The Dota 2 Edition `0x172E` is untested.
+//! across a replug (2026-12-04). DPI preset 2: a lower value set from the Mouse tab of `ssgg-gui` (the frame
+//! `ssgg mouse dpi --preset 2` sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel).
+//! The Dota 2 Edition `0x172E` is untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -85,7 +86,7 @@ pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
 }
 
 /// The DPI frame for one preset (1 or 2), byte-identical to rivalcfg's `sensitivity1` / `sensitivity2`. Preset 2
-/// confirmed on `0x1724` (2026-12-04, owner's feel).
+/// confirmed on `0x1724` (2026-12-04, owner's feel); `[EXPERIMENTAL]` on `0x172E`.
 pub fn dpi_preset_command(preset: u8, dpi: u16) -> Result<Rival600DpiCommand> {
     if !(1..=DPI_PRESET_COUNT).contains(&preset) {
         return Err(Error::InvalidConfig(format!(
@@ -201,7 +202,7 @@ impl Mouse for Rival600Mouse {
         self.send(command, false)
     }
 
-    /// Confirmed on `0x1724`: preset 1 on 2026-11-25, preset 2 on 2026-12-04.
+    /// Confirmed on `0x1724`: preset 1 on 2026-11-25, preset 2 on 2026-12-04; `[EXPERIMENTAL]` on `0x172E`.
     fn set_dpi_preset(&mut self, preset: u8, dpi: u16) -> Result<()> {
         let command = dpi_preset_command(preset, dpi)?;
         self.send(command, false)
@@ -397,6 +398,18 @@ mod tests {
             );
         }
         assert!(!modern.can_save_settings(), "the Modern-family save is not implemented");
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            assert_eq!(
+                protocol_for(pid).expect("Rival 600").dpi_preset_count(),
+                2,
+                "{pid:#06x}"
+            );
+        }
+        assert_eq!(
+            modern.dpi_preset_count(),
+            0,
+            "the Modern family sets DPI stages, not presets"
+        );
     }
 
     #[test]

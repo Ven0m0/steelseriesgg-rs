@@ -196,7 +196,7 @@ all zones and on one zone, DPI as one stage, as 2 stages with the first active a
 (see `.claude/rules/experimental-protocol.md`).
 Code: `src/devices/mice/` (`modern.rs` holds the per-PID table `MOUSE_MODELS`, `dpi_tables.rs` the sensor code
 tables) and the `Mouse*Command` types in `src/devices/hid_reports.rs`. CLI: `ssgg mouse status |
-dpi <value>... [--active <n> | --preset <n>] --yes | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
+dpi <value>... [--active <n>] --yes | poll-rate <hz> | color <name|hex> [--zone <n>] | info [--poll-rate]`.
 
 Supported (24 PIDs): Aerox 3 `0x1836`; Aerox 3 Wireless `0x1838` (2.4 GHz), `0x183A`, `0x1878`, `0x187A`;
 Aerox 5 `0x1850`; Aerox 5 Wireless `0x1852`, `0x1854`, `0x185C`, `0x185E`, `0x1860`, `0x1862`; Aerox 9 Wireless
@@ -311,7 +311,7 @@ below), Sensei (310, TEN, [RAW]), Kana v2 and Kinzu v2.
 Source: rivalcfg 4.17.0, profile `rivalcfg/devices/rival600.py` and the `rgbgradient` handler; the frames are
 byte-identical to rivalcfg's own output. PIDs `0x1724` (Rival 600) and `0x172E` (Dota 2 Edition), commands on
 interface 0 (usage page `0xFFC0`), 50 ms apart. Code: `src/devices/mice/rival600.rs` and the `Rival600*Command`
-types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI as above, without DPI stages,
+types in `src/devices/hid_reports.rs` (tags `0xF9`, `0xF7`, `0xF8`, `0xFD`). CLI as above plus `--preset <n>`, without DPI stages,
 `--active` or the `info` queries; `ssgg mouse dpi` sets preset 1, `ssgg mouse dpi <value> --preset 2` preset 2
 (rivalcfg's `sensitivity2`); neither needs `--yes` on the `0x1724` (both need it on the untested
 `0x172E`); `ssgg mouse save --yes` (Rival 600 only) sends the save.
@@ -351,7 +351,8 @@ Then
 and rapid fire still worked (`ssgg` cannot write the effect back). Preset 2 (`--preset 2`), 2026-12-04: a lower value
 sent to it from the Mouse tab of `ssgg-gui` slowed the pointer once the DPI button switched to it (owner's feel; value
 not recorded). Later the same day the owner set both presets and zone colours from the tab, saved them with its Save
-form and replugged: both presets and the zone colours stayed (values not recorded). Whether preset 2 keeps a value
+form and replugged: both presets and the zone colours stayed (values not recorded, but different from the ones stored
+before, with different colours on different zones). Whether preset 2 keeps a value
 across a replug without a save, and `0x172E`, are untested.
 
 ---

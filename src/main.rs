@@ -507,6 +507,32 @@ fn require_dpi_yes(action: &MouseAction, protocol: Option<MouseProtocol>) -> Res
     }
 }
 
+/// `--preset` takes one value and a preset the model table lists. Checked with the `--yes` gate, before the mouse is
+/// opened.
+fn check_dpi_preset(action: &MouseAction, protocol: Option<MouseProtocol>) -> Result<()> {
+    let MouseAction::Dpi {
+        values,
+        preset: Some(preset),
+        ..
+    } = action
+    else {
+        return Ok(());
+    };
+    if values.len() != 1 {
+        return Err(Error::InvalidConfig(
+            "--preset takes one DPI value. Nothing was sent".to_string(),
+        ));
+    }
+    let count = protocol.map_or(0, |protocol| protocol.dpi_preset_count());
+    if *preset == 0 || *preset > count {
+        return Err(Error::InvalidConfig(format!(
+            "--preset {preset} is out of range: this mouse has {count} DPI preset(s) that ssgg can set. Nothing was \
+             sent"
+        )));
+    }
+    Ok(())
+}
+
 fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
     require_save_yes(&action)?;
     let mouse_info = manager
@@ -516,6 +542,7 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
     println!("Using mouse: {}", mouse_info.name);
     let protocol = mouse_protocol_for(mouse_info.product_id);
     require_dpi_yes(&action, protocol)?;
+    check_dpi_preset(&action, protocol)?;
     if let Some(protocol) = protocol {
         eprintln!("{}", protocol.notice().yellow());
     }
@@ -534,19 +561,12 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             preset: Some(preset),
             ..
         } => {
+            // `check_dpi_preset` allowed one value and this preset before the mouse was opened.
             let [value] = values.as_slice() else {
                 return Err(Error::InvalidConfig(
                     "--preset takes one DPI value. Nothing was sent".to_string(),
                 ));
             };
-            // The preset is checked against the table before anything is sent.
-            let count = protocol.map_or(0, |protocol| protocol.dpi_preset_count());
-            if preset == 0 || preset > count {
-                return Err(Error::InvalidConfig(format!(
-                    "--preset {preset} is out of range: this mouse has {count} DPI preset(s) that ssgg can set. \
-                     Nothing was sent"
-                )));
-            }
             mouse.set_dpi_preset(preset, *value)?;
             println!("DPI request sent ({value}, preset {preset}).");
         }
@@ -1412,6 +1432,34 @@ mod tests {
         assert!(
             require_dpi_yes(&dpi(false), mouse_protocol_for(RIVAL_600_DOTA_2)).is_err(),
             "an untested model keeps the confirmation"
+        );
+        let preset = |values: Vec<u16>, preset, yes| MouseAction::Dpi {
+            values,
+            active: 1,
+            preset: Some(preset),
+            yes,
+        };
+        assert!(
+            require_dpi_yes(&preset(vec![800], 2, false), mouse_protocol_for(RIVAL_600_DOTA_2)).is_err(),
+            "the --preset form goes through the same gate"
+        );
+        let rival = mouse_protocol_for(RIVAL_600);
+        assert!(check_dpi_preset(&preset(vec![800], 2, false), rival).is_ok());
+        for (values, n, protocol) in [
+            (vec![800, 1600], 1, rival),
+            (vec![800], 0, rival),
+            (vec![800], 3, rival),
+            (vec![800], 1, keeps),
+            (vec![800], 1, None),
+        ] {
+            let err = check_dpi_preset(&preset(values, n, true), protocol)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("Nothing was sent"), "{err}");
+        }
+        assert!(
+            check_dpi_preset(&dpi(false), keeps).is_ok(),
+            "no --preset, nothing to check"
         );
         assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }, keeps).is_ok());
         assert!(require_save_yes(&MouseAction::Status).is_ok());
