@@ -1,10 +1,11 @@
-// Mouse tab: DPI, polling rate, LED colour and, on a wireless model, battery. Like headset.js it appears only when
-// `ssgg-gui` served the page and opened a supported mouse. Plain script (not a module) for the same reason app.js
-// is. The tab reads no setting back from the mouse, so nothing is marked until a value is set from this tab. No save
-// command is sent, but a mouse may keep a DPI change after unplugging, so DPI is sent only with the confirm box
-// ticked (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). What the tab says about one
-// model comes from the server's `capabilities` (DPI preset, zone count), never from product ID checks or per-model
-// text.
+// Mouse tab: DPI, polling rate, LED colour (every zone or one), save to on-board memory and, on a wireless model,
+// battery. Like headset.js it appears only when `ssgg-gui` served the page and opened a supported mouse. Plain script
+// (not a module) for the same reason app.js is. The tab reads no setting back from the mouse, so nothing is marked
+// until a value is set from this tab. A mouse may keep a DPI change after unplugging, so DPI is sent only with its
+// confirm box ticked (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). The save has its
+// own confirm box (as `ssgg mouse save --yes`) and shows only where `capabilities.can_save_settings` is true. What the
+// tab says about one model comes from the server's `capabilities` (DPI preset, zone count, save), never from product
+// ID checks or per-model text.
 'use strict';
 
 (function () {
@@ -32,9 +33,13 @@
 
   function colourHint(zones) {
     if (zones === 1) return 'One steady colour on its LED zone.';
-    if (Number.isInteger(zones) && zones > 1) return `One steady colour on all ${zones} LED zones.`;
+    if (Number.isInteger(zones) && zones > 1) {
+      return `One steady colour on all ${zones} LED zones, or on the zone picked; the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone.`;
+    }
     return 'One steady colour on every LED zone.';
   }
+
+  const SAVE_HINT = 'Writes the running settings (DPI, polling rate, colour) to the mouse\'s on-board memory, so they stay after unplugging. A colour sent from this tab replaces the lighting effect stored by GG, which ssgg cannot write back. The box clears after each save, also a failed one.';
 
   function mark(buttons, value) {
     for (const b of buttons) {
@@ -123,9 +128,38 @@
       const hex = live.normalizeHex(colorText.value);
       if (hex) colorPick.value = `#${hex.toLowerCase()}`;
     });
-    const setColor = (value) => send('/api/mouse/color', { color: value }, `Colour ${value}`);
+    // A zone picker only where the mouse has more than one zone; its value is 1-based as in --zone, '' for all.
+    const zoneCount = Number.isInteger(caps.zone_count) ? caps.zone_count : 0;
+    const zoneSelect = zoneCount > 1
+      ? node('select', { ariaLabel: 'LED zone' }, [
+        node('option', { value: '', textContent: 'All zones' }),
+        ...Array.from({ length: zoneCount }, (_, i) => node('option', { value: String(i + 1), textContent: `Zone ${i + 1}` })),
+      ])
+      : null;
+    function setColor(value) {
+      const zone = zoneSelect && zoneSelect.value ? Number(zoneSelect.value) : null;
+      if (zone === null) return send('/api/mouse/color', { color: value }, `Colour ${value}`);
+      return send('/api/mouse/color', { color: value, zone }, `Colour ${value} on zone ${zone}`);
+    }
     colorSet.addEventListener('click', () => setColor(colorText.value.trim()));
     colorOff.addEventListener('click', () => setColor('000000'));
+
+    // --- save to on-board memory: one tick allows one save, as for DPI ---
+    const saveConfirm = node('input', { type: 'checkbox', checked: false });
+    const saveButton = node('button', { type: 'button', className: 'btn', textContent: 'Save to mouse' });
+    saveButton.addEventListener('click', async () => {
+      if (!saveConfirm.checked) {
+        result.textContent = 'Not saved: tick "The mouse keeps its current settings after unplugging" first';
+        return;
+      }
+      saveConfirm.checked = false;
+      try {
+        await call('/api/mouse/save', { confirm: true });
+        result.textContent = 'Save request sent';
+      } catch (e) {
+        result.textContent = `Settings not saved: ${e.message}`;
+      }
+    });
 
     const cards = [];
     if (info.battery_percent != null) {
@@ -150,10 +184,18 @@
       ]),
       node('fieldset', { className: 'hs-set' }, [
         node('legend', { textContent: 'Colour' }),
-        node('div', { className: 'hs-line' }, [colorPick, colorText, colorSet, colorOff]),
+        node('div', { className: 'hs-line' }, [...(zoneSelect ? [zoneSelect] : []), colorPick, colorText, colorSet, colorOff]),
         node('span', { className: 'hint', textContent: colourHint(caps.zone_count) }),
       ]),
     ];
+    if (caps.can_save_settings === true) {
+      fieldsets.push(node('fieldset', { className: 'hs-set' }, [
+        node('legend', { textContent: 'Save' }),
+        node('label', { className: 'hs-persist' }, [saveConfirm, ' The mouse keeps its current settings after unplugging']),
+        node('div', { className: 'hs-line' }, [saveButton]),
+        node('span', { className: 'hint', textContent: SAVE_HINT }),
+      ]));
+    }
 
     root.replaceChildren(node('section', { className: 'panel hs-panel' }, [
       node('div', { className: 'hs-head' }, [
@@ -164,7 +206,9 @@
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
       result,
-      node('p', { className: 'note', textContent: "Settings change at once. No save command is sent and nothing goes to config.toml, and the mouse's button bindings are never changed." }),
+      node('p', { className: 'note', textContent: caps.can_save_settings === true
+        ? "Settings change at once. A save command is sent only from Save, nothing goes to config.toml, and the mouse's button bindings are never changed."
+        : "Settings change at once. No save command is sent and nothing goes to config.toml, and the mouse's button bindings are never changed." }),
     ]));
 
     headset.wireTabs(doc, tabs);

@@ -140,7 +140,7 @@ impl MouseProtocol {
         }
     }
 
-    /// How many LED zones `ssgg mouse color --zone` can address, one by one; the Mouse tab's colour hint shows it. From
+    /// How many LED zones `ssgg mouse color --zone` and the Mouse tab's zone picker can address, one by one. From
     /// rivalcfg's model data; on the Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
     pub fn zone_count(&self) -> u8 {
         match self {
@@ -205,7 +205,8 @@ impl MouseProtocol {
         }
     }
 
-    /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
+    /// `ssgg mouse save` and the Mouse tab's Save form can write the mouse's running settings to its on-board memory,
+    /// so they survive a replug.
     /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
     /// 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets and zone colours, saved from
     /// the Mouse tab of `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the

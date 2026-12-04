@@ -2235,6 +2235,59 @@ ok('a refused setting shows the server message and leaves its button unmarked', 
     && m.sent('/api/mouse/poll-rate').length === 1
     && ['125 Hz', '250 Hz', '500 Hz', '1000 Hz'].every((text) => !m.button(text).classList.contains('active'));
 });
+ok('the zone picker shows only with more than one zone; a picked zone goes as zone, All zones sends none', async () => {
+  const m = await mountMouse();
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
+  const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
+  const picker = m.panel.querySelectorAll('select')[0];
+  const options = picker.children.map((o) => o.value);
+  picker.value = '2';
+  m.button('Set colour').click();
+  await settle();
+  picker.value = '';
+  m.button('Off').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/color');
+  return eq(options, ['', '1', '2', '3'])
+    && single.panel.querySelectorAll('select').length === 0 && bare.panel.querySelectorAll('select').length === 0
+    && bodies.length === 2 && bodies[0].zone === 2 && bodies[0].color === 'FF8000' && !('zone' in bodies[1])
+    && bodies[1].color === '000000' && m.message().includes('Colour 000000 sent')
+    && m.panel.textContent.includes('or on the zone picked');
+}, async () => (await mountMouse()).panel.querySelectorAll('select').map((s) => s.children.length));
+const SAVING_MOUSE = { ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, can_save_settings: true } };
+const saveBox = (m) => m.panel.querySelectorAll('label.hs-persist')[1].querySelector('input');
+ok('the Save form shows only where capabilities.can_save_settings is true, and the note follows it', async () => {
+  const none = await mountMouse();
+  const off = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, can_save_settings: false } });
+  const on = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': { ok: true } });
+  return [none, off].every((m) => !m.button('Save to mouse') && m.panel.textContent.includes('No save command is sent'))
+    && Boolean(on.button('Save to mouse')) && on.panel.textContent.includes('sent only from Save')
+    && on.panel.textContent.includes('lighting effect stored by GG')
+    && !/Rival 600|Confirmed on/.test(on.panel.textContent);
+});
+ok('Save sends nothing while its box is clear, then confirm: true once per tick; a failed save clears the box too', async () => {
+  const m = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': { ok: true } });
+  m.button('Save to mouse').click();
+  await settle();
+  const refused = m.sent('/api/mouse/save').length === 0 && m.message().includes('Not saved');
+  saveBox(m).checked = true;
+  m.button('Save to mouse').click();
+  await settle();
+  const sent = m.sent('/api/mouse/save');
+  const cleared = saveBox(m).checked === false && m.message().includes('Save request sent');
+  m.button('Save to mouse').click();
+  await settle();
+  const once = m.sent('/api/mouse/save').length === 1;
+  const failing = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': new Error('no answer from the mouse') });
+  saveBox(failing).checked = true;
+  failing.button('Save to mouse').click();
+  await settle();
+  // The DPI box is separate: ticking Save does not arm a DPI write.
+  const dpiClear = m.panel.querySelector('label.hs-persist').querySelector('input').checked === false;
+  return refused && sent.length === 1 && sent[0].confirm === true && cleared && once && dpiClear
+    && failing.sent('/api/mouse/save').length === 1 && saveBox(failing).checked === false
+    && failing.message().includes('Settings not saved: no answer from the mouse');
+});
 ok('a colour picked in the picker is copied into the hex field', async () => {
   const m = await mountMouse();
   const picker = m.panel.querySelectorAll('input').find((input) => input.type === 'color');
