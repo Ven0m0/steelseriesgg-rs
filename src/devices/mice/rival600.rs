@@ -4,11 +4,11 @@
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
 //! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is never
 //! sent. DPI 6400, 400 and 3200, 125 Hz and the LED colours sent before each replug did not survive it (seen on a
-//! `0x1724`: after DPI 6400 and two zone colours the mouse came back at 800 DPI with its stored lighting effect and its
-//! GG rapid-fire binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's feel) and
-//! 999 Hz, 2026-12-04, and after DPI 3200 at the same usual speed: its stored DPI); other values untested. Button
-//! mapping (`31 00`) is not implemented: in rivalcfg it rewrites all seven buttons at once and cannot keep a binding
-//! made in SteelSeries GG.
+//! `0x1724`: after DPI 6400 and two zone colours the mouse came back at 800 DPI (owner's feel) with its stored lighting
+//! effect and its GG rapid-fire binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's
+//! feel) and 999 Hz, 2026-12-04, and after DPI 3200 at the same usual speed); other values untested. Button mapping
+//! (`31 00`) is not implemented: in rivalcfg it rewrites all seven buttons at once and cannot keep a binding made in
+//! SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and

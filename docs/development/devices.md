@@ -327,14 +327,16 @@ Linux, owner present. 2026-11-25: DPI preset 1 at 400, 3200 and 800 changed the 
 on evdev at 999 Hz before any command, 500 Hz after `poll-rate 500` and 997 Hz after `poll-rate 1000`; a steady
 colour lit all eight LEDs. 2026-11-27: 125, 250 and 1000 Hz measured as 125, 250 and 999-1000 Hz (median gaps
 8 / 4 / 1 ms); `--zone 1` lit only the wheel, `--zone 8` only the right strip's bottom LED; DPI 6400 changed the
-pointer speed, and after a replug the mouse came back at 800 DPI, not 6400, with its stored lighting effect and its
-GG rapid-fire binding on the thumb button. 2026-12-04: with all LEDs off first, `--zone` 2 to 7 each lit only their
-own LED, in rivalcfg's order (logo, then left/right strip top, middle, bottom); `dpi 400` slowed the pointer and
-`poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after a replug the mouse came back at
-its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored lighting effect; then
-`dpi 3200` made the pointer clearly faster, and after a replug it came back at the same usual speed. So after a
-replug the mouse returns to its stored DPI (the 800 of 2026-11-27), not to the last value `ssgg` sent. Other DPI
-values and polling rates were not tested across a replug. DPI preset 2 and `0x172E` are untested.
+pointer speed, and after a replug the mouse came back at 800 DPI (owner's feel; not measured), not 6400, with its
+stored lighting effect and its GG rapid-fire binding on the thumb button. 2026-12-04: with all LEDs off first,
+`--zone` 2 to 7 each lit only their own LED, in rivalcfg's order (logo, then left/right strip top, middle, bottom);
+`dpi 400` slowed the pointer and `poll-rate 125` gave a median gap of 8.9 ms (counted on hidraw, interface 1); after
+a replug the mouse came back at its usual speed (not 400; owner's feel), at 999 Hz (gap 1.00 ms) and with its stored
+lighting effect; then `dpi 3200` made the pointer clearly faster, and after a replug it came back at the same usual
+speed (owner's feel). So the mouse did not keep a DPI that `ssgg` sent shortly before a replug; each time it came
+back at the same speed. Whether that 800 is the mouse's own stored value or the 800 `ssgg` sent on 2026-11-25 and
+the mouse stored later is unknown; a value left set for a long time before a replug is untested. Other DPI values
+and polling rates were not tested across a replug. DPI preset 2 and `0x172E` are untested.
 
 ---
 
