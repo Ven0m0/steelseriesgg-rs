@@ -121,15 +121,23 @@ pub enum ZonePlace {
     Wheel,
     /// The logo on the palm rest.
     Logo,
+    /// The top LED of the left side strip.
     LeftTop,
+    /// The middle LED of the left side strip.
     LeftMiddle,
+    /// The bottom (rear) LED of the left side strip.
     LeftBottom,
+    /// The top LED of the right side strip.
     RightTop,
+    /// The middle LED of the right side strip.
     RightMiddle,
+    /// The bottom (rear) LED of the right side strip.
     RightBottom,
-    /// The front, middle and rear of one strip along the body.
+    /// The front zone of a mouse whose zones are known only in order, front to rear; not where the LED sits.
     Front,
+    /// The middle zone of such a mouse.
     Middle,
+    /// The rear zone of such a mouse.
     Rear,
 }
 
@@ -256,12 +264,11 @@ impl MouseProtocol {
     }
 
     /// `ssgg mouse save` and the Mouse tab's Save form can write the mouse's running settings to its on-board memory,
-    /// so they survive a replug.
-    /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
-    /// 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets and zone colours, saved from
-    /// the Mouse tab of `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the
-    /// owner's feel, not measured; colours by eye)); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`; `false` on the
-    /// Modern family, whose save is not implemented.
+    /// so they survive a replug. Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster
+    /// DPI, by the owner's feel, and 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets
+    /// and zone colours, saved from the Mouse tab of `ssgg-gui` (which sends the same frames), also survived a replug
+    /// (DPI by the owner's feel, not measured; colours by eye)); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`;
+    /// `false` on the Modern family, whose save is not implemented.
     pub fn can_save_settings(&self) -> bool {
         match self {
             Self::Modern(_) => false,

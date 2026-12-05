@@ -2962,8 +2962,8 @@ impl HidCommand for Rival600PollRateCommand {
 /// measured) and 500 Hz (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and
 /// rapid-fire binding stayed); a steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting
 /// effect, and the rapid-fire binding stayed; both DPI presets and zone colours, set and saved from the Mouse tab of
-/// `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the owner's feel, not
-/// measured; colours by eye); [EXPERIMENTAL] on `0x172E`.
+/// `ssgg-gui` (which sends the same frames), also survived a replug (DPI by the owner's feel, not measured; colours by
+/// eye); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600SaveCommand;
 

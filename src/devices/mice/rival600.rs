@@ -17,11 +17,11 @@
 //! rivalcfg's order (2026-12-04); without `--preset` the DPI value applies to preset 1 only, the DPI button switches to
 //! the other preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a
 //! steady colour across a replug (2026-12-04); later both DPI presets and colours per zone, saved from the Mouse tab of
-//! `ssgg-gui` (a later change), also stayed (2026-12-04; DPI by the owner's feel, not measured; colours by eye). DPI
-//! preset 2: a lower value set from the Mouse tab of `ssgg-gui` (a later change; the frame `ssgg mouse dpi --preset 2`
-//! sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel); `ssgg mouse dpi 3200
-//! --preset 2` from the CLI made it clearly faster (2026-12-04, owner's feel); neither value survived a replug without
-//! a save. The Dota 2 Edition `0x172E` is untested.
+//! `ssgg-gui`, also stayed (2026-12-04; DPI by the owner's feel, not measured; colours by eye). DPI preset 2: a lower
+//! value set from the Mouse tab of `ssgg-gui` (the frame `ssgg mouse dpi --preset 2` sends) slowed the pointer once the
+//! DPI button switched to it (2026-12-04, owner's feel); `ssgg mouse dpi 3200 --preset 2` from the CLI made it clearly
+//! faster (2026-12-04, owner's feel); neither value survived a replug without a save. The Dota 2 Edition `0x172E` is
+//! untested.
 
 use super::{Mouse, ZonePlace};
 use crate::devices::hid_reports::{

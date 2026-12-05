@@ -81,21 +81,22 @@ on a replug gets no box; there a change stays only after Save. Where `dpi_preset
 "Preset 2", ... buttons pick the preset a value goes to (`"preset": n`, as `ssgg mouse dpi --preset n`); the mouse's
 DPI button switches between them, and each preset keeps the mark of the value last sent to it from the tab.
 
-On a mouse with more than one LED zone, the tab shows one box per zone and an "All zones" box; zone numbers are
-those of `ssgg mouse color --zone` (1-based). Every box ticked sends one all-zone frame; otherwise
-`/api/mouse/color` gets `"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone outside
-`1..=zone_count` before anything is sent, and a failed frame answers 502 with the zones that were set before it.
-Where `capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model,
-drawn after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right column. The
-toggle carries a short label for the place (`Wheel`, `Logo`, `Left strip top`, `Front`, ...) and the zone number; a
-click on an LED toggles its box. Without known places the boxes are labelled `Zone 1`, `Zone 2`, ... The schematic
-and the boxes show the colour last sent to each zone from the tab. `ssgg` cannot read colours back from the mouse,
-so a zone never set from the tab, or one whose send failed, shows `?` (a dashed grey LED on the schematic).
-The **Save** form shows only where `can_save_settings` is true. It sends `ssgg mouse save` only when
-"The mouse keeps its current settings after unplugging" is ticked: `/api/mouse/save` refuses a request without
+On a mouse with more than one LED zone, the tab shows one box per zone and an "All zones" box; zone numbers are those
+of `ssgg mouse color --zone` (1-based). Every box ticked sends one all-zone frame; otherwise `/api/mouse/color` gets
+`"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone outside `1..=zone_count` before
+anything is sent, and a failed frame answers 502 with the zones that were set before it. Where
+`capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model, drawn
+after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right
+column. The toggle carries a short label for the place (`Wheel`, `Logo`, `Left strip top`, `Front`, ...) and the zone
+number; a click on an LED toggles its box. On a mouse whose places are known only as front, middle and rear, the
+schematic shows their order, not where the LEDs sit on the shell. Without known places the boxes are labelled `Zone
+1`, `Zone 2`, ... The schematic and the boxes show the colour last sent to each zone from the tab. `ssgg` cannot read
+colours back from the mouse, so a zone never set from the tab, or one whose send failed, shows `?` (a dashed grey LED
+on the schematic). The **Save** form shows only where `can_save_settings` is true. It sends `ssgg mouse save` only
+when "The mouse keeps its current settings after unplugging" is ticked: `/api/mouse/save` refuses a request without
 `"confirm": true`, as `ssgg mouse save` refuses without `--yes`, and refuses on a mouse without `can_save_settings`.
-Its box also clears after each save. A colour sent from the tab and then saved replaces the lighting effect stored
-by GG, which `ssgg` cannot write back; the form's hint says so.
+Its box also clears after each save. A colour sent from the tab and then saved replaces the lighting effect stored by
+GG, which `ssgg` cannot write back; the form's hint says so.
 
 `GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
 (the preset one DPI value sets, or `null`), `dpi_preset_count`, `can_keep_dpi_without_save`, `zone_count`, `zone_places` (an identifier per zone such as `wheel` or

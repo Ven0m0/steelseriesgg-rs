@@ -182,6 +182,7 @@
     }
     if (presetCount) mark(presetButtons, preset);
     dpiButtons.forEach((b) => b.addEventListener('click', () => setDpi(Number(b.dataset.value))));
+    mark(dpiButtons, null);
     dpiSet.addEventListener('click', () => setDpi(Number(dpiInput.value)));
 
     // --- polling rate ---
@@ -192,6 +193,7 @@
         const hz = POLL_RATES[i];
         if (await send('/api/mouse/poll-rate', { value: hz }, `Polling rate ${hz} Hz`)) mark(pollButtons, hz);
       });
+    mark(pollButtons, null);
     });
 
     // --- colour of every LED zone ---
@@ -220,7 +222,9 @@
         swatches[i].style.background = colour;
         swatches[i].textContent = sent[i] ? '' : '?';
         if (markers[i]) {
-          markers[i].led.setAttribute('stroke', colour || 'var(--muted)');
+          // An unknown zone gets its grey from style.css: some webviews refuse var() in an SVG attribute.
+          if (colour) markers[i].led.setAttribute('stroke', colour);
+          else markers[i].led.removeAttribute('stroke');
           markers[i].group.classList.toggle('unknown', !sent[i]);
           markers[i].group.classList.toggle('picked', box.checked);
           markers[i].leader.classList.toggle('picked', box.checked);
@@ -292,8 +296,14 @@
       zonePicker = node('div', { className: 'mz' }, parts);
       paintZones();
     }
-    async function setColor(value) {
-      const hex = live.normalizeHex(value);
+    async function setColor(raw) {
+      // A hex code only, so the zones can show what was sent.
+      const hex = live.normalizeHex(raw);
+      if (!hex) {
+        result.textContent = 'Colour not sent: type a hex code such as FF8000';
+        return false;
+      }
+      const value = hex;
       if (!zonePicker) return send('/api/mouse/color', { color: value }, `Colour ${value}`);
       const picked = zoneBoxes.filter((box) => box.checked).map((box) => Number(box.dataset.zone));
       if (picked.length === 0) {

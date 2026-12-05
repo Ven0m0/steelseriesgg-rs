@@ -118,7 +118,8 @@ pub struct MouseSpec {
     /// (2026-11-18).
     pub zone_count: u8,
     /// Where each zone sits, zone 1 first; empty where unknown. The `0x1870`'s front, middle and rear were seen one by
-    /// one (2026-11-18); no other model's places are known.
+    /// one (2026-11-18); that gives their order, not where the LEDs sit on the shell, so the Mouse tab's drawing shows
+    /// only the order there. No other model's places are known.
     pub zone_places: &'static [super::ZonePlace],
     /// The mouse runs on a battery and `ssgg mouse info` can ask for its charge (`92`, `D2` through a receiver).
     /// From the community rivalcfg-derived fork; `[EXPERIMENTAL]`, untested on hardware.

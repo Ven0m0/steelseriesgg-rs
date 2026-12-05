@@ -2244,7 +2244,26 @@ ok('the colour field follows a typed hex code, Set sends it and Off sends 000000
   m.button('Off').click();
   await settle();
   const colours = m.sent('/api/mouse/color').map((body) => body.color);
-  return picker.value === '#00ff00' && eq(colours, ['00ff00', '000000']);
+  return picker.value === '#00ff00' && eq(colours, ['00FF00', '000000']);
+});
+ok('a colour name is refused before anything is sent, so the zones always show a hex code that was sent', async () => {
+  const m = await mountMouse();
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  text.value = 'red';
+  m.button('Set colour').click();
+  await settle();
+  return m.sent('/api/mouse/color').length === 0 && m.message().includes('type a hex code');
+});
+ok('an unknown zone has no stroke attribute (its grey comes from style.css), a sent zone has its colour', async () => {
+  const places = ['wheel', 'logo', 'left-top', 'right-top', 'left-middle', 'right-middle', 'left-bottom', 'right-bottom'];
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: places } });
+  const led = (i) => m.panel.querySelectorAll('g.mz-zone')[i].querySelectorAll('path')[1];
+  const before = led(0).getAttribute('stroke') == null;
+  m.button('Set colour').click();
+  await settle();
+  const style = readGui('style.css');
+  return before && led(0).getAttribute('stroke') === '#FF8000'
+    && /\.mz-zone\.unknown\s*\.mz-led\s*\{[^}]*stroke:\s*var\(--muted\)/.test(style);
 });
 ok('with a headset and a mouse, each tab button switches the view with one handler and both tabs show', async () => {
   const page = deviceDoc();

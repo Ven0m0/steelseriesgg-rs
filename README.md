@@ -57,8 +57,8 @@ systemctl --user enable --now ssgg.service
   `ssgg` cannot write back). Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 (or 3200 on
   preset 2) or a polling rate of 125 Hz that `ssgg` sent (other values untested) and came back with its own stored
   lighting and its GG rapid-fire binding. DPI preset 2, the speed after the DPI button, works too (2026-12-04, owner's
-  feel; set from the Mouse tab of `ssgg-gui` (a later change), the frame `ssgg mouse dpi <value> --preset 2` sends).
-  Untested: the Rival 600 Dota 2 Edition (`0x172E`).
+  feel; set from the Mouse tab of `ssgg-gui`, the frame `ssgg mouse dpi <value> --preset 2` sends). Untested: the
+  Rival 600 Dota 2 Edition (`0x172E`).
 - Experimental, never run on hardware (community-fork protocol data): Aerox 3 / 5 / 9 (incl. wireless), Prime Mini /
   Prime Wireless, Rival 5: DPI, poll rate, colour, battery.
 

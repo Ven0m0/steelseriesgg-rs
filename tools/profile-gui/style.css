@@ -544,7 +544,7 @@ table.grid.rapid input.num { width: 52px; }
 .mz-zone .mz-led, .mz-zone .mz-halo { fill: none; stroke-linecap: round; }
 .mz-zone .mz-halo { stroke: transparent; }
 .mz-zone.picked .mz-halo { stroke: var(--text); }
-.mz-zone.unknown .mz-led { stroke-dasharray: 3 3; }
+.mz-zone.unknown .mz-led { stroke: var(--muted); stroke-dasharray: 3 3; }
 .mz-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 16px; align-content: start; }
 .mz-checks .mz-all { grid-column: 1 / -1; }
 .mz-all { color: var(--text); }
