@@ -2166,7 +2166,7 @@ ok('a mouse that drops DPI on a replug gets no DPI confirm box and sends DPI at 
   return boxes.length === 1 && boxes[0].textContent.includes('current settings')
     && bodies.length === 1 && !('confirm' in bodies[0]) && bodies[0].value === 800
     && m.button('800').classList.contains('active')
-    && hint.includes('only once it is saved') && !hint.includes('box clears after each DPI send')
+    && hint.includes('may be lost on unplugging unless it is saved') && !hint.includes('box clears after each DPI send')
     && unsaved.panel.textContent.includes('does not keep a DPI change');
 });
 ok('the preset buttons pick which preset a DPI value goes to, and each preset keeps its own mark', async () => {
@@ -2319,7 +2319,7 @@ ok('zone boxes show only with more than one zone; the drawing only with one know
     && [single, bare].every((m) => boxes(m) === 0 && !allZones(m))
     && eq(swatchText(boxesOnly), ['?', '?', '?']);
 }, async () => (await mountMouse()).panel.querySelectorAll('input').map((input) => input.dataset.zone ?? input.type));
-ok('every zone ticked sends one all-zone frame; some zones go as zones; the zones show what was sent', async () => {
+ok('every zone ticked sends one request without zones; some zones go as zones; the zones show what was sent', async () => {
   const m = await mountMouse();
   m.button('Set colour').click();
   await settle();
@@ -2394,7 +2394,7 @@ ok('a failed colour send marks the picked zones unknown again', async () => {
   await settle();
   return before && eq(swatchText(failing), ['?', '?', '?']) && failing.message().includes('zone(s) 1 were set before it');
 });
-ok('a mouse with one zone or none sends one all-zone frame and shows no zone boxes', async () => {
+ok('a mouse with one zone or none sends one request without zones and shows no zone boxes', async () => {
   const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
   single.button('Set colour').click();
   await settle();

@@ -78,16 +78,17 @@ from the tab. Nothing goes to `config.toml`, and the mouse's button bindings are
 flag), so there (and on a mouse no table knows) DPI is sent only when "The mouse may keep this DPI after unplugging"
 is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
 The box clears after each DPI send, also a failed one, so one tick allows one write. A mouse that drops a DPI change
-on a replug gets no box; there a change stays only after Save. Where `dpi_preset_count` is 2 or more, "Preset 1",
-"Preset 2", ... buttons pick the preset a value goes to (`"preset": n`, as `ssgg mouse dpi --preset n`); the mouse's
-DPI button switches between them, and each preset keeps the mark of the value last sent to it from the tab.
+on a replug gets no box; there a change may be lost on a replug unless it is saved. Where `dpi_preset_count` is 2 or
+more, "Preset 1", "Preset 2", ... buttons pick the preset a value goes to (`"preset": n`, as `ssgg mouse dpi --preset
+n`); the mouse's DPI button switches between them, and each preset keeps the mark of the value last sent to it from
+the tab.
 
 On a mouse with more than one LED zone, the tab shows one box per zone and an "All zones" box; zone numbers are those
-of `ssgg mouse color --zone` (1-based). Every box ticked sends one all-zone frame; otherwise `/api/mouse/color` gets
-`"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone outside `1..=zone_count` before
-anything is sent, and a failed frame answers 502 with the zones that were set before it. Where
-`capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model, drawn
-after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right
+of `ssgg mouse color --zone` (1-based). Every box ticked sends what `ssgg mouse color` sends (no `zones`, every zone);
+otherwise `/api/mouse/color` gets `"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone
+outside `1..=zone_count` before anything is sent, and a failed frame answers 502 with the zones that were set before
+it. Where `capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model,
+drawn after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right
 column. The toggle carries a short label for the place (`Wheel`, `Logo`, `Left strip top`, `Front`, ...) and the zone
 number; a click on an LED toggles its box. On a mouse whose places are known only as front, middle and rear, the
 schematic shows their order, not where the LEDs sit on the shell. Without known places the boxes are labelled `Zone
@@ -100,11 +101,12 @@ Its box also clears after each save. A colour sent from the tab and then saved r
 GG, which `ssgg` cannot write back; the form's hint says so.
 
 `GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
-(the preset one DPI value sets, or `null`), `dpi_preset_count`, `can_keep_dpi_without_save`, `zone_count`, `zone_places` (an identifier per zone such as `wheel` or
-`left-top`, or `[]` where the places are unknown) and `can_save_settings`. The tab shows the preset sentence
-only when `dpi_preset` is set, says that one value may replace every DPI stage when it is `null`, names the zone
-count and offers the zone boxes, the drawing and the Save form from these values. The page shows no text about one model (the
-test-status notice stays in `ssgg mouse`), and it never checks product IDs itself.
+(the preset one DPI value sets, or `null`), `dpi_preset_count`, `can_keep_dpi_without_save`, `zone_count`,
+`zone_places` (an identifier per zone such as `wheel` or `left-top`, or `[]` where the places are unknown) and
+`can_save_settings`. The tab shows the preset sentence only when `dpi_preset` is set or `dpi_preset_count` is 2 or
+more (then a sentence about picking the preset), says that one value may replace every DPI stage when it is `null`,
+names the zone count and offers the zone boxes, the drawing and the Save form from these values. The page shows no
+text about one model (the test-status notice stays in `ssgg mouse`), and it never checks product IDs itself.
 
 ### Device control panel (`ssgg-gui`)
 

@@ -47,8 +47,6 @@
     return el;
   }
 
-  // The preset sentence shows only on a mouse that keeps several DPI presets (capabilities.dpi_preset is a number);
-  // the stage sentence only where the server says one value replaces the DPI stages (dpi_preset is null).
   // `caps` decides each sentence: several presets the DPI button switches (dpi_preset_count), one preset a value sets
   // (dpi_preset), or stages one value replaces (dpi_preset null); whether the mouse keeps a DPI change by itself.
   function dpiHint(caps) {
@@ -65,7 +63,7 @@
     let keepLine = ' The box clears after each DPI send, also a failed one.';
     if (!keeps) {
       keepLine = caps.can_save_settings === true
-        ? ' The mouse keeps a DPI change after unplugging only once it is saved.'
+        ? ' A DPI change may be lost on unplugging unless it is saved.'
         : ' The mouse does not keep a DPI change after unplugging.';
     }
     return `The range and step depend on the model; a value outside them is refused.${presetLine}${keepLine}`;

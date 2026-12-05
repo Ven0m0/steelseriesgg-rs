@@ -173,7 +173,7 @@ struct MouseDpiBody {
 #[derive(Deserialize)]
 struct MouseColorBody {
     color: String,
-    /// LED zones, 1-based as in `ssgg mouse color --zone`; absent sets every zone with one frame.
+    /// LED zones, 1-based as in `ssgg mouse color --zone`; absent sets every zone, as `ssgg mouse color` without `--zone`.
     #[serde(default)]
     zones: Option<Vec<u8>>,
 }
