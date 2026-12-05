@@ -2,25 +2,26 @@
 //!
 //! Commands go to USB interface 0 (vendor usage page `0xFFC0`): DPI and polling rate as output reports, LED
 //! colours as feature reports (see [`Rival600DpiCommand`], [`Rival600PollRateCommand`],
-//! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is never
-//! sent. DPI 6400, 400 and 3200, 125 Hz and the LED colours sent before each replug did not survive it (seen on a
-//! `0x1724`: after DPI 6400 and two zone colours the mouse came back at 800 DPI (owner's feel) with its stored lighting
-//! effect and its GG rapid-fire binding, 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's
-//! feel) and 999 Hz, 2026-12-04, and after DPI 3200 at the same usual speed: its stored DPI); other values untested.
-//! Button mapping (`31 00`) is not implemented: in rivalcfg it rewrites all seven buttons at once and cannot keep a
-//! binding made in SteelSeries GG.
+//! [`Rival600ColorCommand`]). The save command `09 00`, which writes the running settings to on-board memory, is sent
+//! only by `ssgg mouse save --yes` ([`Rival600SaveCommand`]). Without it, DPI 6400, 400 and 3200, 125 Hz and the LED
+//! colours sent before each replug did not survive the replug (seen on a `0x1724`: after DPI 6400 and two zone colours
+//! the mouse came back at 800 DPI (owner's feel) with its stored lighting effect and its GG rapid-fire binding,
+//! 2026-11-27; after DPI 400 and 125 Hz it came back at its usual speed (owner's feel) and 999 Hz, 2026-12-04, and
+//! after DPI 3200 at the same usual speed: its stored DPI); other values untested. Button mapping (`31 00`) is not
+//! implemented: in rivalcfg it rewrites all seven buttons at once and cannot keep a binding made in SteelSeries GG.
 //!
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
 //! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
 //! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
-//! preset and back (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
+//! across a replug (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
     HidCommand, HidDeviceType, HidReportBuilder, MOUSE_REPORT_BUFFER_SIZE, Rival600ColorCommand, Rival600DpiCommand,
-    Rival600PollRateCommand,
+    Rival600PollRateCommand, Rival600SaveCommand,
 };
 use crate::devices::{Device, DeviceInfo, DeviceType, product_ids::*};
 use crate::rgb::Color;
@@ -47,6 +48,10 @@ const POLL_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
 pub struct Rival600Model {
     pub product_id: u16,
     pub notice: &'static str,
+    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`.
+    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 did not survive a replug without `ssgg mouse save`
+    /// (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation stays (`[EXPERIMENTAL]`).
+    pub can_keep_dpi_without_save: bool,
 }
 
 /// Every product ID served by [`Rival600Mouse`]. A new variant is a new row here, not a new code branch.
@@ -54,15 +59,17 @@ pub const MODELS: &[Rival600Model] = &[
     Rival600Model {
         product_id: RIVAL_600,
         notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
-                 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8). ssgg sends no save command: after a \
-                 replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz that ssgg sent (other \
-                 values untested) and came back with its own stored lighting.",
+                 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. Without \
+                 the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz \
+                 that ssgg sent (other values untested) and came back with its own stored lighting.",
+        can_keep_dpi_without_save: false,
     },
     Rival600Model {
         product_id: RIVAL_600_DOTA_2,
         notice: "[EXPERIMENTAL] Rival 600 Dota 2 Edition: the commands come from rivalcfg and were tested only on the \
-                 Rival 600 (0x1724). ssgg sends no save command; whether this mouse keeps a setting after unplugging \
-                 is untested.",
+                 Rival 600 (0x1724). Whether this mouse keeps a setting after unplugging, with or without \
+                 `ssgg mouse save --yes`, is untested.",
+        can_keep_dpi_without_save: true,
     },
 ];
 
@@ -206,6 +213,11 @@ impl Mouse for Rival600Mouse {
     fn battery_level(&mut self) -> Result<Option<u8>> {
         Ok(None)
     }
+
+    /// Sends rivalcfg's save command `09 00`. Confirmed on `0x1724` (2026-12-04).
+    fn save_settings(&mut self) -> Result<()> {
+        self.send(Rival600SaveCommand, false)
+    }
 }
 
 #[cfg(test)]
@@ -250,6 +262,11 @@ mod tests {
         }
         assert!(poll_rate_command(2000).is_err());
         assert!(Rival600PollRateCommand { code: 0 }.validate().is_err());
+    }
+
+    #[test]
+    fn save_matches_rivalcfg() {
+        assert_eq!(bytes(&Rival600SaveCommand), [0x00, 0x09, 0x00]);
     }
 
     #[test]
@@ -329,6 +346,17 @@ mod tests {
             modern.can_read_firmware(),
             "a wired-only Modern model asks for its firmware"
         );
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            assert!(protocol_for(pid).expect("Rival 600").can_save_settings(), "{pid:#06x}");
+        }
+        for (pid, keeps) in [(RIVAL_600, false), (RIVAL_600_DOTA_2, true)] {
+            assert_eq!(
+                protocol_for(pid).expect("Rival 600").can_keep_dpi_without_save(),
+                keeps,
+                "{pid:#06x}: only the tested 0x1724 drops the DPI confirmation"
+            );
+        }
+        assert!(!modern.can_save_settings(), "the Modern-family save is not implemented");
     }
 
     #[test]
@@ -349,6 +377,7 @@ mod tests {
             CommandCode::Rival600Dpi,
             CommandCode::Rival600PollRate,
             CommandCode::Rival600Color,
+            CommandCode::Rival600Save,
         ] {
             assert!(code.to_string().ends_with("_EXPERIMENTAL"));
         }

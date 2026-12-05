@@ -24,7 +24,7 @@ use steelseries_gg::config::Config;
 use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::nova7::HARDWARE_CONFIRMED;
 use steelseries_gg::devices::keyboards::Keyboard;
-use steelseries_gg::devices::mice::{PollRateReadback, SettingAck, protocol_for as mouse_protocol_for};
+use steelseries_gg::devices::mice::{MouseProtocol, PollRateReadback, SettingAck, protocol_for as mouse_protocol_for};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType, KeyAddress, KeyId,
     diagnostics::{init_global_diagnostics, with_global_diagnostics},
@@ -478,15 +478,29 @@ fn save_headset_setting(what: &str, update: impl FnOnce(&mut Config)) -> Result<
     Ok(())
 }
 
-/// A DPI change may be stored on the mouse (a wired Rival 3 Gen 2 keeps it after unplugging, and the stages it
-/// replaces cannot be read back first; a Rival 600 `0x1724` did not keep 6400, 400 or 3200), so it is sent only with
-/// `--yes`; checked before any mouse is looked up.
-fn require_dpi_yes(action: &MouseAction) -> Result<()> {
+/// A save to on-board memory is sent only with `--yes`. Checked before any mouse is looked up.
+fn require_save_yes(action: &MouseAction) -> Result<()> {
     match action {
-        MouseAction::Dpi { yes: false, .. } => Err(Error::InvalidConfig(
-            "a DPI change may be stored on the mouse: a wired Rival 3 Gen 2 keeps it after unplugging, in place of \
-             the stages it had, which cannot be read back first; a Rival 600 (0x1724) did not keep 6400, \
-             400 or 3200 after a replug (other models untested). Nothing was sent; pass --yes to send it"
+        MouseAction::Save { yes: false } => Err(Error::InvalidConfig(
+            "saving writes the mouse's running settings to its on-board memory, including the DPI and polling rate \
+             sent since it was plugged in; if ssgg sent a colour, the save replaces the lighting effect stored by GG, \
+             which ssgg cannot write back. Nothing was sent; pass --yes to save"
+                .to_string(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// On a mouse that keeps a DPI change with no save command (`can_keep_dpi_without_save`, and on a mouse no table
+/// knows), a DPI change replaces stored settings that cannot be read back first, so it is sent only with `--yes`.
+/// Checked after the mouse is looked up and before anything is sent.
+fn require_dpi_yes(action: &MouseAction, protocol: Option<MouseProtocol>) -> Result<()> {
+    let keeps_dpi = protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save());
+    match action {
+        MouseAction::Dpi { yes: false, .. } if keeps_dpi => Err(Error::InvalidConfig(
+            "this mouse may store a DPI change with no save command: a wired Rival 3 Gen 2 keeps it after \
+             unplugging, in place of the stages it had, which cannot be read back first (other models untested). \
+             Nothing was sent; pass --yes to send it"
                 .to_string(),
         )),
         _ => Ok(()),
@@ -494,13 +508,14 @@ fn require_dpi_yes(action: &MouseAction) -> Result<()> {
 }
 
 fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
-    require_dpi_yes(&action)?;
+    require_save_yes(&action)?;
     let mouse_info = manager
         .first_device_of_type(DeviceType::Mouse)
         .ok_or_else(|| Error::Other("No supported mouse found".to_string()))?;
 
     println!("Using mouse: {}", mouse_info.name);
     let protocol = mouse_protocol_for(mouse_info.product_id);
+    require_dpi_yes(&action, protocol)?;
     if let Some(protocol) = protocol {
         eprintln!("{}", protocol.notice().yellow());
     }
@@ -545,6 +560,17 @@ fn cmd_mouse(manager: &DeviceManager, action: MouseAction) -> Result<()> {
             let zones = protocol.map_or(0, |protocol| protocol.zone_count());
             mouse.set_zone_color(zone_index(zone, zones)?, require_color(&color)?)?;
             println!("Colour request sent for zone {zone} of {zones} ({color}).");
+        }
+        MouseAction::Save { .. } => {
+            // The capability is checked before anything is sent.
+            if !protocol.is_some_and(|protocol| protocol.can_save_settings()) {
+                return Err(Error::InvalidConfig(format!(
+                    "saving the settings to on-board memory is not supported on {}; nothing was sent",
+                    mouse_info.name
+                )));
+            }
+            mouse.save_settings()?;
+            println!("Save request sent: the mouse writes its running settings to on-board memory.");
         }
         MouseAction::Info { poll_rate } => {
             println!("Model: {}", mouse_info.name);
@@ -1342,17 +1368,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mouse_dpi_change_is_refused_without_yes() {
+    fn a_mouse_dpi_change_needs_yes_only_where_the_mouse_keeps_it() {
+        use steelseries_gg::devices::product_ids::{RIVAL_3_GEN_2, RIVAL_600, RIVAL_600_DOTA_2};
         let dpi = |yes| MouseAction::Dpi {
             values: vec![400, 800],
             active: 1,
             yes,
         };
-        let err = require_dpi_yes(&dpi(false)).unwrap_err().to_string();
+        let keeps = mouse_protocol_for(RIVAL_3_GEN_2);
+        let err = require_dpi_yes(&dpi(false), keeps).unwrap_err().to_string();
         assert!(err.contains("pass --yes") && err.contains("Nothing was sent"), "{err}");
-        assert!(require_dpi_yes(&dpi(true)).is_ok());
-        assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }).is_ok());
-        assert!(require_dpi_yes(&MouseAction::Status).is_ok());
+        assert!(
+            require_dpi_yes(&dpi(false), None).is_err(),
+            "an unknown mouse needs --yes too"
+        );
+        assert!(require_dpi_yes(&dpi(true), keeps).is_ok());
+        assert!(
+            require_dpi_yes(&dpi(false), mouse_protocol_for(RIVAL_600)).is_ok(),
+            "a mouse that drops DPI on a replug needs no --yes; its save has its own"
+        );
+        assert!(
+            require_dpi_yes(&dpi(false), mouse_protocol_for(RIVAL_600_DOTA_2)).is_err(),
+            "an untested model keeps the confirmation"
+        );
+        assert!(require_dpi_yes(&MouseAction::PollRate { hz: 125 }, keeps).is_ok());
+        assert!(require_save_yes(&MouseAction::Status).is_ok());
+        let err = require_save_yes(&MouseAction::Save { yes: false })
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("pass --yes") && err.contains("Nothing was sent"), "{err}");
+        assert!(require_save_yes(&MouseAction::Save { yes: true }).is_ok());
     }
 
     #[test]

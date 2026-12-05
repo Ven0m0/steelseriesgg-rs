@@ -790,11 +790,12 @@ pub(crate) enum MouseAction {
     /// Show the battery level of a wireless model
     Status,
 
-    /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2
-    /// and on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100
-    /// to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4,
-    /// the second active). Needs --yes: a wired Rival 3 Gen 2 keeps them after unplugging, in place of the stages it
-    /// had, which cannot be read back first (a Rival 600 `0x1724` did not keep 6400, 400 or 3200 after a replug)
+    /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2 and
+    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100 to
+    /// 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4, the
+    /// second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired Rival 3 Gen 2
+    /// keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival 600 `0x1724`
+    /// needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
         /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
@@ -805,9 +806,9 @@ pub(crate) enum MouseAction {
         #[arg(long, value_name = "N", default_value_t = 1)]
         active: u8,
 
-        /// Confirm the change: the mouse may store it (a wired Rival 3 Gen 2 keeps it after unplugging, a Rival 600
-        /// `0x1724` did not keep 6400, 400 or 3200 after a replug; other models untested), and the stages it replaces
-        /// cannot be read back first
+        /// Confirm the change on a mouse that may store it with no save command (a wired Rival 3 Gen 2 keeps it after
+        /// unplugging; other models of its family untested); the stages it replaces cannot be read back first. Not
+        /// needed on a Rival 600 `0x1724`
         #[arg(long)]
         yes: bool,
     },
@@ -837,6 +838,16 @@ pub(crate) enum MouseAction {
         /// Also read the polling rate back from the mouse (EXPERIMENTAL except 1000 and 125 Hz on a Rival 3 Gen 2)
         #[arg(long)]
         poll_rate: bool,
+    },
+
+    /// Write the mouse's running settings to its on-board memory (rivalcfg's save), so they survive unplugging (Rival
+    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI preset 1, polling rates 500 and 1000 Hz and one colour on
+    /// all LEDs (a saved colour replaces the lighting effect set in GG); DPI preset 2 untested; EXPERIMENTAL on the
+    /// Dota 2 Edition. Needs --yes
+    Save {
+        /// Confirm the write to the mouse's on-board memory
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -1484,7 +1495,20 @@ mod tests {
                 action: MouseAction::Dpi { ref values, active: 1, yes: true }
             } if values == &[800]
         ));
-        assert!(Cli::try_parse_from(["ssgg", "mouse", "save"]).is_err());
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "save"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Save { yes: false }
+            }
+        ));
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "save", "--yes"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Save { yes: true }
+            }
+        ));
         assert!(Cli::try_parse_from(["ssgg", "pollrate", "mouse", "1000"]).is_ok());
     }
 

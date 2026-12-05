@@ -172,6 +172,10 @@ pub enum CommandCode {
     /// to [`CommandCode::OnboardPayloadPush`]. From rivalcfg's `rival600` profile. Confirmed on `0x1724` for all
     /// eight LEDs and for each LED alone (Linux, 2026-11-25 to 12-04); [EXPERIMENTAL] on `0x172E`.
     Rival600Color = 0xF8,
+    /// Rival 600 save to on-board memory, see [`Rival600SaveCommand`]. A tag, never a wire byte: the wire opcode 0x09
+    /// belongs to [`CommandCode::Apply`]. From rivalcfg's `rival600` profile (`save_command`). Confirmed on `0x1724`
+    /// (Linux, 2026-12-04); [EXPERIMENTAL] on `0x172E`.
+    Rival600Save = 0xFD,
     /// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, see [`Apex3Command`]. A tag, never a wire byte: the frames use
     /// `0x0B` (colours) and `0x0A` (brightness). From GG's decrypted device spec, never sent on hardware.
     Apex3Lighting = 0xF5,
@@ -271,6 +275,7 @@ impl fmt::Display for CommandCode {
             CommandCode::Rival600Dpi => write!(f, "RIVAL600_DPI_EXPERIMENTAL"),
             CommandCode::Rival600PollRate => write!(f, "RIVAL600_POLL_RATE_EXPERIMENTAL"),
             CommandCode::Rival600Color => write!(f, "RIVAL600_COLOR_EXPERIMENTAL"),
+            CommandCode::Rival600Save => write!(f, "RIVAL600_SAVE_EXPERIMENTAL"),
             CommandCode::Apex3Lighting => write!(f, "APEX_3_LIGHTING_EXPERIMENTAL"),
             CommandCode::AnalogKeys => write!(f, "ANALOG_KEYS_EXPERIMENTAL"),
             CommandCode::Gen3ProfileRead => write!(f, "GEN3_PROFILE_READ"),
@@ -2859,11 +2864,11 @@ impl HidCommand for MouseColorCommand {
     }
 }
 
-/// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2;
-/// `code` is `dpi / 100 - 1` (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and
-/// its test vectors. Preset 1 confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the
-/// pointer speed; after a replug the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); [EXPERIMENTAL] for
-/// preset 2 and on `0x172E`.
+/// Rival 600 DPI preset, output report `00 03 00 <preset> <code> 00 42`. `preset` is 1 or 2; `code` is `dpi / 100 - 1`
+/// (100 to 12000 DPI = 0x00 to 0x77). Source: rivalcfg 4.17.0 `rival600` profile and its test vectors. Preset 1
+/// confirmed on `0x1724` (Linux, 2026-11-25/27: 400, 3200, 800 and 6400 DPI changed the pointer speed; after a replug
+/// without the save the mouse kept none of 6400, 400 and 3200, 2026-11-27 and 12-04); [EXPERIMENTAL] for preset 2 and
+/// on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600DpiCommand {
     pub preset: u8,
@@ -2909,10 +2914,10 @@ impl HidCommand for Rival600DpiCommand {
     }
 }
 
-/// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg
-/// 4.17.0 `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25/27: 125, 250, 500 and
-/// 1000 Hz measured as 125, 250, 500 and 997-1000 Hz movement reports; 125 Hz not kept after a replug, 2026-12-04);
-/// [EXPERIMENTAL] on `0x172E`.
+/// Rival 600 polling rate, output report `00 04 00 <code>`, code 4 to 1 for 125 to 1000 Hz. Source: rivalcfg 4.17.0
+/// `rival600` profile and its test vectors. Confirmed on `0x1724` (Linux, 2026-11-25/27: 125, 250, 500 and 1000 Hz
+/// measured as 125, 250, 500 and 997-1000 Hz movement reports; 125 Hz not kept after a replug without the save,
+/// 2026-12-04); [EXPERIMENTAL] on `0x172E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rival600PollRateCommand {
     pub code: u8,
@@ -2946,6 +2951,41 @@ impl HidCommand for Rival600PollRateCommand {
 
     fn description(&self) -> String {
         format!("Rival 600 polling rate code {}", self.code)
+    }
+}
+
+/// Rival 600 save, output report `00 09 00`: the mouse writes its running settings to on-board memory, so they survive
+/// a replug. A persistent write: `ssgg mouse save` sends it only with `--yes`. Source: rivalcfg 4.17.0 `rival600`
+/// profile (`save_command`, an output report `09 00`), which sends it once after applying the settings of a run unless
+/// `--no-save` is given. Confirmed on `0x1724` (Linux, 2026-12-04: a faster DPI after `dpi 1600` (owner's feel; DPI not
+/// measured) and 500 Hz (median gap 2.00 ms) survived a replug after the save, and the GG lighting effect and
+/// rapid-fire binding stayed); a steady blue sent by ssgg and saved also survived a replug, in place of the GG lighting
+/// effect, and the rapid-fire binding stayed; DPI preset 2 untested; [EXPERIMENTAL] on `0x172E`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rival600SaveCommand;
+
+impl Rival600SaveCommand {
+    const LEN: usize = 3;
+}
+
+impl HidCommand for Rival600SaveCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::Rival600Save
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
+        check_report_buffer(buffer, Self::LEN)?;
+        buffer[..Self::LEN].copy_from_slice(&[0x00, 0x09, 0x00]);
+        Ok(Self::LEN)
+    }
+
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        "Rival 600 save to on-board memory".to_string()
     }
 }
 
