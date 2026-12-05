@@ -13,10 +13,15 @@
 //! Confirmed on a Rival 600 `0x1724`, Linux (owner present): DPI preset 1 at 400, 3200 and 800 changed the pointer
 //! speed (2026-11-25), 6400 too (2026-11-27); polling rate 125, 250, 500 and 1000 Hz measured as 125, 250, 500 and
 //! 997-1000 Hz movement reports (2026-11-25 and 27); a steady colour lit all eight LEDs (2026-11-25), and one LED on
-//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7
-//! in rivalcfg's order (2026-12-04); the DPI value applies to preset 1 only, the DPI button switches to the other
-//! preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a steady colour
-//! across a replug (2026-12-04). A frame for preset 2 and the Dota 2 Edition `0x172E` are untested.
+//! its own lit only that LED, zone 1 the wheel and zone 8 the right strip's bottom LED (2026-11-27), zones 2 to 7 in
+//! rivalcfg's order (2026-12-04); without `--preset` the DPI value applies to preset 1 only, the DPI button switches to
+//! the other preset and back (2026-12-04); `ssgg mouse save --yes` kept a faster DPI (owner's feel), 500 Hz and a
+//! steady colour across a replug (2026-12-04); later both DPI presets and colours per zone, saved from the Mouse tab of
+//! `ssgg-gui` (a later change), also stayed (2026-12-04; DPI by the owner's feel, not measured; colours by eye). DPI
+//! preset 2: a lower value set from the Mouse tab of `ssgg-gui` (a later change; the frame `ssgg mouse dpi --preset 2`
+//! sends) slowed the pointer once the DPI button switched to it (2026-12-04, owner's feel); `ssgg mouse dpi 3200
+//! --preset 2` from the CLI made it clearly faster (2026-12-04, owner's feel); neither value survived a replug without
+//! a save. The Dota 2 Edition `0x172E` is untested.
 
 use super::Mouse;
 use crate::devices::hid_reports::{
@@ -38,8 +43,10 @@ const READ_TIMEOUT_MS: i32 = 200;
 const DPI_MIN: u16 = 100;
 const DPI_MAX: u16 = 12000;
 const DPI_STEP: u16 = 100;
-/// Preset that `ssgg mouse dpi` sets: rivalcfg's `sensitivity1`.
+/// Preset that `ssgg mouse dpi` sets without `--preset`: rivalcfg's `sensitivity1`.
 pub const DPI_PRESET: u8 = 1;
+/// Presets the DPI button switches between: rivalcfg's `sensitivity1` and `sensitivity2`.
+pub const DPI_PRESET_COUNT: u8 = 2;
 /// Polling rates in Hz and their codes.
 const POLL_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
 
@@ -49,8 +56,9 @@ pub struct Rival600Model {
     pub product_id: u16,
     pub notice: &'static str,
     /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`.
-    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 did not survive a replug without `ssgg mouse save`
-    /// (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation stays (`[EXPERIMENTAL]`).
+    /// `false` on the `0x1724`: DPI 6400, 400 and 3200 on preset 1 and 3200 on preset 2 did not survive a replug
+    /// without `ssgg mouse save` (2026-11-27 and 2026-12-04). `true` where nobody has tested it, so the confirmation
+    /// stays (`[EXPERIMENTAL]`).
     pub can_keep_dpi_without_save: bool,
 }
 
@@ -58,10 +66,11 @@ pub struct Rival600Model {
 pub const MODELS: &[Rival600Model] = &[
     Rival600Model {
         product_id: RIVAL_600,
-        notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI preset 1, polling rate 125 to 1000 \
-                 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. Without \
-                 the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 or a polling rate of 125 Hz \
-                 that ssgg sent (other values untested) and came back with its own stored lighting.",
+        notice: "Rival 600 commands come from rivalcfg. Confirmed on hardware: DPI presets 1 and 2, polling rate 125 \
+                 to 1000 Hz, colour of all LEDs and of each LED alone (--zone 1 to 8), and `ssgg mouse save --yes`. \
+                 Without the save, after a replug the mouse did not keep DPI 6400, 400 or 3200 on preset 1, 3200 on \
+                 preset 2 or a polling rate of 125 Hz that ssgg sent (other values untested) and came back with its \
+                 own stored lighting.",
         can_keep_dpi_without_save: false,
     },
     Rival600Model {
@@ -78,6 +87,17 @@ pub fn model_for(product_id: u16) -> Option<&'static Rival600Model> {
 }
 
 pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
+    dpi_preset_command(DPI_PRESET, dpi)
+}
+
+/// The DPI frame for one preset (1 or 2), byte-identical to rivalcfg's `sensitivity1` / `sensitivity2`. Preset 2
+/// confirmed on `0x1724` (2026-12-04, owner's feel); `[EXPERIMENTAL]` on `0x172E`.
+pub fn dpi_preset_command(preset: u8, dpi: u16) -> Result<Rival600DpiCommand> {
+    if !(1..=DPI_PRESET_COUNT).contains(&preset) {
+        return Err(Error::InvalidConfig(format!(
+            "DPI preset {preset} is out of range: this mouse has presets 1 to {DPI_PRESET_COUNT}"
+        )));
+    }
     if !(DPI_MIN..=DPI_MAX).contains(&dpi) || !dpi.is_multiple_of(DPI_STEP) {
         return Err(Error::InvalidConfig(format!(
             "{dpi} DPI is not supported: {DPI_MIN} to {DPI_MAX} in steps of {DPI_STEP}"
@@ -85,10 +105,7 @@ pub fn dpi_command(dpi: u16) -> Result<Rival600DpiCommand> {
     }
     let code = u8::try_from(dpi / DPI_STEP - 1)
         .map_err(|_| Error::InvalidConfig(format!("{dpi} DPI does not fit the Rival 600 DPI code")))?;
-    Ok(Rival600DpiCommand {
-        preset: DPI_PRESET,
-        code,
-    })
+    Ok(Rival600DpiCommand { preset, code })
 }
 
 pub fn poll_rate_command(hz: u16) -> Result<Rival600PollRateCommand> {
@@ -190,6 +207,12 @@ impl Mouse for Rival600Mouse {
         self.send(command, false)
     }
 
+    /// Confirmed on `0x1724`: preset 1 on 2026-11-25, preset 2 on 2026-12-04; `[EXPERIMENTAL]` on `0x172E`.
+    fn set_dpi_preset(&mut self, preset: u8, dpi: u16) -> Result<()> {
+        let command = dpi_preset_command(preset, dpi)?;
+        self.send(command, false)
+    }
+
     fn set_poll_rate(&mut self, hz: u16) -> Result<()> {
         let command = poll_rate_command(hz)?;
         self.send(command, false)
@@ -245,6 +268,29 @@ mod tests {
         for dpi in [0, 50, 150, 12100] {
             assert!(dpi_command(dpi).is_err(), "{dpi}");
         }
+    }
+
+    #[test]
+    fn each_preset_gets_its_own_frame() {
+        // rivalcfg 4.17.0 `test_set_sensitivity2` vectors (after its report-type byte): `00 03 00 02 <code> 00 42`.
+        for (dpi, code) in [(100, 0x00), (200, 0x01), (1000, 0x09), (12000, 0x77)] {
+            assert_eq!(
+                bytes(&dpi_preset_command(2, dpi).unwrap()),
+                [0x00, 0x03, 0x00, 0x02, code, 0x00, 0x42],
+                "{dpi}"
+            );
+        }
+        assert_eq!(
+            bytes(&dpi_preset_command(1, 1600).unwrap()),
+            bytes(&dpi_command(1600).unwrap())
+        );
+        for preset in [0, 3] {
+            assert!(
+                matches!(dpi_preset_command(preset, 800), Err(Error::InvalidConfig(_))),
+                "{preset}"
+            );
+        }
+        assert!(dpi_preset_command(2, 150).is_err());
     }
 
     #[test]
@@ -357,6 +403,18 @@ mod tests {
             );
         }
         assert!(!modern.can_save_settings(), "the Modern-family save is not implemented");
+        for pid in [RIVAL_600, RIVAL_600_DOTA_2] {
+            assert_eq!(
+                protocol_for(pid).expect("Rival 600").dpi_preset_count(),
+                2,
+                "{pid:#06x}"
+            );
+        }
+        assert_eq!(
+            modern.dpi_preset_count(),
+            0,
+            "the Modern family sets DPI stages, not presets"
+        );
     }
 
     #[test]

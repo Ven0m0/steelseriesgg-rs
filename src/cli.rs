@@ -791,20 +791,25 @@ pub(crate) enum MouseAction {
     Status,
 
     /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2 and
-    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1; range and step depend on the model, e.g. 100 to
-    /// 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active, and 4, the
-    /// second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired Rival 3 Gen 2
-    /// keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival 600 `0x1724`
-    /// needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
+    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1 without --preset; range and step depend on the model,
+    /// e.g. 100 to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active,
+    /// and 4, the second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired
+    /// Rival 3 Gen 2 keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival
+    /// 600 `0x1724` needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
     Dpi {
         /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
-        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1
+        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1 without --preset
         #[arg(value_name = "DPI", required = true, num_args = 1..=5)]
         values: Vec<u16>,
 
         /// Stage the mouse starts on, 1-based
         #[arg(long, value_name = "N", default_value_t = 1)]
         active: u8,
+
+        /// Set only this DPI preset, 1-based, on a mouse whose DPI button switches between presets (Rival 600: 1 or
+        /// 2, both tested on a Rival 600 `0x1724`). Without it, one value sets preset 1 there
+        #[arg(long, value_name = "N", conflicts_with = "active")]
+        preset: Option<u8>,
 
         /// Confirm the change on a mouse that may store it with no save command (a wired Rival 3 Gen 2 keeps it after
         /// unplugging; other models of its family untested); the stages it replaces cannot be read back first. Not
@@ -841,8 +846,8 @@ pub(crate) enum MouseAction {
     },
 
     /// Write the mouse's running settings to its on-board memory (rivalcfg's save), so they survive unplugging (Rival
-    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI preset 1, polling rates 500 and 1000 Hz and one colour on
-    /// all LEDs (a saved colour replaces the lighting effect set in GG); DPI preset 2 untested; EXPERIMENTAL on the
+    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI presets 1 and 2, polling rates 500 and 1000 Hz, one colour
+    /// on all LEDs and colours per zone (a saved colour replaces the lighting effect set in GG); EXPERIMENTAL on the
     /// Dota 2 Edition. Needs --yes
     Save {
         /// Confirm the write to the mouse's on-board memory
@@ -1485,16 +1490,24 @@ mod tests {
         assert!(matches!(
             parsed.command,
             Commands::Mouse {
-                action: MouseAction::Dpi { ref values, active: 1, yes: false }
+                action: MouseAction::Dpi { ref values, active: 1, preset: None, yes: false }
             } if values == &[800]
         ));
         let parsed = Cli::try_parse_from(["ssgg", "mouse", "dpi", "--yes", "800"]).unwrap();
         assert!(matches!(
             parsed.command,
             Commands::Mouse {
-                action: MouseAction::Dpi { ref values, active: 1, yes: true }
+                action: MouseAction::Dpi { ref values, active: 1, preset: None, yes: true }
             } if values == &[800]
         ));
+        let parsed = Cli::try_parse_from(["ssgg", "mouse", "dpi", "1600", "--preset", "2"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Mouse {
+                action: MouseAction::Dpi { ref values, preset: Some(2), .. }
+            } if values == &[1600]
+        ));
+        assert!(Cli::try_parse_from(["ssgg", "mouse", "dpi", "800", "--preset", "2", "--active", "1"]).is_err());
         let parsed = Cli::try_parse_from(["ssgg", "mouse", "save"]).unwrap();
         assert!(matches!(
             parsed.command,
