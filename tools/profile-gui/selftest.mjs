@@ -2225,6 +2225,11 @@ ok('a DPI that is not a positive whole number is refused before anything is sent
   }
   return sent === 0 && m.message().includes('whole number');
 });
+ok('the DPI value and polling-rate buttons read as toggles from the start, none pressed', async () => {
+  const m = await mountMouse();
+  const texts = ['400', '800', '1600', '3200', '125 Hz', '250 Hz', '500 Hz', '1000 Hz'];
+  return texts.every((text) => m.button(text).getAttribute('aria-pressed') === 'false');
+});
 ok('a polling-rate button sends its rate and marks only itself', async () => {
   const m = await mountMouse();
   m.button('500 Hz').click();

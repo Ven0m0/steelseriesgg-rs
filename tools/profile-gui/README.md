@@ -68,14 +68,15 @@ Running the tab while `ssgg daemon` also polls the headset is untested.
 
 ### Mouse tab (`ssgg-gui`)
 
-When `ssgg-gui` also opens the first mouse (as `ssgg mouse` picks it) and supports it, a **Mouse** tab appears in
-the header. The mouse tab (`mouse.js`) sets the DPI (quick values or any value, and on a mouse with several presets the preset it goes to), the polling rate and one LED colour for
-every zone or for the zones picked through `/api/mouse/*`, saves the settings on a mouse that can, and shows the battery of a
-wireless model. **`[EXPERIMENTAL]`**: the calls are the ones `ssgg mouse` sends. The tab reads no setting back from
-the mouse, so a value is marked only after it was set from the tab. Nothing goes to `config.toml`, and the mouse's
-button bindings are never changed. A mouse with `can_keep_dpi_without_save` keeps a DPI change after unplugging, so
-there (and on a mouse no table knows) DPI is sent only when "The mouse may keep this DPI after unplugging" is
-ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
+When `ssgg-gui` also opens the first mouse (as `ssgg mouse` picks it) and supports it, a **Mouse** tab appears in the
+header. The mouse tab (`mouse.js`) sets the DPI (quick values or any value, and on a mouse with several presets the
+preset it goes to), the polling rate and one LED colour for every zone or for the zones picked through `/api/mouse/*`,
+saves the settings on a mouse that can, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are
+the ones `ssgg mouse` sends. The tab reads no setting back from the mouse, so a value is marked only after it was set
+from the tab. Nothing goes to `config.toml`, and the mouse's button bindings are never changed. A mouse with
+`can_keep_dpi_without_save` may keep a DPI change after unplugging (seen on one model, assumed on the others with the
+flag), so there (and on a mouse no table knows) DPI is sent only when "The mouse may keep this DPI after unplugging"
+is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
 The box clears after each DPI send, also a failed one, so one tick allows one write. A mouse that drops a DPI change
 on a replug gets no box; there a change stays only after Save. Where `dpi_preset_count` is 2 or more, "Preset 1",
 "Preset 2", ... buttons pick the preset a value goes to (`"preset": n`, as `ssgg mouse dpi --preset n`); the mouse's

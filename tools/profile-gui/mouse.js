@@ -193,8 +193,8 @@
         const hz = POLL_RATES[i];
         if (await send('/api/mouse/poll-rate', { value: hz }, `Polling rate ${hz} Hz`)) mark(pollButtons, hz);
       });
-    mark(pollButtons, null);
     });
+    mark(pollButtons, null);
 
     // --- colour of every LED zone ---
     const colorPick = node('input', { type: 'color', value: '#ff8000', ariaLabel: 'LED colour' });
@@ -314,7 +314,7 @@
       const ok = all
         ? await send('/api/mouse/color', { color: value }, `Colour ${value}`)
         : await send('/api/mouse/color', { color: value, zones: picked }, `Colour ${value} on zone${picked.length > 1 ? 's' : ''} ${picked.join(', ')}`);
-      for (const zone of picked) sent[zone - 1] = ok && hex ? hex : null;
+      for (const zone of picked) sent[zone - 1] = ok ? hex : null;
       paintZones();
       return ok;
     }

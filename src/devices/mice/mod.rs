@@ -199,7 +199,8 @@ impl MouseProtocol {
     /// Where each LED zone sits, in zone order (zone 1 first), or an empty list where the places are not known; then
     /// the Mouse tab shows numbered zones without a mouse outline. Seen zone by zone on the Rival 600 `0x1724`
     /// (2026-11-27 and 2026-12-04; `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`) and on the wired Rival 3 Gen 2
-    /// `0x1870` (2026-11-18); empty on the other models.
+    /// `0x1870` (2026-11-18; there only the zones' order, front to rear, not where the LEDs sit); empty on the other
+    /// models.
     pub fn zone_places(&self) -> &'static [ZonePlace] {
         match self {
             Self::Modern(model) => model.spec.zone_places,

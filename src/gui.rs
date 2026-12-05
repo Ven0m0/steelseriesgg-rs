@@ -14,11 +14,10 @@
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
 //!
 //! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing goes to `config.toml`. A mouse with
-//! `can_keep_dpi_without_save` keeps a DPI change after unplugging, so there a DPI call needs `confirm`, as
-//! `ssgg mouse dpi` needs `--yes`; the save call
-//! writes the running settings to the mouse's on-board memory, so it needs `confirm` too, as `ssgg mouse save` needs
-//! `--yes`, and it is refused on a mouse without `can_save_settings`. What the page learns about the model are
-//! behaviour properties (`capabilities`), never text about one model.
+//! `can_keep_dpi_without_save` may keep a DPI change after unplugging, so there a DPI call needs `confirm`, as `ssgg
+//! mouse dpi` needs `--yes`; the save call writes the running settings to the mouse's on-board memory, so it needs
+//! `confirm` too, as `ssgg mouse save` needs `--yes`, and it is refused on a mouse without `can_save_settings`. What
+//! the page learns about the model are behaviour properties (`capabilities`), never text about one model.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
