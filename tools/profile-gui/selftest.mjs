@@ -2366,6 +2366,7 @@ ok('the schematic names each zone by its place, puts its toggle on its side and 
     && eq(side(rival, 'right'), ['Zone 4: Right strip top', 'Zone 6: Right strip middle', 'Zone 8: Right strip bottom', 'Zone 2: Logo'])
     && rival.panel.querySelectorAll('polyline').length === 8 && rival.panel.querySelectorAll('g.mz-zone').length === 8
     && eq(labels(strip), ['Zone 1: Front', 'Zone 2: Middle', 'Zone 3: Rear'])
+    && strip.panel.textContent.includes('shows the order of the zones') && !rival.panel.textContent.includes('shows the order of the zones')
     && strip.panel.querySelectorAll('polyline').length === 3
     && eq(labels(plain), ['Zone 1', 'Zone 2', 'Zone 3']) && plain.panel.querySelectorAll('polyline').length === 0
     && rival.panel.textContent.includes('Right strip middle') && !/Rival|0x17/.test(rival.panel.querySelectorAll('div').filter((d) => d.className === 'mz-schematic')[0].textContent);

@@ -1,13 +1,13 @@
-// Mouse tab: DPI, polling rate, LED colour (every zone or the zones picked), save to on-board memory and, on a wireless model,
-// battery. Like headset.js it appears only when `ssgg-gui` served the page and opened a supported mouse. Plain script
-// (not a module) for the same reason app.js is. The tab reads no setting back from the mouse, so nothing is marked
-// until a value is set from this tab. A mouse may keep a DPI change after unplugging, so DPI is sent only with its
-// confirm box ticked (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). The save has its
-// own confirm box (as `ssgg mouse save --yes`) and shows only where `capabilities.can_save_settings` is true. The zone
-// drawing places its markers from `capabilities.zone_places` (identifiers, no text) and shows the colours sent from
-// this tab, since ssgg cannot read colours back from a mouse. What the tab says about one model comes from the
-// server's `capabilities` (DPI preset, zone count, zone places, save), never from product ID checks or per-model
-// text.
+// Mouse tab: DPI, polling rate, LED colour (every zone or the zones picked), save to on-board memory and, on a wireless
+// model, battery. Like headset.js it appears only when `ssgg-gui` served the page and opened a supported mouse. Plain
+// script (not a module) for the same reason app.js is. The tab reads no setting back from the mouse, so nothing is
+// marked until a value is set from this tab. On a mouse with `capabilities.can_keep_dpi_without_save` (or one the
+// server does not describe), a DPI change may stay after unplugging, so DPI is sent only with its confirm box ticked
+// (the server refuses it otherwise, as `ssgg mouse dpi` refuses without `--yes`). The save has its own confirm box (as
+// `ssgg mouse save --yes`) and shows only where `capabilities.can_save_settings` is true. The zone drawing places its
+// markers from `capabilities.zone_places` (identifiers, no text) and shows the colours sent from this tab, since ssgg
+// cannot read colours back from a mouse. What the tab says about one model comes from the server's `capabilities` (DPI
+// preset, zone count, zone places, save), never from product ID checks or per-model text.
 'use strict';
 
 (function () {
@@ -77,6 +77,13 @@
       return `One steady colour on the zones picked (all ${zones} LED zones when every box is ticked); the other zones keep their colour. Zone numbers are those of ssgg mouse color --zone. The zones show the colours sent from this tab: ssgg cannot read colours back from the mouse, so a zone not set here shows ? (a dashed LED on the drawing, where a light outline marks the zones picked).`;
     }
     return 'One steady colour on every LED zone.';
+  }
+
+  // Front, middle and rear give the zones' order only; the drawing then places them along the centre line.
+  function orderHint(caps, count) {
+    const places = zonePlaces(caps, count);
+    if (!places || !places.every((place) => ['front', 'middle', 'rear'].includes(place))) return '';
+    return ' The drawing shows the order of the zones, front to rear, not where the LEDs sit.';
   }
 
   function svgNode(tag, attrs, children) {
@@ -364,7 +371,7 @@
         node('legend', { textContent: 'Colour' }),
         ...(zonePicker ? [zonePicker] : []),
         node('div', { className: 'hs-line' }, [colorPick, colorText, colorSet, colorOff]),
-        node('span', { className: 'hint', textContent: colourHint(caps.zone_count) }),
+        node('span', { className: 'hint', textContent: colourHint(caps.zone_count) + orderHint(caps, zoneCount) }),
       ]),
     ];
     if (caps.can_save_settings === true) {

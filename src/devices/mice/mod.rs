@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn zone_places_are_known_only_where_seen() {
+    fn zone_places_are_known_only_where_seen_or_assumed() {
         let keys = |product_id| -> Vec<&str> {
             protocol_for(product_id)
                 .expect("a mouse")
@@ -344,7 +344,11 @@ mod tests {
             "right-bottom",
         ];
         assert_eq!(keys(RIVAL_600), rival_600);
-        assert_eq!(keys(RIVAL_600_DOTA_2), rival_600);
+        assert_eq!(
+            keys(RIVAL_600_DOTA_2),
+            rival_600,
+            "assumed to match the 0x1724, untested"
+        );
         assert_eq!(keys(RIVAL_3_GEN_2), ["front", "middle", "rear"]);
         assert!(
             keys(AEROX_3).is_empty(),
