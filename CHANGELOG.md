@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.4](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.3...v0.2.4) (2026-12-05)
+
+
+### Added
+
+* **mouse:** ssgg mouse save writes the Rival 600 settings to on-board memory ([#367](https://github.com/Ven0m0/steelseriesgg-rs/issues/367)) ([ef5e4df](https://github.com/Ven0m0/steelseriesgg-rs/commit/ef5e4dfa6c7ecfdbd1135580777aa5ca0af7fb11))
+
 ## [0.2.3](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.2...v0.2.3) (2026-12-04)
 
 
