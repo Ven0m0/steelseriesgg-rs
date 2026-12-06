@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.5](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.4...v0.2.5) (2026-12-06)
+
+
+### Added
+
+* **gui:** Mouse tab in ssgg-gui ([#371](https://github.com/Ven0m0/steelseriesgg-rs/issues/371)) ([28d2b6a](https://github.com/Ven0m0/steelseriesgg-rs/commit/28d2b6a8b2476860f66fd15a316cf854763c369e))
+
 ## [0.2.4](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.3...v0.2.4) (2026-12-06)
 
 
