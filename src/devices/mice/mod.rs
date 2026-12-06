@@ -1,13 +1,13 @@
 //! Mouse support.
 //!
 //! The Modern family of the community rivalcfg project (see [`modern`]) and rivalcfg's Rival 600 profile (see
-//! [`rival600`]) are covered. Prime and Prime+, the other older Rival, Sensei and Kana families and the older
-//! wireless families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2
-//! (`0x1870`, contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2
-//! stages with the first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and
-//! polling-rate queries and the setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25 to 12-04): DPI preset 1,
-//! polling rate 125 to 1000 Hz, colour on all eight LEDs and on each LED alone. Every other model is untested; status
-//! per command in `.claude/rules/experimental-protocol.md`.
+//! [`rival600`]) are covered. Prime and Prime+, the other older Rival, Sensei and Kana families and the older wireless
+//! families use other command sets and are not implemented. Tested on hardware: the wired Rival 3 Gen 2 (`0x1870`,
+//! contributor, Linux, 2026-11-16 to 18): colour on all zones and on one zone, DPI as one stage, as 2 stages with the
+//! first active and as 4 with the second, polling rate 125 and 1000 Hz, the firmware and polling-rate queries and the
+//! setting echo; the Rival 600 (`0x1724`, Linux, 2026-11-25 to 12-04): DPI presets 1 and 2, polling rate 125 to 1000
+//! Hz, colour on all eight LEDs and on each LED alone. Every other model is untested; status per command in
+//! `.claude/rules/experimental-protocol.md`.
 
 pub mod dpi_tables;
 pub mod modern;
@@ -53,6 +53,13 @@ pub trait Mouse: Device {
     /// other models); the Rival 600 sets DPI preset 1 instead. Rejects a value outside the model's range or between
     /// its steps.
     fn set_dpi(&mut self, dpi: u16) -> Result<()>;
+
+    /// Set one DPI preset (1-based, up to [`MouseProtocol::dpi_preset_count`]) on a mouse that keeps several presets
+    /// and switches them with its DPI button; the other presets keep their values. Rejects a value outside the
+    /// model's range or between its steps.
+    fn set_dpi_preset(&mut self, _preset: u8, _dpi: u16) -> Result<()> {
+        Err(unsupported("setting one DPI preset", &self.info().name))
+    }
 
     /// Set 1 to 5 DPI stages, the ones the mouse's DPI button cycles through, and make stage `active` (0-based) the
     /// running one; both axes get the same DPI. Confirmed on a wired Rival 3 Gen 2 for 2 stages with `active` 0 and
@@ -142,15 +149,27 @@ impl MouseProtocol {
         }
     }
 
-    /// The DPI preset that `ssgg mouse dpi <value>` changes, on a mouse that keeps several presets and switches them
-    /// with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400`
-    /// the DPI button switched to the other, faster preset and back to the slow one). `None` on a mouse where one value
-    /// replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on hardware (DPI change 2026-11-25;
-    /// preset 1 only, by the DPI button, 2026-12-04).
+    /// The DPI preset that `ssgg mouse dpi <value>` changes without `--preset`, on a mouse that keeps several presets
+    /// and switches them with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`,
+    /// 2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow one).
+    /// `None` on a mouse where one value replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on
+    /// hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
             Self::Rival600(_) => Some(rival600::DPI_PRESET),
+        }
+    }
+
+    /// How many DPI presets `ssgg mouse dpi --preset` can set one by one; the mouse's DPI button switches between
+    /// them. 0 on a mouse without such presets (the Modern family sets DPI stages instead). On the Rival 600: 2, from
+    /// rivalcfg's `sensitivity1` and `sensitivity2`; confirmed on a `0x1724`: preset 1 on 2026-11-25, preset 2 on
+    /// 2026-12-04 (a lower value slowed the pointer once the DPI button switched to it, owner's feel);
+    /// `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`.
+    pub fn dpi_preset_count(&self) -> u8 {
+        match self {
+            Self::Modern(_) => 0,
+            Self::Rival600(_) => rival600::DPI_PRESET_COUNT,
         }
     }
 
@@ -188,8 +207,10 @@ impl MouseProtocol {
 
     /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
     /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
-    /// 500 Hz survived a replug, and so did a colour sent by ssgg; DPI preset 2 untested); `[EXPERIMENTAL]` on the Dota
-    /// 2 Edition `0x172E`; `false` on the Modern family, whose save is not implemented.
+    /// 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets and zone colours, saved from
+    /// the Mouse tab of `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the
+    /// owner's feel, not measured; colours by eye)); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`; `false` on the
+    /// Modern family, whose save is not implemented.
     pub fn can_save_settings(&self) -> bool {
         match self {
             Self::Modern(_) => false,
