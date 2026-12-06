@@ -113,6 +113,53 @@ pub trait Mouse: Device {
     }
 }
 
+/// Where one LED zone sits on the mouse, seen from above. The Mouse tab draws its zone markers from these; the page
+/// gets only the identifiers ([`ZonePlace::key`]) and shows no model text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZonePlace {
+    /// The scroll wheel.
+    Wheel,
+    /// The logo on the palm rest.
+    Logo,
+    /// The top LED of the left side strip.
+    LeftTop,
+    /// The middle LED of the left side strip.
+    LeftMiddle,
+    /// The bottom (rear) LED of the left side strip.
+    LeftBottom,
+    /// The top LED of the right side strip.
+    RightTop,
+    /// The middle LED of the right side strip.
+    RightMiddle,
+    /// The bottom (rear) LED of the right side strip.
+    RightBottom,
+    /// The front zone of a mouse whose zones are known only in order, front to rear; not where the LED sits.
+    Front,
+    /// The middle zone of such a mouse.
+    Middle,
+    /// The rear zone of such a mouse.
+    Rear,
+}
+
+impl ZonePlace {
+    /// The identifier the Mouse tab gets in `capabilities.zone_places`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Wheel => "wheel",
+            Self::Logo => "logo",
+            Self::LeftTop => "left-top",
+            Self::LeftMiddle => "left-middle",
+            Self::LeftBottom => "left-bottom",
+            Self::RightTop => "right-top",
+            Self::RightMiddle => "right-middle",
+            Self::RightBottom => "right-bottom",
+            Self::Front => "front",
+            Self::Middle => "middle",
+            Self::Rear => "rear",
+        }
+    }
+}
+
 /// The command set a supported mouse takes, with its model data. Callers ask it for a behaviour (interface, zone
 /// count, DPI preset, firmware and polling-rate read-back, notice) instead of testing product IDs, so a new model is
 /// a table row, not a new branch.
@@ -140,8 +187,8 @@ impl MouseProtocol {
         }
     }
 
-    /// How many LED zones `ssgg mouse color --zone` can address, one by one. From rivalcfg's model data; on the
-    /// Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
+    /// How many LED zones `ssgg mouse color --zone` and the Mouse tab's zone boxes can address, one by one. From
+    /// rivalcfg's model data; on the Rival 600 `0x1724` each of the 8 zones was seen alone (2026-11-27 and 2026-12-04).
     pub fn zone_count(&self) -> u8 {
         match self {
             Self::Modern(model) => model.spec.zone_count,
@@ -149,11 +196,23 @@ impl MouseProtocol {
         }
     }
 
-    /// The DPI preset that `ssgg mouse dpi <value>` changes without `--preset`, on a mouse that keeps several presets
-    /// and switches them with its DPI button: the new speed applies to that preset only (Rival 600 `0x1724`,
-    /// 2026-12-04: after `dpi 400` the DPI button switched to the other, faster preset and back to the slow one).
-    /// `None` on a mouse where one value replaces all its DPI stages. Preset 1 on the Rival 600 `0x1724` confirmed on
-    /// hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
+    /// Where each LED zone sits, in zone order (zone 1 first), or an empty list where the places are not known; then
+    /// the Mouse tab shows numbered zones without a mouse outline. Seen zone by zone on the Rival 600 `0x1724`
+    /// (2026-11-27 and 2026-12-04; `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`) and on the wired Rival 3 Gen 2
+    /// `0x1870` (2026-11-18; there only the zones' order, front to rear, not where the LEDs sit); empty on the other
+    /// models.
+    pub fn zone_places(&self) -> &'static [ZonePlace] {
+        match self {
+            Self::Modern(model) => model.spec.zone_places,
+            Self::Rival600(_) => &rival600::ZONE_PLACES,
+        }
+    }
+
+    /// The DPI preset that `ssgg mouse dpi <value>` changes without `--preset` (and the Mouse tab without a picked
+    /// preset), on a mouse that keeps several presets and switches them with its DPI button: the new speed applies to
+    /// that preset only (Rival 600 `0x1724`, 2026-12-04: after `dpi 400` the DPI button switched to the other, faster
+    /// preset and back to the slow one). `None` on a mouse where one value replaces all its DPI stages. Preset 1 on the
+    /// Rival 600 `0x1724` confirmed on hardware (DPI change 2026-11-25; preset 1 only, by the DPI button, 2026-12-04).
     pub fn dpi_preset(&self) -> Option<u8> {
         match self {
             Self::Modern(_) => None,
@@ -192,12 +251,12 @@ impl MouseProtocol {
         }
     }
 
-    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes`: the
-    /// value replaces stored DPI settings that cannot be read back first. Seen on the wired Rival 3 Gen 2 `0x1870`
-    /// (2026-11-17/18: one stage, later four stages, came back after a replug); `[EXPERIMENTAL]`, assumed, on the other
-    /// Modern models. On the Rival 600 it comes from the model table: `false` on the `0x1724`, where DPI 6400, 400
-    /// and 3200 did not survive a replug without `ssgg mouse save` (2026-11-27 and 2026-12-04); `true` on the untested
-    /// Dota 2 Edition `0x172E`, so the confirmation stays there.
+    /// The mouse can keep a DPI change after unplugging with no save command, so `ssgg mouse dpi` needs `--yes` and the
+    /// Mouse tab a confirmation: the value replaces stored DPI settings that cannot be read back first. Seen on the
+    /// wired Rival 3 Gen 2 `0x1870` (2026-11-17/18: one stage, later four stages, came back after a replug);
+    /// `[EXPERIMENTAL]`, assumed, on the other Modern models. On the Rival 600 it comes from the model table: `false`
+    /// on the `0x1724`, where DPI 6400, 400 and 3200 did not survive a replug without `ssgg mouse save` (2026-11-27 and
+    /// 2026-12-04); `true` on the untested Dota 2 Edition `0x172E`, so the confirmation stays there.
     pub fn can_keep_dpi_without_save(&self) -> bool {
         match self {
             Self::Modern(_) => true,
@@ -205,12 +264,12 @@ impl MouseProtocol {
         }
     }
 
-    /// `ssgg mouse save` can write the mouse's running settings to its on-board memory, so they survive a replug.
-    /// Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster DPI, by the owner's feel, and
-    /// 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets and zone colours, saved from
-    /// the Mouse tab of `ssgg-gui` (a later change that sends the same frames), also survived a replug (DPI by the
-    /// owner's feel, not measured; colours by eye)); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`; `false` on the
-    /// Modern family, whose save is not implemented.
+    /// `ssgg mouse save` and the Mouse tab's Save form can write the mouse's running settings to its on-board memory,
+    /// so they survive a replug. Confirmed on the Rival 600 `0x1724` (rivalcfg's save command, 2026-12-04: a faster
+    /// DPI, by the owner's feel, and 500 Hz survived a replug, and so did a colour sent by ssgg; later both DPI presets
+    /// and zone colours, saved from the Mouse tab of `ssgg-gui` (which sends the same frames), also survived a replug
+    /// (DPI by the owner's feel, not measured; colours by eye)); `[EXPERIMENTAL]` on the Dota 2 Edition `0x172E`;
+    /// `false` on the Modern family, whose save is not implemented.
     pub fn can_save_settings(&self) -> bool {
         match self {
             Self::Modern(_) => false,
@@ -237,4 +296,63 @@ pub fn protocol_for(product_id: u16) -> Option<MouseProtocol> {
 /// USB interface that takes a supported mouse's commands; `None` for every other product ID.
 pub fn control_interface(product_id: u16) -> Option<i32> {
     protocol_for(product_id).map(|protocol| protocol.control_interface())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::devices::product_ids::{AEROX_3, RIVAL_3_GEN_2, RIVAL_600, RIVAL_600_DOTA_2};
+
+    #[test]
+    fn zone_places_are_empty_or_one_per_zone() {
+        let product_ids = modern::MOUSE_MODELS
+            .iter()
+            .map(|model| model.product_id)
+            .chain(rival600::MODELS.iter().map(|model| model.product_id));
+        for product_id in product_ids {
+            let protocol = protocol_for(product_id).expect("a table row has a protocol");
+            let places = protocol.zone_places();
+            assert!(
+                places.is_empty() || places.len() == usize::from(protocol.zone_count()),
+                "{product_id:#06x}"
+            );
+            let mut keys: Vec<_> = places.iter().map(|place| place.key()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), places.len(), "{product_id:#06x}: one zone per place");
+        }
+    }
+
+    #[test]
+    fn zone_places_are_known_only_where_seen_or_assumed() {
+        let keys = |product_id| -> Vec<&str> {
+            protocol_for(product_id)
+                .expect("a mouse")
+                .zone_places()
+                .iter()
+                .map(|place| place.key())
+                .collect()
+        };
+        let rival_600 = [
+            "wheel",
+            "logo",
+            "left-top",
+            "right-top",
+            "left-middle",
+            "right-middle",
+            "left-bottom",
+            "right-bottom",
+        ];
+        assert_eq!(keys(RIVAL_600), rival_600);
+        assert_eq!(
+            keys(RIVAL_600_DOTA_2),
+            rival_600,
+            "assumed to match the 0x1724, untested"
+        );
+        assert_eq!(keys(RIVAL_3_GEN_2), ["front", "middle", "rear"]);
+        assert!(
+            keys(AEROX_3).is_empty(),
+            "the Aerox 3 shares the spec but its places are unknown"
+        );
+    }
 }

@@ -12,6 +12,12 @@
 //!
 //! `[EXPERIMENTAL]` The headset calls are the ones `ssgg headset` sends, and a value the page asks to persist
 //! goes to `[headset]` in `config.toml` like `--persistent` does.
+//!
+//! `[EXPERIMENTAL]` The mouse calls are the ones `ssgg mouse` sends. Nothing goes to `config.toml`. A mouse with
+//! `can_keep_dpi_without_save` may keep a DPI change after unplugging, so there a DPI call needs `confirm`, as `ssgg
+//! mouse dpi` needs `--yes`; the save call writes the running settings to the mouse's on-board memory, so it needs
+//! `confirm` too, as `ssgg mouse save` needs `--yes`, and it is refused on a mouse without `can_save_settings`. What
+//! the page learns about the model are behaviour properties (`capabilities`), never text about one model.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -32,6 +38,7 @@ use tracing::{info, warn};
 use crate::config::{Config, HeadsetConfig};
 use crate::devices::headsets::{Headset, HeadsetCapabilities};
 use crate::devices::keyboards::Keyboard;
+use crate::devices::mice::Mouse;
 use crate::devices::{DeviceManager, DeviceType};
 use crate::rgb::Color;
 use crate::{Error, Result};
@@ -46,6 +53,7 @@ const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
 const CONTROL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/control.js"));
 const HEADSET_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/headset.js"));
+const MOUSE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/mouse.js"));
 
 /// Subcommands the control panel may run. The ones that only return when stopped (`server`, `daemon`,
 /// `remap run`) are allowed too: the panel kills a run after `CLI_TIMEOUT`, so they behave as a
@@ -103,6 +111,19 @@ impl HeadsetHandle {
     }
 }
 
+/// The mouse the mouse tab drives, opened once for the whole run like [`KeyboardHandle`].
+pub struct MouseHandle {
+    name: String,
+    product_id: u16,
+    device: Mutex<Box<dyn Mouse>>,
+}
+
+impl MouseHandle {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 struct GuiState {
     port: u16,
     token: String,
@@ -110,6 +131,7 @@ struct GuiState {
     index: String,
     keyboard: Option<KeyboardHandle>,
     headset: Option<HeadsetHandle>,
+    mouse: Option<MouseHandle>,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +151,85 @@ struct HeadsetBody {
     /// removes a saved value: the page's checkbox shows whether one is saved.
     #[serde(default)]
     persist: bool,
+}
+
+#[derive(Deserialize)]
+struct MouseValueBody {
+    value: u16,
+}
+
+#[derive(Deserialize)]
+struct MouseDpiBody {
+    value: u16,
+    /// The page's acknowledgement that the mouse may keep the value, like `ssgg mouse dpi --yes`; needed only on a
+    /// mouse with `can_keep_dpi_without_save` (or one no table knows).
+    #[serde(default)]
+    confirm: bool,
+    /// One DPI preset, 1-based, as `ssgg mouse dpi --preset`; absent sends what `ssgg mouse dpi <value>` sends.
+    #[serde(default)]
+    preset: Option<u8>,
+}
+
+#[derive(Deserialize)]
+struct MouseColorBody {
+    color: String,
+    /// LED zones, 1-based as in `ssgg mouse color --zone`; absent sets every zone, as `ssgg mouse color` without `--zone`.
+    #[serde(default)]
+    zones: Option<Vec<u8>>,
+}
+
+#[derive(Deserialize)]
+struct MouseSaveBody {
+    /// The page's acknowledgement that the mouse keeps its running settings, like `ssgg mouse save --yes`.
+    #[serde(default)]
+    confirm: bool,
+}
+
+const SAVE_NEEDS_CONFIRM: &str = "saving writes the mouse's running settings to its on-board memory; if a colour was \
+     sent, the save replaces the lighting effect stored by GG, which ssgg cannot write back. Nothing was sent; confirm \
+     the save to send it";
+
+const DPI_NEEDS_CONFIRM: &str = "a DPI change may be stored on the mouse and replace DPI settings that cannot be \
+     read back first. Nothing was sent; confirm the change to send it";
+
+enum MouseSetting {
+    Dpi(u16),
+    /// A 1-based preset, already checked against the model's preset count, and its DPI.
+    DpiPreset(u8, u16),
+    PollRate(u16),
+    Color(Color),
+    /// 0-based zones, already checked against the model's zone count, sorted and without repeats.
+    ZoneColors(Vec<u8>, Color),
+    Save,
+}
+
+impl MouseSetting {
+    fn apply(self, mouse: &mut dyn Mouse) -> Result<()> {
+        match self {
+            Self::Dpi(dpi) => mouse.set_dpi(dpi),
+            Self::DpiPreset(preset, dpi) => mouse.set_dpi_preset(preset, dpi),
+            Self::PollRate(hz) => mouse.set_poll_rate(hz),
+            Self::Color(color) => mouse.set_color(color),
+            Self::ZoneColors(zones, color) => {
+                // One frame per zone; a failure names the zones that were already set.
+                for (sent, &zone) in zones.iter().enumerate() {
+                    if let Err(e) = mouse.set_zone_color(zone, color) {
+                        if sent == 0 {
+                            return Err(e);
+                        }
+                        let done: Vec<String> = zones[..sent].iter().map(|zone| (zone + 1).to_string()).collect();
+                        return Err(Error::DeviceCommunication(format!(
+                            "zone {}: {e}; zone(s) {} were set before it",
+                            zone + 1,
+                            done.join(", ")
+                        )));
+                    }
+                }
+                Ok(())
+            }
+            Self::Save => mouse.save_settings(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,12 +321,35 @@ pub fn open_first_headset(manager: &DeviceManager) -> Option<HeadsetHandle> {
     })
 }
 
-/// Serve the editor, the lighting API and the headset API on `listener` until the task is dropped or the
-/// process stops.
+/// Open the first mouse for the mouse tab, as `ssgg mouse` picks it; `None` (tab hidden) when it is unsupported or does
+/// not open.
+pub fn open_first_mouse(manager: &DeviceManager) -> Option<MouseHandle> {
+    let info = manager.first_device_of_type(DeviceType::Mouse)?;
+    let mut device = match manager.open_mouse(info) {
+        Ok(device) => device,
+        Err(e) => {
+            warn!("mouse tab unavailable, could not open {}: {e}", info.name);
+            return None;
+        }
+    };
+    if let Err(e) = device.initialize() {
+        warn!("mouse tab unavailable, could not initialise {}: {e}", info.name);
+        return None;
+    }
+    Some(MouseHandle {
+        name: info.name.to_string(),
+        product_id: info.product_id,
+        device: Mutex::new(device),
+    })
+}
+
+/// Serve the editor, the lighting API, the headset API and the mouse API on `listener` until the task is dropped
+/// or the process stops.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     keyboard: Option<KeyboardHandle>,
     headset: Option<HeadsetHandle>,
+    mouse: Option<MouseHandle>,
 ) -> Result<()> {
     let port = listener.local_addr()?.port();
     let token = new_token()?;
@@ -236,6 +360,7 @@ pub async fn serve(
         token,
         keyboard,
         headset,
+        mouse,
     });
     info!("profile editor on 127.0.0.1:{port}");
     axum::serve(listener, router(state)).await?;
@@ -253,6 +378,11 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/headset/sidetone", post(headset_sidetone))
         .route("/api/headset/mic-volume", post(headset_mic_volume))
         .route("/api/headset/auto-off", post(headset_auto_off))
+        .route("/api/mouse", get(mouse_info))
+        .route("/api/mouse/dpi", post(mouse_dpi))
+        .route("/api/mouse/poll-rate", post(mouse_poll_rate))
+        .route("/api/mouse/color", post(mouse_color))
+        .route("/api/mouse/save", post(mouse_save))
         .route("/api/cli", post(cli))
         .fallback_service(get(asset).with_state(state.clone()))
         .with_state(state)
@@ -320,6 +450,7 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/app.js" => (JS, APP_JS),
         "/control.js" => (JS, CONTROL_JS),
         "/headset.js" => (JS, HEADSET_JS),
+        "/mouse.js" => (JS, MOUSE_JS),
         "/live.js" => (JS, LIVE_JS),
         "/main.js" => (JS, MAIN_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
@@ -349,6 +480,7 @@ async fn status(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Respo
     Json(serde_json::json!({
         "keyboard": state.keyboard.as_ref().map(|k| k.name.as_str()),
         "headset": state.headset.as_ref().map(|h| h.name.as_str()),
+        "mouse": state.mouse.as_ref().map(|m| m.name.as_str()),
     }))
     .into_response()
 }
@@ -466,6 +598,173 @@ async fn set_headset(
         Ok(Ok(())) => Json(serde_json::json!({ "ok": true, "saved": body.persist })).into_response(),
         Ok(Err((status, message))) => error_response(status, message),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("headset task failed: {e}")),
+    }
+}
+
+const NO_MOUSE: &str = "no supported mouse is connected";
+
+/// The mouse's name, product ID, `capabilities` and battery level (`null` without a battery or a readable reply). A
+/// failed battery query (a sleeping wireless mouse, a receiver with no mouse) is logged and answered as `null`, so the
+/// tab still offers the settings that do not need it.
+async fn mouse_info(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mouse = state
+            .mouse
+            .as_ref()
+            .ok_or_else(|| Error::DeviceNotFound(NO_MOUSE.to_string()))?;
+        let battery = mouse.device.lock().battery_level().unwrap_or_else(|e| {
+            warn!("could not read the battery of {}: {e}", mouse.name);
+            None
+        });
+        // Behaviour properties from the protocol, so the page needs no product ID checks and no per-model text.
+        let protocol = crate::devices::mice::protocol_for(mouse.product_id);
+        Ok::<_, Error>(serde_json::json!({
+            "name": mouse.name,
+            "product_id": mouse.product_id,
+            "battery_percent": battery,
+            "capabilities": {
+                "dpi_preset": protocol.and_then(|protocol| protocol.dpi_preset()),
+                "dpi_preset_count": protocol.map_or(0, |protocol| protocol.dpi_preset_count()),
+                "can_keep_dpi_without_save": protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save()),
+                "zone_count": protocol.map_or(0, |protocol| protocol.zone_count()),
+                "can_save_settings": protocol.is_some_and(|protocol| protocol.can_save_settings()),
+                "zone_places": protocol.map_or_else(Vec::new, |protocol| {
+                    protocol.zone_places().iter().map(|place| place.key()).collect()
+                }),
+            },
+        }))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, e.to_string()),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("mouse task failed: {e}")),
+    }
+}
+
+async fn mouse_dpi(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseDpiBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let protocol = mouse_protocol(&state);
+    if !body.confirm && protocol.is_none_or(|protocol| protocol.can_keep_dpi_without_save()) {
+        return error_response(StatusCode::BAD_REQUEST, DPI_NEEDS_CONFIRM);
+    }
+    let Some(preset) = body.preset else {
+        return set_mouse(state, headers, MouseSetting::Dpi(body.value)).await;
+    };
+    let count = protocol.map_or(0, |protocol| protocol.dpi_preset_count());
+    if preset == 0 || preset > count {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            format!("DPI preset {preset} is out of range: this mouse has {count} preset(s). Nothing was sent"),
+        );
+    }
+    set_mouse(state, headers, MouseSetting::DpiPreset(preset, body.value)).await
+}
+
+async fn mouse_poll_rate(
+    state: State<Arc<GuiState>>,
+    headers: HeaderMap,
+    Json(body): Json<MouseValueBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    set_mouse(state, headers, MouseSetting::PollRate(body.value)).await
+}
+
+async fn mouse_color(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseColorBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(color) = Color::parse(body.color.trim().trim_start_matches('#')) else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            Error::Other(format!("Invalid color: {}", body.color)).to_string(),
+        );
+    };
+    let Some(mut zones) = body.zones else {
+        return set_mouse(state, headers, MouseSetting::Color(color)).await;
+    };
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let count = mouse_protocol(&state).map_or(0, |protocol| protocol.zone_count());
+    if zones.is_empty() {
+        return error_response(StatusCode::BAD_REQUEST, "no zone picked. Nothing was sent");
+    }
+    if let Some(zone) = zones.iter().find(|&&zone| zone == 0 || zone > count) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            format!("zone {zone} is out of range: this mouse has {count} LED zone(s). Nothing was sent"),
+        );
+    }
+    zones.sort_unstable();
+    zones.dedup();
+    let zones = zones.into_iter().map(|zone| zone - 1).collect();
+    set_mouse(state, headers, MouseSetting::ZoneColors(zones, color)).await
+}
+
+/// Write the running settings to the mouse's on-board memory, like `ssgg mouse save --yes`. The confirmation and the
+/// capability are checked before anything is sent.
+async fn mouse_save(state: State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<MouseSaveBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !body.confirm {
+        return error_response(StatusCode::BAD_REQUEST, SAVE_NEEDS_CONFIRM);
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    if !mouse_protocol(&state).is_some_and(|protocol| protocol.can_save_settings()) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "saving the settings to on-board memory is not supported on this mouse; nothing was sent",
+        );
+    }
+    set_mouse(state, headers, MouseSetting::Save).await
+}
+
+fn mouse_protocol(state: &GuiState) -> Option<crate::devices::mice::MouseProtocol> {
+    state
+        .mouse
+        .as_ref()
+        .and_then(|mouse| crate::devices::mice::protocol_for(mouse.product_id))
+}
+
+/// Send one setting to the mouse. A value the model rejects (a DPI off its grid, an unknown polling rate) is a
+/// bad request; a failed HID write is a bad gateway.
+async fn set_mouse(State(state): State<Arc<GuiState>>, headers: HeaderMap, setting: MouseSetting) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if state.mouse.is_none() {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_MOUSE);
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mouse = state
+            .mouse
+            .as_ref()
+            .ok_or_else(|| Error::DeviceNotFound(NO_MOUSE.to_string()))?;
+        setting.apply(mouse.device.lock().as_mut())
+    })
+    .await;
+    match outcome {
+        Ok(Ok(())) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(Err(e @ Error::InvalidConfig(_))) => error_response(StatusCode::BAD_REQUEST, e.to_string()),
+        Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, e.to_string()),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("mouse task failed: {e}")),
     }
 }
 
@@ -721,6 +1020,7 @@ mod tests {
             "live.js",
             "control.js",
             "headset.js",
+            "mouse.js",
         ] {
             assert!(INDEX_HTML.contains(asset), "{asset}");
         }
@@ -758,7 +1058,7 @@ mod tests {
     async fn the_api_needs_the_token_the_page_is_served_with_and_a_keyboard() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        tokio::spawn(serve(listener, None, None));
+        tokio::spawn(serve(listener, None, None, None));
         let host = format!("Host: 127.0.0.1:{port}");
 
         let (page, foreign, no_token, ok_token, bad_color) = tokio::task::spawn_blocking(move || {
@@ -802,7 +1102,7 @@ mod tests {
     async fn the_headset_api_needs_the_token_a_level_in_range_and_a_headset() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        tokio::spawn(serve(listener, None, None));
+        tokio::spawn(serve(listener, None, None, None));
         let host = format!("Host: 127.0.0.1:{port}");
 
         let replies = tokio::task::spawn_blocking(move || {
@@ -851,5 +1151,533 @@ mod tests {
             assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no headset: {reply}");
         }
         assert!(overview.contains("\"headset\":null"), "{overview}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_mouse_api_needs_the_token_a_valid_colour_and_a_mouse() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(serve(listener, None, None, None));
+        let host = format!("Host: 127.0.0.1:{port}");
+
+        let replies = tokio::task::spawn_blocking(move || {
+            let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
+            let token = page
+                .split("name=\"ssgg-live-token\" content=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or_default()
+                .to_string();
+            let json = "Content-Type: application/json";
+            let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(port, &format!("GET /mouse.js HTTP/1.1\r\n{host}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"color\":\"not-a-colour\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"not-a-colour\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1000}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"ff8000\"}",
+                ),
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
+                request(port, &format!("GET /api/status HTTP/1.1\r\n{authed}"), ""),
+                request(port, &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"), "{}"),
+                request(
+                    port,
+                    &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
+                    "{\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"ff8000\",\"zones\":[0]}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+        let [
+            script,
+            no_token,
+            no_token_bad_colour,
+            bad_colour,
+            unconfirmed_dpi,
+            dpi,
+            poll,
+            colour,
+            info,
+            overview,
+            unconfirmed_save,
+            save,
+            zone_colour,
+        ] = replies;
+
+        assert!(script.starts_with("HTTP/1.1 200"), "{script}");
+        assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
+        assert!(
+            no_token_bad_colour.starts_with("HTTP/1.1 403"),
+            "the token is checked before the body's content: {no_token_bad_colour}"
+        );
+        assert!(bad_colour.starts_with("HTTP/1.1 400"), "{bad_colour}");
+        assert!(
+            unconfirmed_dpi.starts_with("HTTP/1.1 503"),
+            "whether a DPI change needs confirm depends on the mouse, so no mouse is a 503: {unconfirmed_dpi}"
+        );
+        assert!(
+            unconfirmed_save.starts_with("HTTP/1.1 400") && unconfirmed_save.contains("Nothing was sent"),
+            "a save needs confirm, checked before the mouse: {unconfirmed_save}"
+        );
+        for reply in [&dpi, &poll, &colour, &info, &save, &zone_colour] {
+            assert!(reply.starts_with("HTTP/1.1 503"), "authorised, but no mouse: {reply}");
+        }
+        assert!(overview.contains("\"mouse\":null"), "{overview}");
+    }
+    /// What a test mouse received: DPI frames, saves and the 0-based zones of one-zone colour frames, in order.
+    #[derive(Default)]
+    struct Frames {
+        dpi: std::sync::atomic::AtomicUsize,
+        saves: std::sync::atomic::AtomicUsize,
+        zones: Mutex<Vec<u8>>,
+        presets: Mutex<Vec<(u8, u16)>>,
+    }
+
+    /// A wireless mouse that is asleep: every setting works, the battery query fails.
+    struct SleepyMouse(crate::devices::DeviceInfo, std::sync::Arc<Frames>);
+
+    impl crate::devices::Device for SleepyMouse {
+        fn info(&self) -> &crate::devices::DeviceInfo {
+            &self.0
+        }
+        fn device_type(&self) -> DeviceType {
+            DeviceType::Mouse
+        }
+        fn initialize(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn is_connected(&self) -> bool {
+            true
+        }
+        fn send_raw(&mut self, _data: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive_raw(&mut self, _buf: &mut [u8]) -> Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl Mouse for SleepyMouse {
+        fn set_dpi(&mut self, _dpi: u16) -> Result<()> {
+            self.1.dpi.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn set_zone_color(&mut self, zone: u8, color: Color) -> Result<()> {
+            if (color.r, color.g, color.b) == (0, 0, 2) && zone == 2 {
+                return Err(Error::DeviceCommunication("write failed".to_string()));
+            }
+            self.1.zones.lock().push(zone);
+            Ok(())
+        }
+        fn set_dpi_preset(&mut self, preset: u8, dpi: u16) -> Result<()> {
+            self.1.presets.lock().push((preset, dpi));
+            Ok(())
+        }
+        fn save_settings(&mut self) -> Result<()> {
+            self.1.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn set_poll_rate(&mut self, hz: u16) -> Result<()> {
+            if hz == 300 {
+                return Err(Error::InvalidConfig(format!("{hz} Hz is not a polling rate")));
+            }
+            Ok(())
+        }
+        fn set_color(&mut self, color: Color) -> Result<()> {
+            if (color.r, color.g, color.b) == (0, 0, 1) {
+                return Err(Error::DeviceCommunication("write failed".to_string()));
+            }
+            Ok(())
+        }
+        fn battery_level(&mut self) -> Result<Option<u8>> {
+            Err(Error::DeviceCommunication("no answer from the receiver".to_string()))
+        }
+    }
+
+    /// Serve the editor with a [`SleepyMouse`] of this product ID; answers the port and what the mouse receives.
+    async fn serve_test_mouse(name: &'static str, product_id: u16) -> (u16, std::sync::Arc<Frames>) {
+        let frames = std::sync::Arc::new(Frames::default());
+        let info = crate::devices::DeviceInfo {
+            name: std::borrow::Cow::Borrowed(name),
+            device_type: DeviceType::Mouse,
+            vendor_id: 0x1038,
+            product_id,
+            interface_number: 3,
+            usage_page: 0xFFC0,
+            usage: 0x01,
+            serial_number: None,
+            manufacturer: None,
+            path: "/test/sleepy".to_string(),
+        };
+        let mouse = MouseHandle {
+            name: info.name.to_string(),
+            product_id: info.product_id,
+            device: Mutex::new(Box::new(SleepyMouse(info, std::sync::Arc::clone(&frames)))),
+        };
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(serve(listener, None, None, Some(mouse)));
+        (port, frames)
+    }
+
+    /// The editor's token, read from the page as the browser gets it.
+    fn page_token(port: u16, host: &str) -> String {
+        let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
+        page.split("name=\"ssgg-live-token\" content=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_battery_query_still_offers_the_mouse_tab() {
+        let (port, frames) = serve_test_mouse("Sleepy Aerox", 0x1852).await;
+        let zones = crate::devices::mice::protocol_for(0x1852).map_or(0, |protocol| protocol.zone_count());
+        assert!(zones > 1, "the test mouse is a Modern-family PID with several zones");
+        let host = format!("Host: 127.0.0.1:{port}");
+
+        let [
+            info,
+            poll,
+            no_token_info,
+            no_token_poll,
+            unconfirmed_dpi,
+            dpi,
+            refused_poll,
+            colour,
+            failed_colour,
+            last_zone_colour,
+            zone_zero,
+            zone_past_last,
+            unsupported_save,
+            several_zones,
+            no_zones,
+            failed_third_zone,
+            modern_preset,
+        ] = tokio::task::spawn_blocking(move || {
+            let page = request(port, &format!("GET / HTTP/1.1\r\n{host}"), "");
+            let token = page
+                .split("name=\"ssgg-live-token\" content=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or_default()
+                .to_string();
+            let json = "Content-Type: application/json";
+            let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1000}",
+                ),
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{host}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"value\":1000}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":false}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/poll-rate HTTP/1.1\r\n{authed}"),
+                    "{\"value\":300}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"ff8000\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"000001\"}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    &format!("{{\"color\":\"00ff00\",\"zones\":[{zones}]}}"),
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"00ff00\",\"zones\":[1,0]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    &format!("{{\"color\":\"00ff00\",\"zones\":[1,{}]}}", zones + 1),
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
+                    "{\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"00ff00\",\"zones\":[3,1,1]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"00ff00\",\"zones\":[]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/color HTTP/1.1\r\n{authed}"),
+                    "{\"color\":\"000002\",\"zones\":[1,2,3]}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"preset\":1,\"confirm\":true}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+
+        assert!(info.starts_with("HTTP/1.1 200"), "{info}");
+        assert!(info.contains("\"battery_percent\":null"), "{info}");
+        assert!(info.contains("Sleepy Aerox"), "{info}");
+        assert!(
+            info.contains(&format!(
+                "\"capabilities\":{{\"can_keep_dpi_without_save\":true,\"can_save_settings\":false,\"dpi_preset\":null,\
+                 \"dpi_preset_count\":0,\"zone_count\":{zones},\"zone_places\":[]}}"
+            )),
+            "the Modern family's capabilities: {info}"
+        );
+        assert!(!info.contains("notice"), "no per-model text goes to the page: {info}");
+        assert!(poll.starts_with("HTTP/1.1 200"), "settings still work: {poll}");
+        assert!(no_token_info.starts_with("HTTP/1.1 403"), "{no_token_info}");
+        assert!(no_token_poll.starts_with("HTTP/1.1 403"), "{no_token_poll}");
+        assert!(unconfirmed_dpi.starts_with("HTTP/1.1 400"), "{unconfirmed_dpi}");
+        assert!(dpi.starts_with("HTTP/1.1 200"), "{dpi}");
+        assert!(colour.starts_with("HTTP/1.1 200"), "{colour}");
+        assert!(
+            failed_colour.starts_with("HTTP/1.1 502"),
+            "a failed HID write is a bad gateway: {failed_colour}"
+        );
+        assert_eq!(
+            frames.dpi.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "confirm: false never reaches the mouse"
+        );
+        assert!(last_zone_colour.starts_with("HTTP/1.1 200"), "{last_zone_colour}");
+        assert!(several_zones.starts_with("HTTP/1.1 200"), "{several_zones}");
+        for reply in [&zone_zero, &zone_past_last, &no_zones] {
+            assert!(
+                reply.starts_with("HTTP/1.1 400") && reply.contains("Nothing was sent"),
+                "a zone outside 1..=zone_count, or no zone, never reaches the mouse: {reply}"
+            );
+        }
+        assert!(
+            failed_third_zone.starts_with("HTTP/1.1 502")
+                && failed_third_zone.contains("zone 3: ")
+                && failed_third_zone.contains("zone(s) 1, 2 were set before it"),
+            "a failed frame names the zones already set: {failed_third_zone}"
+        );
+        assert_eq!(
+            *frames.zones.lock(),
+            [zones - 1, 0, 2, 0, 1],
+            "1-based zones reach the mouse 0-based, sorted and once each; a request with a bad zone sends nothing"
+        );
+        assert!(
+            unsupported_save.starts_with("HTTP/1.1 400") && unsupported_save.contains("nothing was sent"),
+            "a mouse without can_save_settings gets no save: {unsupported_save}"
+        );
+        assert_eq!(frames.saves.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(
+            modern_preset.starts_with("HTTP/1.1 400") && modern_preset.contains("0 preset(s)"),
+            "a mouse without presets takes no preset: {modern_preset}"
+        );
+        assert!(frames.presets.lock().is_empty());
+        assert!(
+            refused_poll.starts_with("HTTP/1.1 400") && refused_poll.contains("300 Hz is not a polling rate"),
+            "a value the mouse refuses is a 400 with its message: {refused_poll}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_save_needs_confirm_and_reaches_a_mouse_that_can_save() {
+        let pid = crate::devices::product_ids::RIVAL_600;
+        assert!(crate::devices::mice::protocol_for(pid).is_some_and(|protocol| protocol.can_save_settings()));
+        let (port, frames) = serve_test_mouse("Any mouse", pid).await;
+        let host = format!("Host: 127.0.0.1:{port}");
+        let [
+            info,
+            no_token,
+            unconfirmed,
+            saved,
+            dpi_without_confirm,
+            preset_2,
+            preset_3,
+            preset_0,
+        ] = tokio::task::spawn_blocking(move || {
+            let token = page_token(port, &host);
+            let json = "Content-Type: application/json";
+            let authed = format!("{host}\r\n{json}\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(port, &format!("GET /api/mouse HTTP/1.1\r\n{authed}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/mouse/save HTTP/1.1\r\n{host}\r\n{json}"),
+                    "{\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
+                    "{\"confirm\":false}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/save HTTP/1.1\r\n{authed}"),
+                    "{\"confirm\":true}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":2}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":3}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":1600,\"preset\":0,\"confirm\":true}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+
+        assert!(info.contains("\"can_save_settings\":true"), "{info}");
+        assert!(
+            info.contains("\"can_keep_dpi_without_save\":false") && info.contains("\"dpi_preset_count\":2"),
+            "{info}"
+        );
+        assert!(
+            dpi_without_confirm.starts_with("HTTP/1.1 200") && preset_2.starts_with("HTTP/1.1 200"),
+            "a mouse that drops DPI on a replug needs no confirm: {dpi_without_confirm} {preset_2}"
+        );
+        for reply in [&preset_3, &preset_0] {
+            assert!(
+                reply.starts_with("HTTP/1.1 400") && reply.contains("Nothing was sent"),
+                "{reply}"
+            );
+        }
+        assert_eq!(frames.dpi.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            *frames.presets.lock(),
+            [(2, 1600)],
+            "only the valid preset reaches the mouse"
+        );
+        assert!(
+            info.contains(
+                "\"zone_places\":[\"wheel\",\"logo\",\"left-top\",\"right-top\",\"left-middle\",\"right-middle\",\
+                 \"left-bottom\",\"right-bottom\"]"
+            ),
+            "the drawing's places come from the model table: {info}"
+        );
+        assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
+        assert!(
+            unconfirmed.starts_with("HTTP/1.1 400") && unconfirmed.contains("Nothing was sent"),
+            "{unconfirmed}"
+        );
+        assert!(saved.starts_with("HTTP/1.1 200"), "{saved}");
+        assert_eq!(
+            frames.saves.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "only the confirmed, authorised save reaches the mouse"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_mouse_no_table_knows_needs_confirm_for_dpi() {
+        let (port, frames) = serve_test_mouse("Unknown mouse", 0x0001).await;
+        assert!(crate::devices::mice::protocol_for(0x0001).is_none());
+        let host = format!("Host: 127.0.0.1:{port}");
+        let [unconfirmed, confirmed] = tokio::task::spawn_blocking(move || {
+            let token = page_token(port, &host);
+            let authed = format!("{host}\r\nContent-Type: application/json\r\n{TOKEN_HEADER}: {token}");
+            [
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800}",
+                ),
+                request(
+                    port,
+                    &format!("POST /api/mouse/dpi HTTP/1.1\r\n{authed}"),
+                    "{\"value\":800,\"confirm\":true}",
+                ),
+            ]
+        })
+        .await
+        .expect("requests");
+        assert!(
+            unconfirmed.starts_with("HTTP/1.1 400") && unconfirmed.contains("Nothing was sent"),
+            "{unconfirmed}"
+        );
+        assert!(confirmed.starts_with("HTTP/1.1 200"), "{confirmed}");
+        assert_eq!(frames.dpi.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

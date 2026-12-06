@@ -4,7 +4,7 @@ A browser page that reads the JSON dumps `ssgg onboard read` and
 `ssgg onboard decode` write (by default into a file named from the profile name in the
 image: `Config 1` -> `config_1.json`), edits them on a drawn keyboard, and saves
 the JSON back. No build step, no dependencies: plain files
-(`index.html`, `style.css`, `app.js`, `main.js`, `live.js`, `control.js`, `headset.js`, the generated `products.generated.js`).
+(`index.html`, `style.css`, `app.js`, `main.js`, `live.js`, `control.js`, `headset.js`, `mouse.js`, the generated `products.generated.js`).
 
 `read` writes that report directly: it decodes the image it pulled. The per-pull read
 record (`read --report FILE` - chunk headers, framing stats, image hash) is capture telemetry, not a
@@ -53,9 +53,10 @@ Colour and brightness are not saved to the device state store, unlike `ssgg rgb`
 
 ### Headset tab (`ssgg-gui`)
 
-When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does), a **Keyboard / Headset** tab bar
-appears in the header. The headset tab (`headset.js`) shows connection, battery and the ChatMix dial, polled every
-500 ms while the tab is open and the browser tab is visible, and sets sidetone, mic volume and auto-off through
+When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does) or a mouse (see below), a tab bar
+with **Keyboard** and the **Headset** and/or **Mouse** tab appears in the header. The headset tab (`headset.js`)
+shows connection, battery and the ChatMix dial, polled every 500 ms while the tab is open and the browser tab is
+visible, and sets sidetone, mic volume and auto-off through
 `/api/headset/*`. Controls the model lacks are left out, using the per-model capabilities from `nova7.rs`.
 **`[EXPERIMENTAL]`**: the calls are the ones `ssgg headset` sends.
 
@@ -64,6 +65,48 @@ the `[headset]` section of `config.toml`, or show "not set". "Re-apply when head
 there, like `--persistent`, and unticking it removes the saved value; `ssgg daemon` applies the saved values
 whenever the headset turns on. Nothing is saved on the headset itself (its save frame is never sent).
 Running the tab while `ssgg daemon` also polls the headset is untested.
+
+### Mouse tab (`ssgg-gui`)
+
+When `ssgg-gui` also opens the first mouse (as `ssgg mouse` picks it) and supports it, a **Mouse** tab appears in the
+header. The mouse tab (`mouse.js`) sets the DPI (quick values or any value, and on a mouse with several presets the
+preset it goes to), the polling rate and one LED colour for every zone or for the zones picked through `/api/mouse/*`,
+saves the settings on a mouse that can, and shows the battery of a wireless model. **`[EXPERIMENTAL]`**: the calls are
+the ones `ssgg mouse` sends. The tab reads no setting back from the mouse, so a value is marked only after it was set
+from the tab. Nothing goes to `config.toml`, and the mouse's button bindings are never changed. A mouse with
+`can_keep_dpi_without_save` may keep a DPI change after unplugging (seen on one model, assumed on the others with the
+flag), so there (and on a mouse no table knows) DPI is sent only when "The mouse may keep this DPI after unplugging"
+is ticked: `/api/mouse/dpi` refuses a request without `"confirm": true`, as `ssgg mouse dpi` refuses without `--yes`.
+The box clears after each DPI send, also a failed one, so one tick allows one write. A mouse that drops a DPI change
+on a replug gets no box; there a change may be lost on a replug unless it is saved. Where `dpi_preset_count` is 2 or
+more, "Preset 1", "Preset 2", ... buttons pick the preset a value goes to (`"preset": n`, as `ssgg mouse dpi --preset
+n`); the mouse's DPI button switches between them, and each preset keeps the mark of the value last sent to it from
+the tab.
+
+On a mouse with more than one LED zone, the tab shows one box per zone and an "All zones" box; zone numbers are those
+of `ssgg mouse color --zone` (1-based). Every box ticked sends what `ssgg mouse color` sends (no `zones`, every zone);
+otherwise `/api/mouse/color` gets `"zones": [..]` and sends one frame per zone. It refuses an empty list or a zone
+outside `1..=zone_count` before anything is sent, and a failed frame answers 502 with the zones that were set before
+it. Where `capabilities.zone_places` has one known place per zone, a top-view schematic (one outline for every model,
+drawn after a Rival 600 photo) draws each LED zone, and a leader line runs from it to its toggle in the left or right
+column. The toggle carries a short label for the place (`Wheel`, `Logo`, `Left strip top`, `Front`, ...) and the zone
+number; a click on an LED toggles its box. On a mouse whose places are known only as front, middle and rear, the
+schematic shows their order, not where the LEDs sit on the shell. Without known places the boxes are labelled `Zone
+1`, `Zone 2`, ... The schematic and the boxes show the colour last sent to each zone from the tab. `ssgg` cannot read
+colours back from the mouse, so a zone never set from the tab, or one whose send failed, shows `?` (a dashed grey LED
+on the schematic). The **Save** form shows only where `can_save_settings` is true. It sends `ssgg mouse save` only
+when "The mouse keeps its current settings after unplugging" is ticked: `/api/mouse/save` refuses a request without
+`"confirm": true`, as `ssgg mouse save` refuses without `--yes`, and refuses on a mouse without `can_save_settings`.
+Its box also clears after each save. A colour sent from the tab and then saved replaces the lighting effect stored by
+GG, which `ssgg` cannot write back; the form's hint says so.
+
+`GET /api/mouse` also returns `capabilities`, taken from the mouse's protocol (`mice::protocol_for`): `dpi_preset`
+(the preset one DPI value sets, or `null`), `dpi_preset_count`, `can_keep_dpi_without_save`, `zone_count`,
+`zone_places` (an identifier per zone such as `wheel` or `left-top`, or `[]` where the places are unknown) and
+`can_save_settings`. The tab shows the preset sentence only when `dpi_preset` is set or `dpi_preset_count` is 2 or
+more (then a sentence about picking the preset), says that one value may replace every DPI stage when it is `null`,
+names the zone count and offers the zone boxes, the drawing and the Save form from these values. The page shows no
+text about one model (the test-status notice stays in `ssgg mouse`), and it never checks product IDs itself.
 
 ### Device control panel (`ssgg-gui`)
 

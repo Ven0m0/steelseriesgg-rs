@@ -14,6 +14,7 @@ export class FakeNode {
     this.parentNode = null;
     this.value = '';
     this.checked = false;
+    this.style = {};
     this._text = '';
     const self = this;
     this.classList = {
@@ -82,6 +83,27 @@ export class FakeNode {
       this.appendChild(node);
     }
   }
+  // Element.append(): headset.js and mouse.js pass nodes and strings; a string becomes a text node.
+  append(...nodes) {
+    for (const node of nodes) {
+      if (typeof node === 'string') {
+        const text = new FakeNode('#text');
+        text._text = node;
+        this.appendChild(text);
+      } else {
+        this.appendChild(node);
+      }
+    }
+  }
+  // Element.dataset: `dataset.fooBar` is the `data-foo-bar` attribute, so attribute selectors see it.
+  get dataset() {
+    const node = this;
+    const attr = (key) => `data-${String(key).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+    return new Proxy({}, {
+      get: (_, key) => (typeof key === 'string' ? node.getAttribute(attr(key)) ?? undefined : undefined),
+      set: (_, key, value) => { node.setAttribute(attr(key), value); return true; },
+    });
+  }
   remove() {
     if (!this.parentNode) return;
     const at = this.parentNode.children.indexOf(this);
@@ -96,6 +118,14 @@ export class FakeNode {
   }
 
   _matches(selector) {
+    // `tag[attr]` and `tag[attr="value"]`, as headset.js and mouse.js select the view tabs.
+    const attrSel = /^([a-z0-9-]*)((?:\[[^\]]+\])+)$/i.exec(selector);
+    if (attrSel) {
+      const [, tag, rest] = attrSel;
+      if (tag && this.tagName !== tag.toUpperCase()) return false;
+      return [...rest.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)]
+        .every(([, name, value]) => (value === undefined ? this.attrs.has(name) : this.attrs.get(name) === value));
+    }
     const [tagPart, classPart] = [selector.replace(/^\./, ''), selector.startsWith('.') ? selector.slice(1) : null];
     if (selector.startsWith('.')) return this.classes().includes(selector.slice(1));
     const [tag, ...more] = selector.split('.');

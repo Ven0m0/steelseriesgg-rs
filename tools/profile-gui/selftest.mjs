@@ -17,7 +17,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
-import { installFakeDom, loadApp } from './fake-dom.mjs';
+import { FakeNode, installFakeDom, loadApp } from './fake-dom.mjs';
 
 // The generator's output is a classic script that sets globalThis.SsggProducts; index.html loads it
 // before app.js, so the suite does the same before it loads app.js. vm.runInThisContext runs the file
@@ -318,6 +318,8 @@ function fnBody(src, header) {
 console.log('model names, product IDs and feature sets imported from Rust');
 const REPO = `${import.meta.dirname}/../..`;
 const read = (rel) => readFileSync(`${REPO}/${rel}`, 'utf8');
+// The page scripts run from JS_DIR, so a run with SSGG_GUI_DIR checks the minified copies `ssgg-gui` ships.
+const readGui = (name) => readFileSync(`${JS_DIR}/${name}`, 'utf8');
 const rustProducts = sync.collect(REPO);
 
 ok('the generated table is current against Rust (sync-products.mjs --check)', () => {
@@ -1848,7 +1850,7 @@ ok('the bottom row draws LWin between LCtrl and LAlt, and the drawing order leav
 // --- live lighting (live.js) ------------------------------------------------
 console.log('live lighting panel, served only by ssgg-gui');
 const liveSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/live.js'), liveSandbox, { filename: 'live.js' });
+vm.runInNewContext(readGui('live.js'), liveSandbox, { filename: 'live.js' });
 const live = liveSandbox.SsggLive;
 ok('hex colours normalise to six upper-case digits and anything else is refused',
   () => live.normalizeHex('#ff8800') === 'FF8800' && live.normalizeHex(' 00ff00 ') === '00FF00'
@@ -1881,7 +1883,7 @@ ok('index.html loads live.js after app.js with a hidden panel, and app.js itself
 // --- device control (control.js) --------------------------------------------
 console.log('device control panel, served only by ssgg-gui');
 const controlSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/control.js'), controlSandbox, { filename: 'control.js' });
+vm.runInNewContext(readGui('control.js'), controlSandbox, { filename: 'control.js' });
 const control = controlSandbox.SsggControl;
 const controlCmd = (...args) => control.GROUPS.flatMap(([, list]) => list).find((c) => c.args.join(' ') === args.join(' '));
 ok('argv is built from the command, its flags and its positionals', () => {
@@ -1941,7 +1943,7 @@ ok('index.html loads control.js after live.js with a hidden panel', () => {
 // --- headset tab (headset.js) -----------------------------------------------
 console.log('headset tab, served only by ssgg-gui');
 const headsetSandbox = {};
-vm.runInNewContext(read('tools/profile-gui/headset.js'), headsetSandbox, { filename: 'headset.js' });
+vm.runInNewContext(readGui('headset.js'), headsetSandbox, { filename: 'headset.js' });
 const headset = headsetSandbox.SsggHeadset;
 // `scale_to_wire` in src/devices/headsets/nova7.rs, for a 0-100 level and the top wire value `max`.
 const scaleToWire = (level, max) => Math.floor((level * max + 50) / 100);
@@ -2000,6 +2002,474 @@ ok('index.html loads headset.js after live.js, with the tab bar and the headset 
     && /id="viewTabs"[^>]*hidden/.test(html) && /id="headsetView"[^>]*hidden/.test(html)
     && /id="keyboardView"/.test(html) && /\.headset-view\[hidden\]/.test(style);
 });
+
+// --- mouse tab (mouse.js) ---------------------------------------------------
+console.log('mouse tab, served only by ssgg-gui');
+const mouseSandbox = {};
+vm.runInNewContext(readGui('mouse.js'), mouseSandbox, { filename: 'mouse.js' });
+const mouse = mouseSandbox.SsggMouse;
+ok('without the token or a mouse the tab stays hidden', async () => {
+  const doc = { getElementById: () => ({ hidden: true }), querySelector: () => null };
+  mouseSandbox.SsggLive = live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(doc)) === false;
+});
+ok('index.html loads mouse.js after headset.js, with both device tabs and the mouse view hidden', () => {
+  const html = read('tools/profile-gui/index.html');
+  return html.indexOf('src="headset.js"') > 0 && html.indexOf('src="headset.js"') < html.indexOf('src="mouse.js"')
+    && /data-view="headsetView"[^>]*hidden/.test(html) && /data-view="mouseView"[^>]*hidden/.test(html)
+    && /id="mouseView"[^>]*hidden/.test(html) && /\.view-tabs \.btn\[hidden\]/.test(style);
+});
+
+// The tab bar and views of index.html on the fake DOM, and a stub server that records what the page sends.
+const fakeDocument = { createElement: (tag) => new FakeNode(tag), createElementNS: (ns, tag) => new FakeNode(tag, ns) };
+headsetSandbox.document = fakeDocument;
+mouseSandbox.document = fakeDocument;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+function deviceDoc() {
+  const root = new FakeNode('body');
+  const tabs = new FakeNode('nav');
+  tabs.hidden = true;
+  root.appendChild(tabs);
+  const ids = { viewTabs: tabs };
+  const buttons = {};
+  for (const view of ['keyboardView', 'headsetView', 'mouseView']) {
+    const button = new FakeNode('button');
+    button.className = 'btn seg';
+    button.dataset.view = view;
+    button.hidden = view !== 'keyboardView';
+    tabs.appendChild(button);
+    buttons[view] = button;
+    const section = new FakeNode('section');
+    section.hidden = view !== 'keyboardView';
+    root.appendChild(section);
+    ids[view] = section;
+  }
+  const doc = { getElementById: (id) => ids[id] ?? null, addEventListener() {}, visibilityState: 'visible' };
+  return { doc, tabs, buttons, views: ids };
+}
+function stubServer(answers) {
+  const sent = [];
+  return {
+    sent,
+    live: {
+      tokenFrom: () => 'token',
+      normalizeHex: live.normalizeHex,
+      async call(_token, path, body) {
+        sent.push({ path, body });
+        if (!(path in answers)) throw new Error(`no stub answer for ${path}`);
+        if (answers[path] instanceof Error) throw answers[path];
+        return answers[path];
+      },
+    },
+  };
+}
+const MOUSE_INFO = {
+  name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
+  capabilities: { dpi_preset: null, zone_count: 3 },
+};
+async function mountMouse(info = MOUSE_INFO, answers = {}) {
+  const page = deviceDoc();
+  const server = stubServer({
+    '/api/status': { mouse: info.name }, '/api/mouse': info,
+    '/api/mouse/dpi': { ok: true }, '/api/mouse/poll-rate': { ok: true }, '/api/mouse/color': { ok: true },
+    ...answers,
+  });
+  mouseSandbox.SsggLive = server.live;
+  mouseSandbox.SsggHeadset = headset;
+  const mounted = await mouse.mount(page.doc);
+  const panel = page.views.mouseView;
+  const button = (text) => panel.querySelectorAll('button').find((b) => b.textContent === text);
+  const message = () => panel.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+  const sent = (path) => server.sent.filter((call) => call.path === path).map((call) => call.body);
+  return { ...page, mounted, panel, button, message, sent };
+}
+ok('a status without a mouse keeps the tab hidden', async () => {
+  const page = deviceDoc();
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: null } }).live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(page.doc)) === false && page.buttons.mouseView.hidden && page.tabs.hidden;
+});
+ok('a failed /api/mouse after a status that names a mouse keeps the tab hidden', async () => {
+  const page = deviceDoc();
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Any mouse' }, '/api/mouse': new Error('gone') }).live;
+  mouseSandbox.SsggHeadset = headset;
+  return (await mouse.mount(page.doc)) === false && page.buttons.mouseView.hidden && page.tabs.hidden;
+});
+ok('a mouse shows its tab and panel; the battery card appears only with a battery level', async () => {
+  const plain = await mountMouse();
+  const wireless = await mountMouse({ ...MOUSE_INFO, battery_percent: 55 });
+  return plain.mounted && !plain.buttons.mouseView.hidden && !plain.tabs.hidden && plain.panel.children.length === 1
+    && !plain.panel.textContent.includes('Battery')
+    && wireless.panel.textContent.includes('Battery') && wireless.panel.textContent.includes('55%');
+});
+ok('DPI is not sent while the confirm box is clear, goes with confirm: true once it is ticked, and a tick allows one send', async () => {
+  const m = await mountMouse();
+  const box = m.panel.querySelector('label.hs-persist').querySelector('input');
+  const clearBefore = box.checked === false;
+  m.button('800').click();
+  await settle();
+  const refused = m.sent('/api/mouse/dpi').length === 0 && m.message().includes('not sent')
+    && !m.button('800').classList.contains('active');
+  box.checked = true;
+  m.button('800').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  const clearAfter = box.checked === false;
+  m.button('1600').click();
+  await settle();
+  const once = m.sent('/api/mouse/dpi').length === 1 && m.message().includes('not sent');
+  return clearBefore && refused && clearAfter && once && bodies.length === 1 && bodies[0].value === 800
+    && bodies[0].confirm === true
+    && m.button('800').classList.contains('active') && m.button('800').getAttribute('aria-pressed') === 'true'
+    && !m.button('1600').classList.contains('active') && m.button('1600').getAttribute('aria-pressed') === 'false';
+});
+ok('a failed DPI send also clears the confirm box', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/dpi': new Error('no answer from the mouse') });
+  const box = m.panel.querySelector('label.hs-persist').querySelector('input');
+  box.checked = true;
+  m.button('800').click();
+  await settle();
+  return m.sent('/api/mouse/dpi').length === 1 && box.checked === false && m.message().includes('not changed')
+    && !m.button('800').classList.contains('active');
+});
+ok('the preset sentence and zone count come from capabilities, and the page shows no per-model text', async () => {
+  const stages = await mountMouse();
+  const presets = await mountMouse({
+    ...MOUSE_INFO, name: 'Any mouse', product_id: 0x1724, capabilities: { dpi_preset: 1, zone_count: 8 },
+  });
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
+  const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
+  const old = await mountMouse({ ...MOUSE_INFO, capabilities: null });
+  const text = (m) => m.panel.textContent;
+  return !text(stages).includes('preset 1') && text(stages).includes('all 3 LED zones')
+    && text(stages).includes('replace every DPI stage') && !text(presets).includes('replace every DPI stage')
+    && ![bare, old].some((m) => text(m).includes('replace every DPI stage'))
+    && text(presets).includes('sets preset 1') && text(presets).includes('all 8 LED zones')
+    && text(single).includes('on its LED zone') && !text(single).includes('all 1')
+    && [bare, old].every((m) => m.mounted && text(m).includes('every LED zone') && !text(m).includes('preset 1'))
+    // The model name shows in the heading; no hint or note names a model or its test status.
+    && [stages, presets, single, bare, old].every((m) => !/rivalcfg|Rival 600|keeps a DPI change|Confirmed on/.test(text(m)));
+});
+const PRESET_MOUSE = {
+  ...MOUSE_INFO,
+  capabilities: { dpi_preset: 1, dpi_preset_count: 2, can_keep_dpi_without_save: false, can_save_settings: true, zone_count: 8 },
+};
+ok('a mouse that drops DPI on a replug gets no DPI confirm box and sends DPI at once', async () => {
+  const m = await mountMouse(PRESET_MOUSE, { '/api/mouse/save': { ok: true } });
+  const boxes = m.panel.querySelectorAll('label.hs-persist');
+  m.button('800').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  const hint = m.panel.textContent;
+  const unsaved = await mountMouse({ ...PRESET_MOUSE, capabilities: { ...PRESET_MOUSE.capabilities, can_save_settings: false } });
+  return boxes.length === 1 && boxes[0].textContent.includes('current settings')
+    && bodies.length === 1 && !('confirm' in bodies[0]) && bodies[0].value === 800
+    && m.button('800').classList.contains('active')
+    && hint.includes('may be lost on unplugging unless it is saved') && !hint.includes('box clears after each DPI send')
+    && unsaved.panel.textContent.includes('does not keep a DPI change');
+});
+ok('the preset buttons pick which preset a DPI value goes to, and each preset keeps its own mark', async () => {
+  const m = await mountMouse(PRESET_MOUSE, { '/api/mouse/save': { ok: true } });
+  const first = m.button('Preset 1').getAttribute('aria-pressed') === 'true' && m.button('Preset 2').getAttribute('aria-pressed') === 'false';
+  m.button('800').click();
+  await settle();
+  m.button('Preset 2').click();
+  const cleared = !m.button('800').classList.contains('active');
+  m.button('1600').click();
+  await settle();
+  m.button('Preset 1').click();
+  const back = m.button('800').classList.contains('active') && !m.button('1600').classList.contains('active');
+  const bodies = m.sent('/api/mouse/dpi');
+  const stages = await mountMouse();
+  return first && cleared && back && bodies.length === 2
+    && bodies[0].preset === 1 && bodies[0].value === 800 && bodies[1].preset === 2 && bodies[1].value === 1600
+    && m.message().includes('DPI 1600 (preset 2) sent') && m.panel.textContent.includes('switches between its presets')
+    && !stages.button('Preset 1') && !('preset' in (await (async () => {
+      stages.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+      stages.button('400').click();
+      await settle();
+      return stages.sent('/api/mouse/dpi')[0];
+    })()));
+});
+ok('a typed DPI goes with confirm: true once the box is ticked, and marks no preset', async () => {
+  const m = await mountMouse();
+  m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+  m.panel.querySelector('input').value = '1200';
+  m.button('Set').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/dpi');
+  return bodies.length === 1 && bodies[0].value === 1200 && bodies[0].confirm === true
+    && ['400', '800', '1600', '3200'].every((text) => !m.button(text).classList.contains('active'));
+});
+ok('with only a mouse, the tab buttons switch between the keyboard and the mouse', async () => {
+  const m = await mountMouse();
+  m.buttons.mouseView.click();
+  const onMouse = !m.views.mouseView.hidden && m.views.keyboardView.hidden;
+  m.buttons.keyboardView.click();
+  const onKeyboard = !m.views.keyboardView.hidden && m.views.mouseView.hidden;
+  return onMouse && onKeyboard && m.buttons.headsetView.hidden
+    && m.buttons.keyboardView.getAttribute('aria-pressed') === 'true'
+    && m.buttons.mouseView.getAttribute('aria-pressed') === 'false';
+});
+ok('a DPI that is not a positive whole number is refused before anything is sent', async () => {
+  const m = await mountMouse();
+  m.panel.querySelector('label.hs-persist').querySelector('input').checked = true;
+  const field = m.panel.querySelector('input');
+  let sent = 0;
+  for (const value of ['0', '-400', '12.5', '70000']) {
+    field.value = value;
+    m.button('Set').click();
+    await settle();
+    sent += m.sent('/api/mouse/dpi').length;
+  }
+  return sent === 0 && m.message().includes('whole number');
+});
+ok('the DPI value and polling-rate buttons read as toggles from the start, none pressed', async () => {
+  const m = await mountMouse();
+  const texts = ['400', '800', '1600', '3200', '125 Hz', '250 Hz', '500 Hz', '1000 Hz'];
+  return texts.every((text) => m.button(text).getAttribute('aria-pressed') === 'false');
+});
+ok('a polling-rate button sends its rate and marks only itself', async () => {
+  const m = await mountMouse();
+  m.button('500 Hz').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/poll-rate');
+  return bodies.length === 1 && bodies[0].value === 500 && m.button('500 Hz').classList.contains('active')
+    && !m.button('1000 Hz').classList.contains('active');
+});
+ok('the colour field follows a typed hex code, Set sends it and Off sends 000000', async () => {
+  const m = await mountMouse();
+  const picker = m.panel.querySelectorAll('input').find((input) => input.type === 'color');
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  text.value = '00ff00';
+  text.dispatch('change');
+  m.button('Set colour').click();
+  await settle();
+  m.button('Off').click();
+  await settle();
+  const colours = m.sent('/api/mouse/color').map((body) => body.color);
+  return picker.value === '#00ff00' && eq(colours, ['00FF00', '000000']);
+});
+ok('a colour name is refused before anything is sent, so the zones always show a hex code that was sent', async () => {
+  const m = await mountMouse();
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  text.value = 'red';
+  m.button('Set colour').click();
+  await settle();
+  return m.sent('/api/mouse/color').length === 0 && m.message().includes('type a hex code');
+});
+ok('an unknown zone has no stroke attribute (its grey comes from style.css), a sent zone has its colour', async () => {
+  const places = ['wheel', 'logo', 'left-top', 'right-top', 'left-middle', 'right-middle', 'left-bottom', 'right-bottom'];
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: places } });
+  const led = (i) => m.panel.querySelectorAll('g.mz-zone')[i].querySelectorAll('path')[1];
+  const before = led(0).getAttribute('stroke') == null;
+  m.button('Set colour').click();
+  await settle();
+  const style = readGui('style.css');
+  return before && led(0).getAttribute('stroke') === '#FF8000'
+    && /\.mz-zone\.unknown\s*\.mz-led\s*\{[^}]*stroke:\s*var\(--muted\)/.test(style);
+});
+ok('with a headset and a mouse, each tab button switches the view with one handler and both tabs show', async () => {
+  const page = deviceDoc();
+  headsetSandbox.SsggLive = stubServer({
+    '/api/status': { headset: 'Arctis Nova 5 (TX)', mouse: 'Rival 3 Gen 2' },
+    '/api/headset': {
+      name: 'Arctis Nova 5 (TX)', product_id: 0x2232, saved: {},
+      capabilities: { can_report_status: false, can_report_chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, can_set_auto_off: false },
+    },
+  }).live;
+  const headsetMounted = await headset.mount(page.doc);
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 3 Gen 2' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggHeadset = headset;
+  const mouseMounted = await mouse.mount(page.doc);
+  const handlers = Object.values(page.buttons).map((b) => (b.listeners.get('click') ?? []).length);
+  page.buttons.mouseView.click();
+  const onMouse = !page.views.mouseView.hidden && page.views.keyboardView.hidden && page.views.headsetView.hidden;
+  page.buttons.headsetView.click();
+  const onHeadset = !page.views.headsetView.hidden && page.views.mouseView.hidden;
+  return headsetMounted && mouseMounted && eq(handlers, [1, 1, 1]) && !page.buttons.headsetView.hidden
+    && !page.buttons.mouseView.hidden && onMouse && onHeadset
+    && page.buttons.mouseView.getAttribute('aria-pressed') === 'false';
+}, () => 'click handlers per tab button and view switching');
+ok('a refused setting shows the server message and leaves its button unmarked', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/poll-rate': new Error('250 Hz is not a polling rate') });
+  m.button('250 Hz').click();
+  await settle();
+  return m.message().includes('not changed') && m.message().includes('250 Hz is not a polling rate')
+    && m.sent('/api/mouse/poll-rate').length === 1
+    && ['125 Hz', '250 Hz', '500 Hz', '1000 Hz'].every((text) => !m.button(text).classList.contains('active'));
+});
+const RIVAL_PLACES = ['wheel', 'logo', 'left-top', 'right-top', 'left-middle', 'right-middle', 'left-bottom', 'right-bottom'];
+const zoneBox = (m, zone) => m.panel.querySelectorAll('input').find((input) => input.dataset.zone === String(zone));
+const allZones = (m) => m.panel.querySelectorAll('input').find((input) => input.ariaLabel === 'All zones');
+const swatchText = (m) => m.panel.querySelectorAll('span.mz-swatch').map((swatch) => swatch.textContent || swatch.style.background);
+ok('zone boxes show only with more than one zone; the drawing only with one known place per zone', async () => {
+  const boxesOnly = await mountMouse();
+  const drawn = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const short = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'rear'] } });
+  const unknown = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'middle', 'nose'] } });
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
+  const bare = await mountMouse({ name: 'Unknown', product_id: 0x1234, battery_percent: null });
+  const boxes = (m) => m.panel.querySelectorAll('input').filter((input) => input.dataset.zone).length;
+  return boxes(boxesOnly) === 3 && boxesOnly.panel.querySelectorAll('svg').length === 0
+    && [1, 2, 3].every((zone) => zoneBox(boxesOnly, zone).checked) && allZones(boxesOnly).checked
+    && boxes(drawn) === 8 && drawn.panel.querySelectorAll('g.mz-zone').length === 8
+    && [short, unknown].every((m) => boxes(m) === 3 && m.panel.querySelectorAll('svg').length === 0)
+    && [single, bare].every((m) => boxes(m) === 0 && !allZones(m))
+    && eq(swatchText(boxesOnly), ['?', '?', '?']);
+}, async () => (await mountMouse()).panel.querySelectorAll('input').map((input) => input.dataset.zone ?? input.type));
+ok('every zone ticked sends one request without zones; some zones go as zones; the zones show what was sent', async () => {
+  const m = await mountMouse();
+  m.button('Set colour').click();
+  await settle();
+  zoneBox(m, 2).checked = false;
+  zoneBox(m, 2).dispatch('change');
+  const allCleared = allZones(m).checked === false;
+  m.button('Off').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/color');
+  return bodies.length === 2 && !('zones' in bodies[0]) && bodies[0].color === 'FF8000'
+    && eq(bodies[1].zones, [1, 3]) && bodies[1].color === '000000' && allCleared
+    && m.message().includes('zones 1, 3 sent')
+    && eq(swatchText(m), ['#000000', '#FF8000', '#000000']);
+}, async () => swatchText(await mountMouse()));
+ok('a marker click and All zones toggle the boxes; no zone picked sends nothing', async () => {
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const markers = m.panel.querySelectorAll('g.mz-zone');
+  markers[0].click();
+  const toggled = !zoneBox(m, 1).checked && !markers[0].classList.contains('picked') && markers[1].classList.contains('picked');
+  allZones(m).checked = false;
+  allZones(m).dispatch('change');
+  const none = [1, 2, 3, 4, 5, 6, 7, 8].every((zone) => !zoneBox(m, zone).checked);
+  m.button('Set colour').click();
+  await settle();
+  const refused = m.sent('/api/mouse/color').length === 0 && m.message().includes('pick at least one zone');
+  markers[7].click();
+  m.button('Set colour').click();
+  await settle();
+  const bodies = m.sent('/api/mouse/color');
+  return toggled && none && refused && bodies.length === 1 && eq(bodies[0].zones, [8])
+    && m.message().includes('zone 8 sent') && markers[7].querySelectorAll('path')[1].getAttribute('stroke') === '#FF8000' && !markers[7].classList.contains('unknown') && markers[6].classList.contains('unknown');
+});
+ok('the schematic names each zone by its place, puts its toggle on its side and draws one leader line per zone', async () => {
+  const rival = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  const strip = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, zone_places: ['front', 'middle', 'rear'] } });
+  const plain = await mountMouse();
+  const side = (m, which) => m.panel.querySelectorAll('div').filter((d) => d.className === `mz-col ${which}`)[0]
+    .querySelectorAll('input').map((input) => input.ariaLabel);
+  const labels = (m) => m.panel.querySelectorAll('input').filter((input) => input.dataset.zone)
+    .sort((a, b) => Number(a.dataset.zone) - Number(b.dataset.zone)).map((input) => input.ariaLabel);
+  return eq(labels(rival), ['Zone 1: Wheel', 'Zone 2: Logo', 'Zone 3: Left strip top', 'Zone 4: Right strip top',
+    'Zone 5: Left strip middle', 'Zone 6: Right strip middle', 'Zone 7: Left strip bottom', 'Zone 8: Right strip bottom'])
+    && eq(side(rival, 'left'), ['Zone 1: Wheel', 'Zone 3: Left strip top', 'Zone 5: Left strip middle', 'Zone 7: Left strip bottom'])
+    && eq(side(rival, 'right'), ['Zone 4: Right strip top', 'Zone 6: Right strip middle', 'Zone 8: Right strip bottom', 'Zone 2: Logo'])
+    && rival.panel.querySelectorAll('polyline').length === 8 && rival.panel.querySelectorAll('g.mz-zone').length === 8
+    && eq(labels(strip), ['Zone 1: Front', 'Zone 2: Middle', 'Zone 3: Rear'])
+    && strip.panel.textContent.includes('shows the order of the zones') && !rival.panel.textContent.includes('shows the order of the zones')
+    && strip.panel.querySelectorAll('polyline').length === 3
+    && eq(labels(plain), ['Zone 1', 'Zone 2', 'Zone 3']) && plain.panel.querySelectorAll('polyline').length === 0
+    && rival.panel.textContent.includes('Right strip middle') && !/Rival|0x17/.test(rival.panel.querySelectorAll('div').filter((d) => d.className === 'mz-schematic')[0].textContent);
+}, async () => (await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } }))
+  .panel.querySelectorAll('input').map((input) => input.ariaLabel));
+ok('a picked zone lights its outline and its leader line; an unpicked one dims both', async () => {
+  const m = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, zone_places: RIVAL_PLACES } });
+  zoneBox(m, 4).checked = false;
+  zoneBox(m, 4).dispatch('change');
+  const zones = m.panel.querySelectorAll('g.mz-zone');
+  const lines = m.panel.querySelectorAll('polyline');
+  return !zones[3].classList.contains('picked') && zones[2].classList.contains('picked')
+    && !lines[3].classList.contains('picked') && lines[2].classList.contains('picked')
+    && zones.every((zone) => zone.classList.contains('unknown'));
+});
+ok('a failed colour send marks the picked zones unknown again', async () => {
+  const m = await mountMouse(MOUSE_INFO, { '/api/mouse/color': { ok: true } });
+  m.button('Set colour').click();
+  await settle();
+  const before = eq(swatchText(m), ['#FF8000', '#FF8000', '#FF8000']);
+  const failing = await mountMouse(MOUSE_INFO, { '/api/mouse/color': new Error('zone 2: write failed; zone(s) 1 were set before it') });
+  zoneBox(failing, 3).checked = false;
+  zoneBox(failing, 3).dispatch('change');
+  failing.button('Set colour').click();
+  await settle();
+  return before && eq(swatchText(failing), ['?', '?', '?']) && failing.message().includes('zone(s) 1 were set before it');
+});
+ok('a mouse with one zone or none sends one request without zones and shows no zone boxes', async () => {
+  const single = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 1 } });
+  single.button('Set colour').click();
+  await settle();
+  const bodies = single.sent('/api/mouse/color');
+  return bodies.length === 1 && !('zones' in bodies[0]) && single.message().includes('Colour FF8000 sent');
+});
+const SAVING_MOUSE = { ...MOUSE_INFO, capabilities: { dpi_preset: 1, zone_count: 8, can_save_settings: true } };
+const saveBox = (m) => m.panel.querySelectorAll('label.hs-persist')[1].querySelector('input');
+ok('the Save form shows only where capabilities.can_save_settings is true, and the note follows it', async () => {
+  const none = await mountMouse();
+  const off = await mountMouse({ ...MOUSE_INFO, capabilities: { dpi_preset: null, zone_count: 3, can_save_settings: false } });
+  const on = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': { ok: true } });
+  return [none, off].every((m) => !m.button('Save to mouse') && m.panel.textContent.includes('No save command is sent'))
+    && Boolean(on.button('Save to mouse')) && on.panel.textContent.includes('sent only from Save')
+    && on.panel.textContent.includes('lighting effect stored by GG')
+    && !/Rival 600|Confirmed on/.test(on.panel.textContent);
+});
+ok('Save sends nothing while its box is clear, then confirm: true once per tick; a failed save clears the box too', async () => {
+  const m = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': { ok: true } });
+  m.button('Save to mouse').click();
+  await settle();
+  const refused = m.sent('/api/mouse/save').length === 0 && m.message().includes('Not saved');
+  saveBox(m).checked = true;
+  m.button('Save to mouse').click();
+  await settle();
+  const sent = m.sent('/api/mouse/save');
+  const cleared = saveBox(m).checked === false && m.message().includes('Save request sent');
+  m.button('Save to mouse').click();
+  await settle();
+  const once = m.sent('/api/mouse/save').length === 1;
+  const failing = await mountMouse(SAVING_MOUSE, { '/api/mouse/save': new Error('no answer from the mouse') });
+  saveBox(failing).checked = true;
+  failing.button('Save to mouse').click();
+  await settle();
+  // The DPI box is separate: ticking Save does not arm a DPI write.
+  const dpiClear = m.panel.querySelector('label.hs-persist').querySelector('input').checked === false;
+  return refused && sent.length === 1 && sent[0].confirm === true && cleared && once && dpiClear
+    && failing.sent('/api/mouse/save').length === 1 && saveBox(failing).checked === false
+    && failing.message().includes('Settings not saved: no answer from the mouse');
+});
+ok('a colour picked in the picker is copied into the hex field', async () => {
+  const m = await mountMouse();
+  const picker = m.panel.querySelectorAll('input').find((input) => input.type === 'color');
+  const text = m.panel.querySelectorAll('input').find((input) => input.type === 'text');
+  picker.value = '#12ab9f';
+  picker.dispatch('input');
+  return text.value === '12AB9F' && m.sent('/api/mouse/color').length === 0;
+});
+ok('a headset with status polls once when its tab is opened, and not when the Mouse tab is', async () => {
+  const page = deviceDoc();
+  const headsetServer = stubServer({
+    '/api/status': { headset: 'Arctis Nova 7 Gen 2', mouse: 'Rival 3 Gen 2' },
+    '/api/headset': {
+      name: 'Arctis Nova 7 Gen 2', product_id: 0x227E, saved: {},
+      capabilities: { can_report_status: true, can_report_chat_mix: false, sidetone_steps: 0, mic_volume_steps: 0, can_set_auto_off: false },
+    },
+    '/api/headset/status': { connected: true, charging: false, battery_percent: 80, chat_mix: null },
+  });
+  headsetSandbox.SsggLive = headsetServer.live;
+  // The 500 ms status timer never fires here, so only a tab click can start a poll.
+  headsetSandbox.setInterval = () => 0;
+  await headset.mount(page.doc);
+  mouseSandbox.SsggLive = stubServer({ '/api/status': { mouse: 'Rival 3 Gen 2' }, '/api/mouse': MOUSE_INFO }).live;
+  mouseSandbox.SsggHeadset = headset;
+  await mouse.mount(page.doc);
+  const polls = () => headsetServer.sent.filter((call) => call.path === '/api/headset/status').length;
+  // A click handler starts the poll at once (the stub records the call before its first await).
+  const before = polls();
+  page.buttons.headsetView.click();
+  const afterHeadset = polls();
+  page.buttons.mouseView.click();
+  const afterMouse = polls();
+  await settle();
+  return afterHeadset === before + 1 && afterMouse === afterHeadset && page.views.headsetView.hidden;
+}, () => 'status polls before, after the Headset tab and after the Mouse tab');
 
 if (process.env.SSGG_GUI_DIR) {
   // A copy that is not smaller means the minifier did not run, and the run above proved nothing about it.

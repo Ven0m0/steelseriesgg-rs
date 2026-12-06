@@ -41,7 +41,7 @@
     return el;
   }
 
-  // Show one view (keyboardView / headsetView) and mark its tab.
+  // Show one view (keyboardView / headsetView / mouseView) and mark its tab.
   function showView(doc, tabs, id) {
     for (const button of tabs.querySelectorAll('button[data-view]')) {
       const on = button.dataset.view === id;
@@ -49,6 +49,16 @@
       button.setAttribute('aria-pressed', String(on));
       const view = doc.getElementById(button.dataset.view);
       if (view) view.hidden = !on;
+    }
+  }
+
+  // Give every tab button one click handler that switches the view; headset.js and mouse.js both call this, and the
+  // first call wins, so a click switches the view once whichever device tab mounted first.
+  function wireTabs(doc, tabs) {
+    if (tabs.dataset.wired) return;
+    tabs.dataset.wired = 'true';
+    for (const button of tabs.querySelectorAll('button[data-view]')) {
+      button.addEventListener('click', () => showView(doc, tabs, button.dataset.view));
     }
   }
 
@@ -263,17 +273,20 @@
       setInterval(() => { if (active()) poll(); }, POLL_MS);
       doc.addEventListener('visibilitychange', () => { if (active()) poll(); });
     }
-    for (const button of tabs.querySelectorAll('button[data-view]')) {
-      button.addEventListener('click', () => {
-        showView(doc, tabs, button.dataset.view);
-        if (caps.can_report_status && active()) poll();
-      });
+    wireTabs(doc, tabs);
+    // Added after the view switch above, so `active()` already sees the new view.
+    if (caps.can_report_status) {
+      for (const button of tabs.querySelectorAll('button[data-view]')) {
+        button.addEventListener('click', () => { if (active()) poll(); });
+      }
     }
+    const tab = tabs.querySelector('button[data-view="headsetView"]');
+    if (tab) tab.hidden = false;
     tabs.hidden = false;
     return true;
   }
 
-  globalThis.SsggHeadset = { chatMixPercent, chatMixText, levelForStep, mount, showView, stepForLevel, stepLabels };
+  globalThis.SsggHeadset = { chatMixPercent, chatMixText, levelForStep, mount, showView, stepForLevel, stepLabels, wireTabs };
 
   if (typeof document !== 'undefined') mount(document);
 })();
