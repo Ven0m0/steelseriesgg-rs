@@ -26,7 +26,8 @@ use std::ops::{Deref, DerefMut};
 
 /// Apex 2023 new protocol report length (from OpenRGB reverse engineering). The packet ids live in
 /// [`CommandCode`]; the original Apex Pro (PID 0x1610) uses OpenRGB's Gen 1 id `0x3A` with the same
-/// 643-byte layout and key table, no init. Untested here (issue #283).
+/// 643-byte layout and key table, no init. Confirmed there for solid colours, 25 fps effects and per-key colours
+/// (ISO-DE, Linux, 2026-12-06, issue #372).
 const APEX_2023_PACKET_LENGTH: usize = DirectInitCommand::REPORT_SIZE;
 
 /// [EXPERIMENTAL] Report length of the Apex 9 TKL / Apex 9 Mini direct frame (OpenRGB's
@@ -1316,6 +1317,12 @@ crate::impl_keyboard_with_delegation!(ApexProTkl2023, {
             .map(drop)
     }
 
+    fn remember_direct_frame(&mut self, colors: &[(u8, Color)]) {
+        if self.uses_new_protocol() {
+            self.save_last_frame(&self.direct_entries(|usage| per_key_color(colors, &[], usage)));
+        }
+    }
+
     fn read_actuation_point(&mut self) -> Result<u8> {
         self.inner.read_actuation_point()
     }
@@ -1611,6 +1618,21 @@ mod tests {
         let mut other = keyboard_for(product_ids::APEX_PRO_TKL_2024);
         other.sent = Some(SentFrames(dir.path().join("ssgg")));
         assert!(other.load_last_frame().is_empty());
+    }
+
+    #[test]
+    fn remembered_stream_frame_is_the_per_key_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut keyboard = keyboard_for(product_ids::APEX_PRO);
+        keyboard.sent = Some(SentFrames(dir.path().join("ssgg")));
+        keyboard.save_last_frame(&[(0x04, Color::BLACK)]);
+
+        keyboard.remember_direct_frame(&[(0x04, Color::RED), (0x1A, Color::BLUE)]);
+        let saved = keyboard.load_last_frame();
+        assert_eq!(saved.len(), keyboard.direct_keys().len(), "one entry per frame key");
+        assert_eq!(per_key_color(&[], &saved, 0x04), Color::RED);
+        assert_eq!(per_key_color(&[], &saved, 0x1A), Color::BLUE);
+        assert_eq!(per_key_color(&[], &saved, 0x05), Color::BLACK);
     }
 
     #[test]

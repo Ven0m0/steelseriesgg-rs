@@ -130,8 +130,12 @@ ID `0x3A`, the 112-key table, and Unix hidraw interface 1. Firmware check 2026-1
 and the trailer only (Cortex-M images, not AVR), so the `0x3A` handler is the same code as the one whose frame is hardware-confirmed on `0x1640` (static comparison only), and both
 keyboard apps route `3A`/`21`/`22` the same way. Transport is the remaining suspect; the RAM flag that gates the
 keyboard app's forwarding stub was not decoded, so a state-dependent refusal is not ruled out.
-Remaining: ask the reporter to test (confirm with the user before posting). Which
-collection Windows discovery picks for `0x1610` is unknown.
+Answered 2026-12-06 by issue #372 (another reporter, ISO-DE, CachyOS, ssgg 0.2.4, firmware not recorded): solid
+colours, wave/spectrum streaming, per-key named keys and daemon restore work on Linux. Fixed after that report: the
+ISO keys `#` / `ISO\` in the full-size map, per-key changes after an effect or the daemon (the streamed frame is now
+saved as the merge base), hex `test-matrix` codes, the daemon's start-up warning flood and its static-frame resends.
+Remaining: the ISO keys, brightness, off and release on `0x1610` are untested; #283 can be closed in favour of #372
+(ask first). Which collection Windows discovery picks for `0x1610` is unknown.
 
 ## P5. GitHub close-out (ask before any GitHub write)
 
@@ -215,7 +219,7 @@ only per `.claude/rules/experimental-protocol.md`.
 
 - **[HW, outside]** Apex 3 TKL `0x1622` (#173/#257): `ssgg -d rgb color FF0000`, `rgb off`, `rgb brightness 50` with the
   new no-APPLY behaviour.
-- **[HW, outside]** #283 `0x1610`, #276 (`0x1858` `ssgg mouse`, `0x22A1` `ssgg headset`, `0x0616` `rgb color`),
+- **[HW, outside]** #372 `0x1610` (ISO keys, daemon CPU and log after the fixes), #276 (`0x1858` `ssgg mouse`, `0x22A1` `ssgg headset`, `0x0616` `rgb color`),
   Apex 9 (`0x1634`, `0x1620`), Apex 5 / Apex 7 TKL (`0x161C`, `0x1618`; Apex Pro TKL `0x1614` `0x3A` done 2026-12-02, Gen 3 firmware path open; Apex Pro
   2024 `0x1640` done 2026-11-02, #318), Apex 5 2024 `0x1650` (#339: user-reported frame, replay ssgg's own), other Nova 7 PIDs (`0x227E` done 2026-10-25: status, sidetone, mic volume, auto-off work), other
   Modern-family mice.

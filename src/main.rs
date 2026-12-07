@@ -364,15 +364,21 @@ async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
             let mut ticks = tokio::time::interval(DIRECT_FRAME_INTERVAL);
             let ctrl_c = tokio::signal::ctrl_c();
             tokio::pin!(ctrl_c);
+            let mut last_frame = Vec::new();
             loop {
                 tokio::select! {
                     stopped = &mut ctrl_c => {
                         stopped?;
                         break;
                     }
-                    _ = ticks.tick() => keyboard.stream_direct_frame(&controller.compute_key_colors(keys), None).await?,
+                    _ = ticks.tick() => {
+                        last_frame = controller.compute_key_colors(keys);
+                        keyboard.stream_direct_frame(&last_frame, None).await?;
+                    }
                 }
             }
+            // The board keeps the last frame, so later per-key changes merge onto it.
+            keyboard.remember_direct_frame(&last_frame);
             println!("Stopped; the board keeps the last frame (`ssgg rgb release` hands 0x1628 back to its profile)");
         }
 

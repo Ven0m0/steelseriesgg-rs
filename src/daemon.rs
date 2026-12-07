@@ -340,6 +340,13 @@ async fn apply_saved_poll_rates(config: &Config) {
 /// headset is off, so hot-plug never sees a power cycle.
 const HEADSET_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
+/// An unchanged direct frame is resent this often, so a board that was replugged (and fell back to its stored
+/// lighting) gets the frame back. A single frame holds with no resend (Apex Pro `0x1640`, `0x1614`).
+const DIRECT_FRAME_REFRESH: Duration = Duration::from_secs(1);
+
+/// A streamed direct frame: its `(usage, colour)` entries, its brightness and when it was sent.
+type StreamedFrame = (Vec<(u8, Color)>, f32, Instant);
+
 /// Re-apply the `[headset]` config section whenever a headset turns on, because headsets drop these
 /// settings on power-off. A headset without a status query gets them once, when first seen.
 async fn run_headset_watch(daemon_state: Arc<RwLock<DaemonState>>) {
@@ -622,6 +629,10 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
     // Direct-frame keyboards get one whole per-key frame per tick, capped at DIRECT_FRAME_INTERVAL.
     let mut direct_frames: Vec<(String, Vec<(u8, Color)>)> = Vec::new();
     let mut last_direct_frame: Option<Instant> = None;
+    // The frame last streamed to each direct keyboard, with its brightness and send time, so an unchanged frame is
+    // not resent every tick (a frame holds on the board until replaced).
+    let mut last_streamed: HashMap<String, StreamedFrame> = HashMap::new();
+    let mut degraded = false;
 
     loop {
         let frame_start = Instant::now();
@@ -782,15 +793,28 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
                 state.keyboards.remove_entry(serial.as_str())
             };
             if let Some((owned_serial, (mut keyboard, controller, other))) = keyboard_entry {
-                if let Err(e) = keyboard
-                    .stream_direct_frame(key_colors, Some(controller.brightness()))
-                    .await
-                {
-                    tracing::warn!("Failed to update keyboard {}: {}", serial, e);
+                let brightness = controller.brightness();
+                let unchanged = last_streamed.get(serial.as_str()).is_some_and(|(colors, level, sent)| {
+                    colors == key_colors && *level == brightness && sent.elapsed() < DIRECT_FRAME_REFRESH
+                });
+                if !unchanged {
+                    match keyboard.stream_direct_frame(key_colors, Some(brightness)).await {
+                        Ok(()) => {
+                            last_streamed.insert(serial.clone(), (key_colors.clone(), brightness, Instant::now()));
+                        }
+                        Err(e) => {
+                            last_streamed.remove(serial.as_str());
+                            tracing::warn!("Failed to update keyboard {}: {}", serial, e);
+                        }
+                    }
                 }
                 let mut state = daemon_state_anim.write().await;
                 state.keyboards.insert(owned_serial, (keyboard, controller, other));
             }
+        }
+
+        if direct_due {
+            last_streamed.retain(|serial, _| direct_frames.iter().any(|(s, _)| s == serial));
         }
 
         // Record actual computation time
@@ -805,8 +829,8 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
         let optimal_interval_ms = optimal_interval.as_millis() as u64;
 
         if optimal_interval_ms.abs_diff(current_interval_ms) > 2 {
-            // Create new interval with optimal timing
-            interval = tokio::time::interval(optimal_interval);
+            // Create new interval with optimal timing; `interval_at` so the rebuild does not tick at once
+            interval = tokio::time::interval_at(tokio::time::Instant::now() + optimal_interval, optimal_interval);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
             tracing::debug!(
@@ -819,15 +843,25 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
 
         // Performance degradation detection and recovery
         if performance_monitor.is_performance_degraded() {
-            tracing::warn!(
-                "RGB performance degraded, applying recovery measures: {}",
-                performance_monitor.performance_summary()
-            );
+            if degraded {
+                tracing::debug!(
+                    "RGB performance still degraded: {}",
+                    performance_monitor.performance_summary()
+                );
+            } else {
+                tracing::warn!(
+                    "RGB performance degraded, applying recovery measures: {}",
+                    performance_monitor.performance_summary()
+                );
+            }
+            degraded = true;
 
             // Temporary graceful degradation - increase interval by 50%
             let degraded_interval = optimal_interval.mul_f32(1.5);
-            interval = tokio::time::interval(degraded_interval);
+            interval = tokio::time::interval_at(tokio::time::Instant::now() + degraded_interval, degraded_interval);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        } else {
+            degraded = false;
         }
 
         last_frame_start = frame_start;
@@ -864,11 +898,15 @@ async fn wait_for_shutdown() -> Result<()> {
 }
 
 /// Hand every keyboard that `can_restore_onboard_lighting` back to its own stored lighting, so it does not hold the
-/// last streamed frame after the daemon exits. A failure is logged, not fatal.
+/// last streamed frame after the daemon exits. A failure is logged, not fatal. A direct keyboard that keeps the frame
+/// gets it saved as the base of later per-key changes, so `ssgg rgb perkey` keeps the keys it does not name.
 async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
     let mut state = daemon_state.write().await;
-    for (keyboard, _, info) in state.keyboards.values_mut() {
+    for (keyboard, controller, info) in state.keyboards.values_mut() {
         if !model_caps(info.product_id).is_some_and(|caps| caps.can_restore_onboard_lighting) {
+            if let Some(keys) = keyboard.direct_frame_keys() {
+                keyboard.remember_direct_frame(&controller.compute_key_colors(keys));
+            }
             continue;
         }
         match keyboard.send_display_command(Apex2022DisplayCommand::ClearDirect) {

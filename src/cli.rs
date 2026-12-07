@@ -980,7 +980,8 @@ pub(crate) enum PerKeyAction {
 
     /// Set a range of keys to the same color using HID codes
     SetRegion {
-        /// Starting HID code (0x00-0xFF)
+        /// Starting HID code (0x00-0xFF or decimal)
+        #[arg(value_parser = parse_byte)]
         start_hid: u8,
         /// Number of keys to set
         count: u8,
@@ -993,7 +994,8 @@ pub(crate) enum PerKeyAction {
 
     /// Test individual key by HID code (direct addressing)
     TestMatrix {
-        /// HID code (0x00-0xFF)
+        /// HID code (0x00-0xFF or decimal)
+        #[arg(value_parser = parse_byte)]
         hid_code: u8,
         /// Color as hex (e.g., FF0000) or name (red, green, blue, etc.)
         color: String,
@@ -1231,6 +1233,14 @@ pub(crate) fn require_color(s: &str) -> Result<Color> {
     parse_color(s).ok_or_else(|| Error::Other(format!("Invalid color: {}", s)))
 }
 
+/// A byte as `0x`-prefixed hex or as decimal.
+pub(crate) fn parse_byte(s: &str) -> std::result::Result<u8, String> {
+    match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) => u8::from_str_radix(hex, 16).map_err(|e| format!("Invalid hex value: {e}")),
+        None => s.parse().map_err(|e| format!("Invalid value: {e}")),
+    }
+}
+
 pub(crate) fn parse_hex_u8(s: &str) -> std::result::Result<u8, String> {
     let s = s.trim_start_matches("0x");
     u8::from_str_radix(s, 16).map_err(|e| format!("Invalid hex value: {}", e))
@@ -1391,6 +1401,16 @@ pub(crate) fn parse_key_name(name: &str) -> Option<KeyId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_byte_takes_hex_with_prefix_and_decimal_without() {
+        assert_eq!(parse_byte("0x32"), Ok(0x32));
+        assert_eq!(parse_byte("0XfF"), Ok(0xFF));
+        assert_eq!(parse_byte("50"), Ok(50));
+        for bad in ["256", "0x100", "zz", "0x", ""] {
+            assert!(parse_byte(bad).is_err(), "{bad}");
+        }
+    }
 
     fn read_args() -> OnboardReadArgs {
         OnboardReadArgs {

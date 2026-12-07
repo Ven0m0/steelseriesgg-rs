@@ -766,6 +766,11 @@ impl KeyMappingDatabase {
         // SteelSeries key
         mapping.add_key(KeyId::SteelSeriesKey, KeyAddress::new(240));
 
+        // ISO keys: the 0x3A frame carries both usages; lit on the ISO-DE Apex Pro (2024) sweep below. Asked for on
+        // an ISO-DE 0x1610 (issue #372, 2026-12-06), not yet lit there.
+        mapping.add_key(KeyId::NonUsHash, KeyAddress::new(0x32));
+        mapping.add_key(KeyId::NonUsBackslash, KeyAddress::new(0x64));
+
         // Apex Pro (2024): the same map, confirmed by a sweep of all 106 keys of an ISO-DE board (firmware 4.16.8,
         // 2026-11-02). Its SteelSeries key sits where Menu would and the 0x3A frame cannot address 101, so Menu
         // is dropped; the ISO-DE board also has no LED at 49 (ANSI backslash), kept for ANSI boards.
@@ -833,6 +838,10 @@ mod tests {
         let apex_pro = db.get_mapping(product_ids::APEX_PRO).expect("0x1610 mapping");
         assert_eq!(apex_pro.product_id, product_ids::APEX_PRO);
         assert_eq!(apex_pro.name, "Apex Pro");
+        for map in [mapping, apex_pro] {
+            assert_eq!(map.get_key_address(KeyId::NonUsHash), Some(KeyAddress::new(0x32)));
+            assert_eq!(map.get_key_address(KeyId::NonUsBackslash), Some(KeyAddress::new(0x64)));
+        }
         assert_eq!(mapping.get_key_address(KeyId::Menu), None);
         assert!(!mapping.get_all_keys().contains(&KeyId::Menu));
         assert_eq!(mapping.total_keys, apex_pro.total_keys - 1);

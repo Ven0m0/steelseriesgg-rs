@@ -62,6 +62,8 @@ pub struct PerformanceMonitor {
     fps_window_start: Instant,
     /// Frames in current FPS window
     frames_in_window: u32,
+    /// Whether a full FPS window has closed; until then `actual_fps` holds no measurement.
+    fps_measured: bool,
     /// Maximum history size
     max_history: usize,
     /// Exponential moving average alpha for smooth metric reporting
@@ -123,6 +125,7 @@ impl PerformanceMonitor {
             last_update: now,
             fps_window_start: now,
             frames_in_window: 0,
+            fps_measured: false,
             max_history: 60,
             ema_alpha: 0.1, // Smooth averaging
             current_complexity: EffectComplexity::Medium,
@@ -164,6 +167,7 @@ impl PerformanceMonitor {
             self.metrics.actual_fps = self.frames_in_window as f32 / fps_window_duration.as_secs_f32();
             self.frames_in_window = 0;
             self.fps_window_start = now;
+            self.fps_measured = true;
         }
 
         // Update metrics with exponential moving average
@@ -295,7 +299,8 @@ impl PerformanceMonitor {
         };
 
         let high_frame_time = self.metrics.frame_time > self.current_complexity.frame_budget_ms() * 1.5;
-        let low_fps = fps_ratio < 0.8;
+        // Before the first FPS window closes `actual_fps` is 0, which is no measurement, not a low rate.
+        let low_fps = self.fps_measured && fps_ratio < 0.8;
         let high_cache_miss = self.metrics.cache_hit_rate < 0.5 && (self.cache_hits + self.cache_misses) > 10;
 
         high_frame_time || low_fps || high_cache_miss
@@ -310,6 +315,7 @@ impl PerformanceMonitor {
         self.last_update = now;
         self.fps_window_start = now;
         self.frames_in_window = 0;
+        self.fps_measured = false;
         self.cache_hits = 0;
         self.cache_misses = 0;
         self.metrics.dropped_frames = 0;
@@ -773,6 +779,17 @@ impl Default for PerformanceManager {
 mod tests {
     use super::*;
     use crate::rgb::Color;
+
+    #[test]
+    fn no_fps_measurement_is_not_degraded() {
+        let mut monitor = PerformanceMonitor::new();
+        monitor.set_effect_complexity(EffectComplexity::Simple);
+        for _ in 0..5 {
+            monitor.record_frame_timing(Duration::from_millis(30), Duration::from_micros(50));
+        }
+        assert_eq!(monitor.metrics().actual_fps, 0.0, "the first FPS window has not closed");
+        assert!(!monitor.is_performance_degraded());
+    }
 
     #[test]
     fn test_effect_cache() {

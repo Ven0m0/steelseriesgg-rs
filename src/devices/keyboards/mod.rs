@@ -128,6 +128,11 @@ pub trait Keyboard: Device {
         ))
     }
 
+    /// [EXPERIMENTAL] Save a frame streamed with [`Keyboard::stream_direct_frame`] (unscaled, unlisted keys black)
+    /// as the base of later per-key changes, so they keep the colours the board shows. For the last frame of a
+    /// stream, not every tick. No-op on zone keyboards.
+    fn remember_direct_frame(&mut self, _colors: &[(u8, Color)]) {}
+
     // === Zone-based RGB Fallback ===
 
     /// Get zone mapping information for this keyboard.
