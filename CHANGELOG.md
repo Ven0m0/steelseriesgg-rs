@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.6](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.5...v0.2.6) (2026-12-07)
+
+
+### Fixed
+
+* **apex-pro:** ISO keys, per-key merge base and daemon frame rate on 0x1610 ([4b4c9a9](https://github.com/Ven0m0/steelseriesgg-rs/commit/4b4c9a9513137af0929fecad5f5ffc9381797eaa)), closes [#372](https://github.com/Ven0m0/steelseriesgg-rs/issues/372)
+
 ## [0.2.5](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.4...v0.2.5) (2026-12-06)
 
 
