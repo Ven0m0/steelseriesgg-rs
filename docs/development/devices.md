@@ -431,7 +431,9 @@ Zone counts come from the `zone_count` field of each `KeyboardModel` row (`src/d
 `zone_count_for_product_id`) and layouts from
 `src/devices/zone_mapping.rs`. Models whose `KeyboardModel` row sets no zone count (`.zones(n)`), and product IDs with no row, return 1 zone. The Apex 3 TKL (`0x1622`) has 8 zones, as
 SteelSeries advertises and OpenRGB's `SteelSeriesApex8ZoneController` models (changed from 9 on 2026-10-15;
-the zone names in `zone_mapping.rs` are not measured).
+the zone names in `zone_mapping.rs` are not measured). The Apex 3 (`0x161A`) zones are 10 vertical columns, left to
+right (`column_zones`); `[EXPERIMENTAL]`, read off GG's lighting UI by way of the zfzfh fork (2026-11-27), untested on
+hardware.
 
 OpenRGB's 8-zone dialect, an unverified lead for the Apex 3 TKL: 65-byte report; `0x21` with byte 1 = LED
 bitmask (`0xFF` = all 8) and `R G B` x8; `0x22` with `0xFF` = rainbow wave; `0x23` with `0x00`-`0x10` =

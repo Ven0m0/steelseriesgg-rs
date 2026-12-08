@@ -90,6 +90,10 @@ pub struct ZoneMapping {
     pub zone_count: usize,
     /// Detailed information for each zone
     pub zones: Vec<ZoneInfo>,
+    /// Zones are vertical columns, left to right, so a key lights the column it sits in. [EXPERIMENTAL] Apex 3
+    /// (`0x161A`) layout read off GG's lighting UI in the zfzfh fork (2026-11-27); untested on hardware.
+    #[serde(default)]
+    pub column_zones: bool,
 }
 
 impl ZoneMapping {
@@ -100,6 +104,7 @@ impl ZoneMapping {
             name,
             zone_count: 0,
             zones: Vec::new(),
+            column_zones: false,
         }
     }
 
@@ -290,23 +295,18 @@ impl ZoneFallback {
         self.mappings
             .insert(product_ids::APEX_PRO_TKL_2023_WIRELESS, apex_tkl_2023_wireless);
 
-        // Apex 3 - Enhanced 10-zone mapping
+        // Apex 3 (0x161A): 10 vertical column zones, left to right. [EXPERIMENTAL] layout from GG's lighting UI via
+        // the zfzfh fork (2026-11-27); untested on hardware.
         let mut apex_3 = ZoneMapping::new(product_ids::APEX_3, "Apex 3".to_string());
-        apex_3.add_zone(ZonePosition::FunctionRow, "Function Keys".to_string(), false, 13);
-        apex_3.add_zone(ZonePosition::MainKeys, "Main Keys Left".to_string(), true, 15);
-        apex_3.add_zone(ZonePosition::MainKeys, "Main Keys Center".to_string(), true, 20);
-        apex_3.add_zone(ZonePosition::MainKeys, "Main Keys Right".to_string(), true, 15);
-        apex_3.add_zone(ZonePosition::LeftModifiers, "Left Modifiers".to_string(), true, 3);
-        apex_3.add_zone(ZonePosition::RightModifiers, "Right Modifiers".to_string(), true, 3);
-        apex_3.add_zone(
-            ZonePosition::NavigationCluster,
-            "Navigation Block".to_string(),
-            false,
-            6,
-        );
-        apex_3.add_zone(ZonePosition::ArrowKeys, "Arrow Keys".to_string(), false, 4);
-        apex_3.add_zone(ZonePosition::Numpad, "Numpad".to_string(), false, 17);
-        apex_3.add_zone(ZonePosition::Underglow, "Underglow".to_string(), false, 10);
+        for col in 1..=10 {
+            apex_3.add_zone(
+                ZonePosition::Custom(col),
+                format!("Zone {col}"),
+                (2..=6).contains(&col),
+                10,
+            );
+        }
+        apex_3.column_zones = true;
         self.mappings.insert(product_ids::APEX_3, apex_3);
 
         // Apex 3 TKL - 8 zones (SteelSeries spec, OpenRGB SteelSeriesApex8ZoneController)
@@ -389,6 +389,10 @@ impl ZoneFallback {
     /// Map a logical key to a zone index.
     fn map_key_to_zone(&self, key_id: crate::devices::KeyId, mapping: &ZoneMapping) -> Option<usize> {
         use crate::devices::KeyId;
+
+        if mapping.column_zones {
+            return Some(column_of_key(key_id));
+        }
 
         // Map keys to logical zones based on keyboard layout
         let position = match key_id {
@@ -551,9 +555,151 @@ impl Default for ZoneFallback {
     }
 }
 
+/// Left-to-right column (0..=9) a key sits in on a `column_zones` board. [EXPERIMENTAL] Taken from the zfzfh fork's
+/// reading of GG's Apex 3 layout; the ISO keys are placed next to their neighbours (left Shift, Enter).
+fn column_of_key(key_id: crate::devices::KeyId) -> usize {
+    use crate::devices::KeyId;
+
+    match key_id {
+        KeyId::Escape
+        | KeyId::Backtick
+        | KeyId::Key1
+        | KeyId::Tab
+        | KeyId::CapsLock
+        | KeyId::LeftShift
+        | KeyId::NonUsBackslash
+        | KeyId::LeftCtrl => 0,
+        KeyId::F1
+        | KeyId::F2
+        | KeyId::Key2
+        | KeyId::Key3
+        | KeyId::Q
+        | KeyId::W
+        | KeyId::E
+        | KeyId::A
+        | KeyId::S
+        | KeyId::D
+        | KeyId::Z
+        | KeyId::X
+        | KeyId::LeftWin
+        | KeyId::LeftAlt => 1,
+        KeyId::F3
+        | KeyId::F4
+        | KeyId::Key4
+        | KeyId::Key5
+        | KeyId::Key6
+        | KeyId::R
+        | KeyId::T
+        | KeyId::F
+        | KeyId::G
+        | KeyId::C
+        | KeyId::V
+        | KeyId::B => 2,
+        KeyId::F5
+        | KeyId::F6
+        | KeyId::Key7
+        | KeyId::Key8
+        | KeyId::Y
+        | KeyId::U
+        | KeyId::H
+        | KeyId::J
+        | KeyId::N
+        | KeyId::M
+        | KeyId::Space => 3,
+        KeyId::F7
+        | KeyId::F8
+        | KeyId::Key9
+        | KeyId::Key0
+        | KeyId::I
+        | KeyId::O
+        | KeyId::K
+        | KeyId::L
+        | KeyId::Comma
+        | KeyId::Period
+        | KeyId::RightAlt => 4,
+        KeyId::F9
+        | KeyId::F10
+        | KeyId::Minus
+        | KeyId::Equal
+        | KeyId::P
+        | KeyId::LeftBracket
+        | KeyId::Semicolon
+        | KeyId::Quote
+        | KeyId::Slash
+        | KeyId::RightWin
+        | KeyId::SteelSeriesKey => 5,
+        KeyId::F11
+        | KeyId::F12
+        | KeyId::Backspace
+        | KeyId::RightBracket
+        | KeyId::Backslash
+        | KeyId::NonUsHash
+        | KeyId::Enter
+        | KeyId::RightShift
+        | KeyId::Menu
+        | KeyId::RightCtrl => 6,
+        KeyId::Insert
+        | KeyId::Home
+        | KeyId::PageUp
+        | KeyId::Delete
+        | KeyId::End
+        | KeyId::PageDown
+        | KeyId::ArrowUp
+        | KeyId::ArrowLeft
+        | KeyId::ArrowDown
+        | KeyId::ArrowRight => 7,
+        KeyId::NumLock
+        | KeyId::NumSlash
+        | KeyId::Num7
+        | KeyId::Num8
+        | KeyId::Num4
+        | KeyId::Num5
+        | KeyId::Num1
+        | KeyId::Num2
+        | KeyId::Num0 => 8,
+        KeyId::NumAsterisk
+        | KeyId::NumMinus
+        | KeyId::Num9
+        | KeyId::NumPlus
+        | KeyId::Num6
+        | KeyId::Num3
+        | KeyId::NumPeriod
+        | KeyId::NumEnter
+        | KeyId::VolumeWheel => 9,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apex_3_maps_keys_across_10_vertical_columns() {
+        use crate::devices::KeyId;
+
+        let fallback = ZoneFallback::new();
+        let Some(mapping) = fallback.get_mapping(product_ids::APEX_3) else {
+            panic!("no Apex 3 mapping");
+        };
+        assert_eq!(mapping.zone_count, 10);
+        assert!(mapping.column_zones);
+        for (key, col) in [
+            (KeyId::Escape, 0),
+            (KeyId::W, 1),
+            (KeyId::Space, 3),
+            (KeyId::ArrowUp, 7),
+            (KeyId::Num5, 8),
+            (KeyId::NumEnter, 9),
+            (KeyId::NonUsBackslash, 0),
+            (KeyId::NonUsHash, 6),
+        ] {
+            assert_eq!(fallback.map_key_to_zone(key, mapping), Some(col), "{key:?}");
+        }
+        let Some(tkl) = fallback.get_mapping(product_ids::APEX_3_TKL) else {
+            panic!("no Apex 3 TKL mapping");
+        };
+        assert!(!tkl.column_zones);
+    }
 
     #[test]
     fn test_zone_mapping_creation() {
