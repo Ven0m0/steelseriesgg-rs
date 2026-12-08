@@ -69,7 +69,7 @@ colored = "3.1.1"
 directories = "6.0.0"
 
 # OS random numbers for the ssgg-gui API token (src/gui.rs)
-getrandom = "0.4.3"
+getrandom = "0.4.4"
 
 # hidapi is configured per-platform — see [target.*] sections below
 
@@ -83,7 +83,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 
 # Serialization
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 # System information for diagnostics
 sysinfo = "0.40.5"
