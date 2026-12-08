@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.7](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.6...v0.2.7) (2026-12-08)
+
+
+### Added
+
+* **keyboards:** Apex 3 zones as 10 vertical columns [EXPERIMENTAL] ([24cb7d1](https://github.com/Ven0m0/steelseriesgg-rs/commit/24cb7d1788bc16c9e079376c74292744206fb171))
+
 ## [0.2.6](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.5...v0.2.6) (2026-12-07)
 
 
