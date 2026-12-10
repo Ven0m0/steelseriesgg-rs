@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.9](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.8...v0.2.9) (2026-12-10)
+
+
+### Fixed
+
+* **gui:** drop user-derived parts from temp paths and allocation sizes (CodeQL [#16](https://github.com/Ven0m0/steelseriesgg-rs/issues/16), [#18](https://github.com/Ven0m0/steelseriesgg-rs/issues/18), [#19](https://github.com/Ven0m0/steelseriesgg-rs/issues/19)) ([200afa7](https://github.com/Ven0m0/steelseriesgg-rs/commit/200afa7b4901be048513ce0248cfa4bd539faf7d))
+
+
+### Documentation
+
+* **capture:** GG frames for effect, brightness, per-key, second actuation, idle timeout on 0x1628 ([7ea829a](https://github.com/Ven0m0/steelseriesgg-rs/commit/7ea829a6b767195c3f0d7336ab0a896fb59700e1))
+
 ## [0.2.8](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.7...v0.2.8) (2026-12-10)
 
 
