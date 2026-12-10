@@ -185,7 +185,7 @@ main {
   align-items: start;
 }
 
-@media (max-width: 1280px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 1280px) { main, main.with-left { grid-template-columns: 1fr; } }
 /* Narrow window: the rail becomes a top bar. */
 @media (max-width: 900px) {
   body { display: block; }
@@ -464,7 +464,7 @@ table.grid.rapid th, table.grid.rapid td { padding: 4px; }
 table.grid.rapid select { max-width: 92px; }
 table.grid.rapid input.num { width: 52px; }
 
-/* live lighting panel (live.js), shown only under `ssgg-gui` */
+/* device control panel (control.js), shown only under `ssgg-gui` */
 .live { margin: 12px 16px; }
 .live[hidden] { display: none; }
 .live-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
@@ -554,3 +554,54 @@ table.grid.rapid input.num { width: 52px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+
+/* Engine layout (shell.js): section tabs over the board, the binding list left of it, a bottom bar with Save. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 20px 0; border-bottom: 1px solid var(--line); }
+.page-tabs .btn.seg { min-height: 36px; padding: 4px 16px; font-size: var(--fs-md); }
+.page-tabs .btn.seg.active { border-color: transparent; background: transparent; }
+.page-tabs[hidden], .page-tabs .btn[hidden], .left-col[hidden], .below-box[hidden], .board-head .seg[hidden] { display: none; }
+main.with-left { grid-template-columns: minmax(240px, 0.8fr) minmax(560px, 1.9fr) minmax(320px, 1fr); }
+.left-col { min-width: 0; }
+.left-col .panel { max-height: calc(100vh - 160px); overflow-y: auto; }
+.bottom-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  background: var(--rail);
+  border-top: 1px solid var(--line);
+}
+.changes-box { flex: 1; min-width: 0; }
+.changes-box .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0; background: none; border: 0; }
+.changes-box .panel h2 { margin: 0; }
+.changes-box .hint { margin: 0; }
+.changes-box .changes { flex-basis: 100%; max-height: 120px; overflow-y: auto; margin: 0; }
+.changes-box .btnrow { margin: 0; }
+
+/* Lighting tab (lighting.js): effects left, the board centre, the colour card right. */
+.lighting-view { max-width: 1440px; width: 100%; }
+.lt-page { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(220px, 260px); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .lt-page { grid-template-columns: 1fr; } }
+.lt-effects { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.lt-effect { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.lt-effect:hover { background: var(--raised); }
+.lt-effect:has(input:checked) { background: var(--raised); box-shadow: inset 3px 0 0 var(--accent); }
+.lt-effect input { accent-color: var(--accent); margin: 0; }
+.lt-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 8px 0; }
+.lt-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.lt-row input:disabled { opacity: 0.4; }
+.lt-board { user-select: none; margin: 8px 0; }
+.lt-key { color: #4a525d; }
+.lt-key .cap { stroke: currentColor; stroke-width: 2; }
+.lt-key .label, .lt-key .arrow { fill: currentColor; }
+.lt-key.picked .cap { fill: #2d3540; stroke-width: 3.5; filter: drop-shadow(0 0 4px currentColor); }
+.lt-drag { fill: rgba(255, 82, 0, 0.12); stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+.lt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lt-swatch { height: 56px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 8px; }
+.lt-hue { appearance: none; height: 10px; border-radius: 5px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.lt-shade { appearance: none; height: 10px; border-radius: 5px; }
+.lt-hue::-webkit-slider-thumb, .lt-shade::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid var(--plate); }
+.lt-hue::-moz-range-thumb, .lt-shade::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--plate); }

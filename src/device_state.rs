@@ -716,6 +716,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_saved_frame_effect_survives_a_reload() -> Result<()> {
+        let dir = tempdir().unwrap();
+        let state_file = dir.path().join("device_state.json");
+        let device_id = DeviceId {
+            vendor_id: 0x1038,
+            product_id: 0x1628,
+            interface_number: 1,
+            serial_number: None,
+            path: Some("path/to/board".to_string()),
+        };
+        let store = DeviceStateStore::with_path_async(state_file.clone()).await?;
+        store.update_keyboard_effect(device_id.clone(), Effect::SavedFrame)?;
+        store.save().await?;
+
+        let reloaded = DeviceStateStore::with_path_async(state_file).await?;
+        let keyboard = reloaded.get(&device_id).and_then(|state| state.keyboard);
+        assert_eq!(keyboard.map(|k| k.effect), Some(Effect::SavedFrame));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_update_states_with() -> Result<()> {
         let dir = tempdir().unwrap();
         let state_file = dir.path().join("device_state.json");

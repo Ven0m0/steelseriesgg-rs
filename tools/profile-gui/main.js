@@ -1,5 +1,6 @@
 // Page entry point: mount the board, hand the controls to app.js.
-const { buildBoard, handleKeyClick, init, state } = globalThis.SsggProfileApp;
+const app = globalThis.SsggProfileApp;
+const { buildBoard, handleKeyClick, init, state } = app;
 
 const board = buildBoard(handleKeyClick);
 document.getElementById('boardMount').appendChild(board);
@@ -17,8 +18,21 @@ const controls = {
   saveBtn: document.getElementById('saveBtn'),
   layerBaseBtn: document.getElementById('layerBaseBtn'),
   layerMetaBtn: document.getElementById('layerMetaBtn'),
-  onRender: syncLayerButtons,
+  onRender: () => {
+    syncLayerButtons();
+    placePanels();
+  },
 };
+
+// shell.js sorts the panels of each render into the section tabs, the binding list and the bottom bar.
+const placePanels = globalThis.SsggShell.mount(app, {
+  tabs: document.getElementById('pageTabs'),
+  main: document.querySelector('main'),
+  left: document.getElementById('leftCol'),
+  inspector: controls.inspector,
+  below: controls.below,
+  changes: document.getElementById('changesBox'),
+});
 
 // The toolbar layer buttons must match the state every panel reads.
 function syncLayerButtons() {

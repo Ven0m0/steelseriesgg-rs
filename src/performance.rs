@@ -340,7 +340,7 @@ impl PerformanceMonitor {
 pub fn calculate_effect_complexity(effect: &Effect) -> EffectComplexity {
     match effect {
         Effect::Static { .. } => EffectComplexity::Simple,
-        Effect::Off => EffectComplexity::Simple,
+        Effect::Off | Effect::SavedFrame => EffectComplexity::Simple,
         Effect::Custom { .. } => EffectComplexity::Simple,
 
         Effect::Breathing { .. } => EffectComplexity::Medium,

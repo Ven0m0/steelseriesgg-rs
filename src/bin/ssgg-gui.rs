@@ -19,7 +19,7 @@ use wry::{NewWindowResponse, WebViewBuilder};
 
 use steelseries_gg::config::Config;
 use steelseries_gg::devices::DeviceManager;
-use steelseries_gg::gui::{open_first_headset, open_first_keyboard, open_first_mouse, serve};
+use steelseries_gg::gui::{open_first_headset, open_first_keyboard, open_first_mouse, serve_until};
 
 /// The page, or a `blob:` URL the page made itself (the "Save a copy" download). Anything else stays out of a
 /// window that holds the live-lighting token.
@@ -28,6 +28,9 @@ fn is_own_origin(uri: &str, origin: &str) -> bool {
     uri.strip_prefix(origin)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
+
+/// How long closing the window waits for the server to stop a running effect and close its connections.
+const SERVER_STOP: Duration = Duration::from_secs(3);
 
 fn main() -> Result<()> {
     // shortcut: a windowed Windows build has no console, so start-up failures reach only this subscriber's
@@ -53,8 +56,11 @@ fn main() -> Result<()> {
         .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
         .context("could not bind a loopback port")?;
     let port = listener.local_addr()?.port();
-    runtime.spawn(async move {
-        if let Err(e) = serve(listener, keyboard, headset, mouse).await {
+    let (close, closed) = tokio::sync::oneshot::channel::<()>();
+    let server = runtime.spawn(async move {
+        // A dropped sender also means the window is gone.
+        let shutdown = async move { closed.await.unwrap_or_default() };
+        if let Err(e) = serve_until(listener, keyboard, headset, mouse, shutdown).await {
             error!("editor server stopped: {e}");
         }
     });
@@ -97,7 +103,16 @@ fn main() -> Result<()> {
         }
     });
 
-    // Drops the keyboard handle with the server task; the HID writes in flight are short.
+    // Stop the server: it stops a running effect and saves its last frame. Then drop the keyboard handle with the
+    // remaining tasks; the HID writes in flight are short.
+    if close.send(()).is_err() {
+        error!("the editor server had already stopped");
+    }
+    match runtime.block_on(tokio::time::timeout(SERVER_STOP, server)) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => error!("the editor server task failed: {e}"),
+        Err(_) => error!("the editor server did not stop within {SERVER_STOP:?}"),
+    }
     runtime.shutdown_timeout(Duration::from_secs(2));
     Ok(())
 }

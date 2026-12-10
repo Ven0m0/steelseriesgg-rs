@@ -220,6 +220,10 @@ pub enum Effect {
 
     /// Disabled (all LEDs off).
     Off,
+
+    /// The per-key frame in `direct-frame-<pid>.bin`, the last frame ssgg sent a direct-mode keyboard. The daemon
+    /// resends that file; the effect maths render it black, as a fallback only.
+    SavedFrame,
 }
 
 /// Wave effect direction.
@@ -557,7 +561,7 @@ impl EffectEngine {
                 }
             }
 
-            Effect::Off => {
+            Effect::Off | Effect::SavedFrame => {
                 self.cached_colors
                     .extend(std::iter::repeat_n(Color::BLACK, self.zone_count));
             }
@@ -617,7 +621,7 @@ impl EffectEngine {
                 .get(((x * colors.len() as f32) as usize).min(colors.len().saturating_sub(1)))
                 .copied()
                 .unwrap_or(Color::BLACK),
-            Effect::Off => Color::BLACK,
+            Effect::Off | Effect::SavedFrame => Color::BLACK,
         }
     }
 }

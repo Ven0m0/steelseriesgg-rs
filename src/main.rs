@@ -394,7 +394,20 @@ async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
         }
 
         RgbAction::Perkey { action } => {
+            let writes_frame = matches!(
+                action,
+                PerKeyAction::SetKey { .. }
+                    | PerKeyAction::SetKeys { .. }
+                    | PerKeyAction::SetRegion { .. }
+                    | PerKeyAction::Clear
+            );
             cmd_per_key_rgb(&mut keyboard, action).await?;
+            // Only a direct-mode board saves the frame; the daemon resends it at start.
+            // shortcut: a failed frame save is only logged, so an older file may be marked; return the save result
+            // from `remember_direct_frame` if that is ever seen.
+            if writes_frame && keyboard.saved_direct_frame().is_some() {
+                state_store.update_keyboard_effect(device_id, Effect::SavedFrame)?;
+            }
         }
 
         RgbAction::Release => {

@@ -1,5 +1,6 @@
-//! The server behind `ssgg-gui`: the profile editor in `tools/profile-gui` and the small lighting API its live panel
-//! calls.
+//! The server behind `ssgg-gui`: the profile editor in `tools/profile-gui` and the small lighting API its Lighting tab
+//! calls. Animated effects stream from this process until the next lighting call, and every lighting change is kept in
+//! the device state store, where the daemon restores it, as `ssgg rgb` does.
 //!
 //! Everything listens on 127.0.0.1 only. The GameSense server is deliberately not reused: it is a game-facing
 //! endpoint with its own CORS rule, while this one needs no CORS at all because the page is served from the
@@ -19,11 +20,13 @@
 //! `confirm` too, as `ssgg mouse save` needs `--yes`, and it is refused on a mouse without `can_save_settings`. What
 //! the page learns about the model are behaviour properties (`capabilities`), never text about one model.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
@@ -36,18 +39,20 @@ use serde::Deserialize;
 use tracing::{info, warn};
 
 use crate::config::{Config, HeadsetConfig};
+use crate::device_state::{DeviceId, DeviceStateStore};
 use crate::devices::headsets::{Headset, HeadsetCapabilities};
 use crate::devices::keyboards::Keyboard;
 use crate::devices::mice::Mouse;
-use crate::devices::{DeviceManager, DeviceType};
-use crate::rgb::Color;
+use crate::devices::{DeviceManager, DeviceType, KeyAddress};
+use crate::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController, WaveDirection};
 use crate::{Error, Result};
 
 // `build.rs` copies these from `tools/profile-gui`, minified under the `desktop` feature.
 const INDEX_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
 const APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/app.js"));
-const LIVE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/live.js"));
+const LIGHTING_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lighting.js"));
 const MAIN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/main.js"));
+const SHELL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/shell.js"));
 const PRODUCTS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/products.generated.js"));
 const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
@@ -85,9 +90,11 @@ const CLI_OUTPUT_MAX: u64 = 256 * 1024;
 const TOKEN_HEADER: &str = "x-ssgg-token";
 const JS: &str = "text/javascript; charset=utf-8";
 
-/// The keyboard the live panel drives. One handle for the whole run: the HID collection is opened once.
+/// The keyboard the Lighting tab drives. One handle for the whole run: the HID collection is opened once.
 pub struct KeyboardHandle {
     name: String,
+    /// Where the lighting calls keep what the board shows for the daemon, as `ssgg rgb` does; `None` keeps nothing.
+    device_id: Option<DeviceId>,
     device: Mutex<Box<dyn Keyboard>>,
 }
 
@@ -132,11 +139,39 @@ struct GuiState {
     keyboard: Option<KeyboardHandle>,
     headset: Option<HeadsetHandle>,
     mouse: Option<MouseHandle>,
+    /// Held by every lighting call from start to end, so calls run one at a time and at most one effect streams.
+    lighting: tokio::sync::Mutex<Option<RunningEffect>>,
+}
+
+/// An animated effect the Lighting tab started: a blocking task streams direct frames until `stop` is set, then
+/// saves its last frame as the base of later per-key changes.
+struct RunningEffect {
+    stop: Arc<AtomicBool>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 #[derive(Deserialize)]
 struct ColorBody {
     color: String,
+}
+
+#[derive(Deserialize)]
+struct EffectBody {
+    name: String,
+    #[serde(default = "default_speed")]
+    speed: f32,
+    #[serde(default)]
+    color: Option<String>,
+}
+
+fn default_speed() -> f32 {
+    1.0
+}
+
+#[derive(Deserialize)]
+struct KeysBody {
+    /// HID usage (decimal) to `RRGGBB`.
+    colors: BTreeMap<u8, String>,
 }
 
 #[derive(Deserialize)]
@@ -265,21 +300,72 @@ impl HeadsetSetting {
 enum LightingOp {
     Color(Color),
     Brightness(u8),
+    /// Keys checked against `direct_frame_keys()`; merged onto the saved frame.
+    Keys(Vec<(KeyAddress, Color)>),
 }
 
 impl LightingOp {
-    async fn apply(self, keyboard: &mut dyn Keyboard) -> Result<()> {
+    /// With an effect running, a brightness change only keeps the level for the effect's next frame, so the saved
+    /// frame from before the effect does not flash over it.
+    async fn apply(&self, keyboard: &mut dyn Keyboard, effect_running: bool) -> Result<()> {
         match self {
             Self::Color(color) => {
-                keyboard.set_color(color).await?;
+                keyboard.set_color(*color).await?;
                 keyboard.apply().await
             }
-            Self::Brightness(level) => keyboard.set_brightness(level).await,
+            Self::Brightness(level) if effect_running => keyboard.set_brightness_without_redraw(*level).await,
+            Self::Brightness(level) => keyboard.set_brightness(*level).await,
+            Self::Keys(colors) => keyboard.set_key_colors_direct(colors).await,
+        }
+    }
+
+    /// Whether the call replaces what a running effect shows; a brightness change scales it instead.
+    fn stops_effect(&self) -> bool {
+        !matches!(self, Self::Brightness(_))
+    }
+
+    /// Keep the result for the daemon, as `ssgg rgb` does.
+    fn persist(&self, store: &DeviceStateStore, id: DeviceId) -> Result<()> {
+        match self {
+            Self::Color(color) if *color == Color::BLACK => store.update_keyboard_effect(id, Effect::Off),
+            Self::Color(color) => store.update_keyboard_effect(id, Effect::Static { color: *color }),
+            Self::Brightness(level) => store.update_keyboard_brightness(id, *level),
+            Self::Keys(_) => store.update_keyboard_effect(id, Effect::SavedFrame),
         }
     }
 }
 
-/// Open the first keyboard for the live lighting panel; `None` leaves the panel hidden.
+/// The effect a Lighting tab name stands for, from GG's list: `off`, `single` (one colour), `breathe`, `colorshift`,
+/// `wave`. Unlike `ssgg rgb effect`, an unknown name is refused rather than shown as white.
+fn named_effect(body: &EffectBody) -> std::result::Result<Effect, String> {
+    if !(0.1..=5.0).contains(&body.speed) {
+        return Err(format!("speed {} is out of range (0.1-5.0)", body.speed));
+    }
+    let color = match body.color.as_deref() {
+        Some(text) => Some(Color::parse(text.trim().trim_start_matches('#')).ok_or(format!("Invalid color: {text}"))?),
+        None => None,
+    };
+    let speed = body.speed;
+    match body.name.as_str() {
+        "off" => Ok(Effect::Off),
+        "single" => Ok(Effect::Static {
+            color: color.ok_or("a single colour needs a colour")?,
+        }),
+        "breathe" => Ok(Effect::Breathing {
+            color: color.unwrap_or(Color::PURPLE),
+            speed,
+        }),
+        "colorshift" => Ok(Effect::Spectrum { speed }),
+        "wave" => Ok(Effect::Wave {
+            colors: Color::DEFAULT_COLORS.to_vec(),
+            speed,
+            direction: WaveDirection::LeftToRight,
+        }),
+        other => Err(format!("unknown effect: {other}")),
+    }
+}
+
+/// Open the first keyboard for the Lighting tab; `None` leaves the tab hidden.
 pub fn open_first_keyboard(manager: &DeviceManager) -> Option<KeyboardHandle> {
     let info = manager.first_device_of_type(DeviceType::Keyboard)?;
     let mut device = match manager.open_keyboard(info) {
@@ -295,6 +381,7 @@ pub fn open_first_keyboard(manager: &DeviceManager) -> Option<KeyboardHandle> {
     }
     Some(KeyboardHandle {
         name: info.name.to_string(),
+        device_id: Some(DeviceId::from(info)),
         device: Mutex::new(device),
     })
 }
@@ -351,6 +438,17 @@ pub async fn serve(
     headset: Option<HeadsetHandle>,
     mouse: Option<MouseHandle>,
 ) -> Result<()> {
+    serve_until(listener, keyboard, headset, mouse, std::future::pending()).await
+}
+
+/// [`serve`] until `shutdown` completes, then stop a running effect and wait until its last frame is saved.
+pub async fn serve_until(
+    listener: tokio::net::TcpListener,
+    keyboard: Option<KeyboardHandle>,
+    headset: Option<HeadsetHandle>,
+    mouse: Option<MouseHandle>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<()> {
     let port = listener.local_addr()?.port();
     let token = new_token()?;
     let meta = format!("<meta name=\"ssgg-live-token\" content=\"{token}\">\n</head>");
@@ -361,9 +459,20 @@ pub async fn serve(
         keyboard,
         headset,
         mouse,
+        lighting: tokio::sync::Mutex::new(None),
     });
     info!("profile editor on 127.0.0.1:{port}");
-    axum::serve(listener, router(state)).await?;
+    // Stop the effect as soon as `shutdown` fires, not after open connections drain; and again after, for an
+    // effect a request in flight started meanwhile.
+    let stopping = Arc::clone(&state);
+    let shutdown = async move {
+        shutdown.await;
+        stop_effect(&mut *stopping.lighting.lock().await).await;
+    };
+    axum::serve(listener, router(Arc::clone(&state)))
+        .with_graceful_shutdown(shutdown)
+        .await?;
+    stop_effect(&mut *state.lighting.lock().await).await;
     Ok(())
 }
 
@@ -373,6 +482,9 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/rgb/color", post(color))
         .route("/api/rgb/brightness", post(brightness))
         .route("/api/rgb/off", post(off))
+        .route("/api/rgb/effect", post(effect))
+        .route("/api/rgb/frame", get(frame))
+        .route("/api/rgb/keys", post(keys))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))
@@ -451,8 +563,9 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/control.js" => (JS, CONTROL_JS),
         "/headset.js" => (JS, HEADSET_JS),
         "/mouse.js" => (JS, MOUSE_JS),
-        "/live.js" => (JS, LIVE_JS),
+        "/lighting.js" => (JS, LIGHTING_JS),
         "/main.js" => (JS, MAIN_JS),
+        "/shell.js" => (JS, SHELL_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
         "/style.css" => ("text/css; charset=utf-8", STYLE_CSS),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -799,26 +912,183 @@ async fn off(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response
     run_lighting(state, LightingOp::Color(Color::BLACK)).await
 }
 
+const NO_KEYBOARD: &str = "no keyboard is connected";
+const NO_DIRECT_FRAMES: &str = "this keyboard takes no per-key frames; animated effects need the daemon";
+
+/// Start a Lighting tab effect. One colour and off are sent once, like `/api/rgb/color` and `/api/rgb/off`.
+async fn effect(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<EffectBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match named_effect(&body) {
+        Err(message) => error_response(StatusCode::BAD_REQUEST, message),
+        Ok(Effect::Static { color }) => run_lighting(state, LightingOp::Color(color)).await,
+        Ok(Effect::Off) => run_lighting(state, LightingOp::Color(Color::BLACK)).await,
+        Ok(animated) => start_effect(state, animated).await,
+    }
+}
+
+/// Stop any running effect and stream `effect` from a blocking task until the next lighting call.
+async fn start_effect(state: Arc<GuiState>, effect: Effect) -> Response {
+    let Some(keyboard) = state.keyboard.as_ref() else {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
+    };
+    let Some(keys) = keyboard.device.lock().direct_frame_keys() else {
+        return error_response(StatusCode::BAD_REQUEST, NO_DIRECT_FRAMES);
+    };
+    let mut running = state.lighting.lock().await;
+    stop_effect(&mut running).await;
+    let stop = Arc::new(AtomicBool::new(false));
+    let task = tokio::task::spawn_blocking({
+        let (state, stop, effect) = (Arc::clone(&state), Arc::clone(&stop), effect.clone());
+        let runtime = tokio::runtime::Handle::current();
+        move || stream_effect(&state, effect, keys, &stop, &runtime)
+    });
+    *running = Some(RunningEffect { stop, task });
+    persist_response(&state, |store, id| store.update_keyboard_effect(id, effect)).await
+}
+
+/// Stream `effect` at 25 fps until `stop` is set or a frame fails, then keep the last frame as the base of later
+/// per-key changes, as `ssgg rgb effect` does on Ctrl-C.
+fn stream_effect(
+    state: &GuiState,
+    effect: Effect,
+    keys: &'static [u8],
+    stop: &AtomicBool,
+    runtime: &tokio::runtime::Handle,
+) {
+    let Some(keyboard) = state.keyboard.as_ref() else {
+        return;
+    };
+    let mut controller = RgbController::new(0);
+    controller.set_effect(effect);
+    let mut last = Vec::new();
+    while !stop.load(Ordering::Relaxed) {
+        let frame = controller.compute_key_colors(keys);
+        if let Err(e) = runtime.block_on(keyboard.device.lock().stream_direct_frame(&frame, None)) {
+            warn!("lighting effect stopped, a frame failed: {e}");
+            break;
+        }
+        last = frame;
+        std::thread::sleep(DIRECT_FRAME_INTERVAL);
+    }
+    if !last.is_empty() {
+        keyboard.device.lock().remember_direct_frame(&last);
+    }
+}
+
+/// Stop the running effect, if any, and wait until its last frame is saved.
+async fn stop_effect(running: &mut Option<RunningEffect>) {
+    if let Some(effect) = running.take() {
+        effect.stop.store(true, Ordering::Relaxed);
+        if let Err(e) = effect.task.await {
+            warn!("lighting effect task failed: {e}");
+        }
+    }
+}
+
+/// The keys one direct frame carries, the colours ssgg last sent them (`RRGGBB` by HID usage, empty when none
+/// was saved) and the software brightness, so the Lighting tab draws only this board's keys.
+async fn frame(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(keyboard) = state.keyboard.as_ref() else {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
+    };
+    let device = keyboard.device.lock();
+    let Some(keys) = device.direct_frame_keys() else {
+        return error_response(StatusCode::BAD_REQUEST, NO_DIRECT_FRAMES);
+    };
+    let brightness = device.direct_brightness();
+    let colors: BTreeMap<u8, String> = device
+        .saved_direct_frame()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(hid, c)| (hid, format!("{:02X}{:02X}{:02X}", c.r, c.g, c.b)))
+        .collect();
+    Json(serde_json::json!({ "keys": keys, "colors": colors, "brightness": brightness })).into_response()
+}
+
+/// Colour single keys, merged onto the saved frame; `000000` turns a key off. Every key must be one the frame carries.
+async fn keys(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(body): Json<KeysBody>) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(keyboard) = state.keyboard.as_ref() else {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
+    };
+    let Some(frame_keys) = keyboard.device.lock().direct_frame_keys() else {
+        return error_response(StatusCode::BAD_REQUEST, NO_DIRECT_FRAMES);
+    };
+    if body.colors.is_empty() {
+        return error_response(StatusCode::BAD_REQUEST, "no keys given");
+    }
+    let mut colors = Vec::with_capacity(body.colors.len());
+    for (hid, text) in &body.colors {
+        if !frame_keys.contains(hid) {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                format!("HID usage {hid} is not a key of this board"),
+            );
+        }
+        let Some(color) = Color::parse(text.trim().trim_start_matches('#')) else {
+            return error_response(StatusCode::BAD_REQUEST, format!("Invalid color: {text}"));
+        };
+        colors.push((KeyAddress::new(*hid), color));
+    }
+    run_lighting(state, LightingOp::Keys(colors)).await
+}
+
 /// Run one lighting call on the keyboard's own thread of the blocking pool: the HID writes block, and the
-/// keyboard is behind a lock because a call takes `&mut`.
+/// keyboard is behind a lock because a call takes `&mut`. A call that replaces the picture stops a running effect
+/// first, so the effect cannot paint over it.
 async fn run_lighting(state: Arc<GuiState>, op: LightingOp) -> Response {
     if state.keyboard.is_none() {
-        return error_response(StatusCode::SERVICE_UNAVAILABLE, "no keyboard is connected");
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
     }
+    let mut running = state.lighting.lock().await;
+    if op.stops_effect() {
+        stop_effect(&mut running).await;
+    }
+    let effect_running = running.is_some();
     let runtime = tokio::runtime::Handle::current();
-    let outcome = tokio::task::spawn_blocking(move || -> Result<()> {
-        let keyboard = state
+    let task_state = Arc::clone(&state);
+    let outcome = tokio::task::spawn_blocking(move || -> Result<LightingOp> {
+        let keyboard = task_state
             .keyboard
             .as_ref()
-            .ok_or_else(|| Error::DeviceNotFound("no keyboard is connected".to_string()))?;
+            .ok_or_else(|| Error::DeviceNotFound(NO_KEYBOARD.to_string()))?;
         let mut device = keyboard.device.lock();
-        runtime.block_on(op.apply(device.as_mut()))
+        runtime.block_on(op.apply(device.as_mut(), effect_running))?;
+        Ok(op)
     })
     .await;
     match outcome {
-        Ok(Ok(())) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(Ok(op)) => persist_response(&state, |store, id| op.persist(store, id)).await,
         Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, e.to_string()),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("lighting task failed: {e}")),
+    }
+}
+
+/// Keep a change the keyboard took in the device state store, where the daemon restores it, and answer the page.
+async fn persist_response(
+    state: &GuiState,
+    update: impl FnOnce(&DeviceStateStore, DeviceId) -> Result<()>,
+) -> Response {
+    let Some(id) = state.keyboard.as_ref().and_then(|k| k.device_id.clone()) else {
+        return Json(serde_json::json!({ "ok": true })).into_response();
+    };
+    let saved = match DeviceStateStore::new_async().await {
+        Ok(store) => update(&store, id),
+        Err(e) => Err(e),
+    };
+    match saved {
+        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("the keyboard took the change, but saving it for the daemon failed: {e}"),
+        ),
     }
 }
 
@@ -1017,7 +1287,8 @@ mod tests {
             "products.generated.js",
             "app.js",
             "main.js",
-            "live.js",
+            "lighting.js",
+            "shell.js",
             "control.js",
             "headset.js",
             "mouse.js",
@@ -1679,5 +1950,207 @@ mod tests {
         );
         assert!(confirmed.starts_with("HTTP/1.1 200"), "{confirmed}");
         assert_eq!(frames.dpi.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    const TEST_KEYS: &[u8] = &[0x04, 0x1A];
+
+    /// What a test keyboard received: the number of streamed effect frames, and the other calls in order.
+    #[derive(Default)]
+    struct KeyboardLog {
+        streamed: std::sync::atomic::AtomicUsize,
+        calls: Mutex<Vec<String>>,
+    }
+
+    /// A direct-mode keyboard whose frame carries [`TEST_KEYS`].
+    struct DirectKeyboard(crate::devices::DeviceInfo, std::sync::Arc<KeyboardLog>);
+
+    impl crate::devices::Device for DirectKeyboard {
+        fn info(&self) -> &crate::devices::DeviceInfo {
+            &self.0
+        }
+        fn device_type(&self) -> DeviceType {
+            DeviceType::Keyboard
+        }
+        fn initialize(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn is_connected(&self) -> bool {
+            true
+        }
+        fn send_raw(&mut self, _data: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive_raw(&mut self, _buf: &mut [u8]) -> Result<usize> {
+            Ok(0)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Keyboard for DirectKeyboard {
+        async fn set_color(&mut self, color: Color) -> Result<()> {
+            self.1.calls.lock().push(format!("color {color}"));
+            Ok(())
+        }
+        async fn set_key_colors_direct(&mut self, key_colors: &[(KeyAddress, Color)]) -> Result<()> {
+            let keys: Vec<String> = key_colors.iter().map(|(a, c)| format!("{}={c}", a.hid_code)).collect();
+            self.1.calls.lock().push(format!("keys {}", keys.join(",")));
+            Ok(())
+        }
+        fn direct_frame_keys(&self) -> Option<&'static [u8]> {
+            Some(TEST_KEYS)
+        }
+        async fn stream_direct_frame(&mut self, _colors: &[(u8, Color)], _brightness: Option<f32>) -> Result<()> {
+            self.1.streamed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn remember_direct_frame(&mut self, colors: &[(u8, Color)]) {
+            self.1.calls.lock().push(format!("remember {}", colors.len()));
+        }
+    }
+
+    /// Serve the editor with a [`DirectKeyboard`] that keeps nothing in the state store.
+    async fn serve_test_keyboard() -> (u16, std::sync::Arc<KeyboardLog>) {
+        let log = std::sync::Arc::new(KeyboardLog::default());
+        let info = crate::devices::DeviceInfo {
+            name: std::borrow::Cow::Borrowed("Test board"),
+            device_type: DeviceType::Keyboard,
+            vendor_id: 0x1038,
+            product_id: 0x1628,
+            interface_number: 1,
+            usage_page: 0xFFC0,
+            usage: 0x01,
+            serial_number: None,
+            manufacturer: None,
+            path: "/test/board".to_string(),
+        };
+        let keyboard = KeyboardHandle {
+            name: info.name.to_string(),
+            device_id: None,
+            device: Mutex::new(Box::new(DirectKeyboard(info, std::sync::Arc::clone(&log)))),
+        };
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(serve(listener, Some(keyboard), None, None));
+        (port, log)
+    }
+
+    /// POST `body` to `path` with the page's token; answers the raw reply.
+    fn post(port: u16, path: &str, body: &str) -> String {
+        let host = format!("Host: 127.0.0.1:{port}");
+        let token = page_token(port, &host);
+        request(
+            port,
+            &format!("POST {path} HTTP/1.1\r\n{host}\r\nContent-Type: application/json\r\n{TOKEN_HEADER}: {token}"),
+            body,
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_keys_and_effect_api_refuse_what_the_board_cannot_show() {
+        let (port, log) = serve_test_keyboard().await;
+        let replies = tokio::task::spawn_blocking(move || {
+            [
+                post(port, "/api/rgb/keys", r#"{"colors":{"5":"FF0000"}}"#),
+                post(port, "/api/rgb/keys", r#"{"colors":{"4":"not-a-colour"}}"#),
+                post(port, "/api/rgb/keys", r#"{"colors":{}}"#),
+                post(port, "/api/rgb/effect", r#"{"name":"rainbow"}"#),
+                post(port, "/api/rgb/effect", r#"{"name":"wave","speed":9}"#),
+                post(port, "/api/rgb/effect", r#"{"name":"single"}"#),
+            ]
+        })
+        .await
+        .expect("requests");
+        for reply in &replies {
+            assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        }
+        assert!(log.calls.lock().is_empty(), "nothing reaches the board");
+
+        let ok = tokio::task::spawn_blocking(move || {
+            post(port, "/api/rgb/keys", r#"{"colors":{"4":"000000","26":"C400FF"}}"#)
+        })
+        .await
+        .expect("request");
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert_eq!(*log.calls.lock(), ["keys 4=#000000,26=#C400FF"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_frame_keys_and_effect_api_need_the_token_and_the_frame_lists_the_board_keys() {
+        let (port, log) = serve_test_keyboard().await;
+        let (refused, frame) = tokio::task::spawn_blocking(move || {
+            let host = format!("Host: 127.0.0.1:{port}");
+            let json = "Content-Type: application/json";
+            let refused = [
+                request(
+                    port,
+                    &format!("POST /api/rgb/effect HTTP/1.1\r\n{host}\r\n{json}"),
+                    r#"{"name":"wave"}"#,
+                ),
+                request(port, &format!("GET /api/rgb/frame HTTP/1.1\r\n{host}"), ""),
+                request(
+                    port,
+                    &format!("POST /api/rgb/keys HTTP/1.1\r\n{host}\r\n{json}"),
+                    r#"{"colors":{"4":"FF0000"}}"#,
+                ),
+            ];
+            let token = page_token(port, &host);
+            let frame = request(
+                port,
+                &format!("GET /api/rgb/frame HTTP/1.1\r\n{host}\r\n{TOKEN_HEADER}: {token}"),
+                "",
+            );
+            (refused, frame)
+        })
+        .await
+        .expect("requests");
+        for reply in &refused {
+            assert!(reply.starts_with("HTTP/1.1 403"), "{reply}");
+        }
+        assert!(
+            log.calls.lock().is_empty(),
+            "nothing reaches the board without the token"
+        );
+        assert!(frame.starts_with("HTTP/1.1 200"), "{frame}");
+        let body = frame.split("\r\n\r\n").nth(1).unwrap_or_default();
+        let reply: serde_json::Value = serde_json::from_str(body).expect("frame JSON");
+        assert_eq!(reply["keys"], serde_json::json!(TEST_KEYS));
+        assert!(
+            reply["brightness"].is_null(),
+            "the test board dims in hardware: {reply}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_colour_stops_the_running_effect_before_it_is_sent() {
+        let (port, log) = serve_test_keyboard().await;
+        let started = tokio::task::spawn_blocking(move || post(port, "/api/rgb/effect", r#"{"name":"wave"}"#))
+            .await
+            .expect("request");
+        assert!(started.starts_with("HTTP/1.1 200"), "{started}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            log.streamed.load(std::sync::atomic::Ordering::SeqCst) > 0,
+            "the effect streams"
+        );
+
+        let color = tokio::task::spawn_blocking(move || post(port, "/api/rgb/color", r#"{"color":"C400FF"}"#))
+            .await
+            .expect("request");
+        assert!(color.starts_with("HTTP/1.1 200"), "{color}");
+        assert_eq!(
+            *log.calls.lock(),
+            ["remember 2", "color #C400FF"],
+            "the effect saves its last frame and stops before the colour"
+        );
+        let after = log.streamed.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(
+            log.streamed.load(std::sync::atomic::Ordering::SeqCst),
+            after,
+            "nothing streams any more"
+        );
     }
 }

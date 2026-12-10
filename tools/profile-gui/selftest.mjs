@@ -1177,6 +1177,59 @@ ok('the panel plan lists the change list, the inspector and the panels below the
   const plan = app.panelPlan(remap.file);
   return Array.isArray(plan.changes) && Array.isArray(plan.inspector) && plan.inspector.length >= 1 && Array.isArray(plan.below) && plan.below.length >= 3;
 }, () => Object.keys(app.panelPlan(remap.file)));
+// --- engine layout (shell.js) ---------------------------------------------
+const shellSandbox = {};
+vm.runInNewContext(readGui('shell.js'), shellSandbox, { filename: 'shell.js' });
+const shell = shellSandbox.SsggShell;
+const panelTitles = (panels) => panels.map((p) => (p.querySelector('h2') ? p.querySelector('h2').textContent : ''));
+ok('the panel plan puts six panels under the board, in the order shell.js sorts them', () => {
+  const t = panelTitles(app.panelPlan(remap.file).below);
+  return t.length === 6 && t[0].startsWith('File: ') && t[1] === 'Custom bindings' && t[2].startsWith('Macro records')
+    && t[3] === 'Lighting' && t[4] === 'Rapid Tap' && t[5] === 'Changes';
+}, () => panelTitles(app.panelPlan(remap.file).below));
+ok('a file shows a section tab per layer, Actuation only with Rapid Tap, OLED & Settings only with OLED, lighting or macros', () => {
+  const full = { ...remap.file.doc, rapid_tap: { pairs: [] }, lighting: {} };
+  const bare = { ...remap.file.doc, rapid_tap: null, oled: null, lighting: null, macro_data: null };
+  return eq(shell.pagesFor(app, full), ['bindings', 'meta', 'actuation', 'settings']) && eq(shell.pagesFor(app, bare), ['bindings', 'meta']);
+});
+ok('after a render the section tabs sort the panels: binding list left, settings below, changes in the bottom bar', () => withFile(remap.file, () => {
+  const n = (tag) => globalThis.document.createElement(tag);
+  const els = { tabs: n('nav'), main: n('main'), left: n('div'), inspector: ctl.inspector, below: ctl.below, changes: n('div') };
+  for (const page of ['bindings', 'meta', 'actuation', 'settings']) {
+    const b = n('button');
+    b.dataset.page = page;
+    els.tabs.appendChild(b);
+  }
+  const tab = (page) => els.tabs.querySelectorAll('button').find((b) => b.dataset.page === page);
+  ctl.onRender = shell.mount(app, els);
+  try {
+    app.state.layer = app.LAYER_BASE;
+    app.render();
+    const keys = !els.left.hidden && panelTitles(els.left.children)[0] === 'Custom bindings' && els.below.hidden
+      && panelTitles(els.changes.children)[0] === 'Changes' && tab('bindings').classList.contains('active')
+      && els.main.classList.contains('with-left') && !els.tabs.hidden;
+    tab('meta').dispatch('click');
+    const meta = app.state.layer === app.LAYER_META && tab('meta').getAttribute('aria-pressed') === 'true';
+    const pages = shell.pagesFor(app, remap.file.doc);
+    let settings = true;
+    if (pages.includes('settings')) {
+      tab('settings').dispatch('click');
+      settings = !els.below.hidden && els.left.hidden && !els.main.classList.contains('with-left')
+        && panelTitles(els.inspector.children)[0] === 'On-board OLED display'
+        && eq(panelTitles(els.below.children).map((t) => t.split(' ')[0]), ['Lighting', 'Macro', 'File:']);
+    }
+    let actuation = true;
+    if (pages.includes('actuation')) {
+      tab('actuation').dispatch('click');
+      actuation = panelTitles(els.inspector.children)[0] === 'Rapid Tap' && els.below.hidden;
+    }
+    tab('bindings').dispatch('click');
+    return keys && meta && settings && actuation && app.state.layer === app.LAYER_BASE && tab('bindings').getAttribute('aria-pressed') === 'true';
+  } finally {
+    ctl.onRender = undefined;
+    app.state.layer = app.LAYER_BASE;
+  }
+}));
 ok('the panel plan has no wheel panel: a wheel cap edits in the one panel next to the board', () => withFile(mouseFile, () => {
   app.state.layer = app.LAYER_BASE;
   app.state.selected = app.WHEEL_UP;
@@ -1847,10 +1900,10 @@ ok('the bottom row draws LWin between LCtrl and LAlt, and the drawing order leav
     && app.LAYOUT.filter((key) => key.y === 5.3).length === bottom.length;
 }, () => [app.LAYOUT.filter((k) => k.y === 5.3).map((k) => k.hid), app.LAYOUT.filter((k) => k.y === 5.3).map((k) => [k.hid, k.x])]);
 
-// --- live lighting (live.js) ------------------------------------------------
-console.log('live lighting panel, served only by ssgg-gui');
+// --- lighting tab (lighting.js) ---------------------------------------------
+console.log('lighting tab, served only by ssgg-gui');
 const liveSandbox = {};
-vm.runInNewContext(readGui('live.js'), liveSandbox, { filename: 'live.js' });
+vm.runInNewContext(readGui('lighting.js'), liveSandbox, { filename: 'lighting.js' });
 const live = liveSandbox.SsggLive;
 ok('hex colours normalise to six upper-case digits and anything else is refused',
   () => live.normalizeHex('#ff8800') === 'FF8800' && live.normalizeHex(' 00ff00 ') === '00FF00'
@@ -1874,10 +1927,39 @@ ok('a call sends the token header and a JSON body, and an error answer throws it
     && sent.init.headers['Content-Type'] === 'application/json' && sent.init.body === '{"color":"FF0000"}'
     && message === 'bad colour';
 });
-ok('index.html loads live.js after app.js with a hidden panel, and app.js itself makes no requests', () => {
+ok('index.html loads lighting.js after app.js with a hidden view and tab, and app.js itself makes no requests', () => {
   const html = read('tools/profile-gui/index.html');
-  return html.indexOf('src="app.js"') > 0 && html.indexOf('src="app.js"') < html.indexOf('src="live.js"')
-    && /id="liveBox"[^>]*hidden/.test(html) && !/\bfetch\s*\(/.test(app.source) && /\.live\[hidden\]/.test(style);
+  return html.indexOf('src="app.js"') > 0 && html.indexOf('src="app.js"') < html.indexOf('src="lighting.js"')
+    && /id="lightingView"[^>]*hidden/.test(html) && /data-view="lightingView"[^>]*hidden/.test(html)
+    && !html.includes('live.js') && !html.includes('liveBox') && !/\bfetch\s*\(/.test(app.source) && /\.live\[hidden\]/.test(style);
+});
+ok('an effect sends its name, the speed as a number and the colour', () => eq(live.effectBody('breathe', '2.5', 'FF8800'), { name: 'breathe', speed: 2.5, color: 'FF8800' })
+  && eq(live.EFFECTS.map((fx) => fx.name), ['off', 'breathe', 'colorshift', 'wave', 'single'])
+  && eq(live.EFFECTS.filter((fx) => fx.animated).map((fx) => fx.name), ['breathe', 'colorshift', 'wave']));
+ok('a key colour call carries one decimal HID per selected key', () => eq(live.keysBody(new Set([4, 0x2c]), '000000'), { colors: { 4: '000000', 44: '000000' } })
+  && eq(live.keysBody([], 'FF0000'), { colors: {} }));
+ok('the lighting board draws only the keys the frame carries, in drawing order', () => {
+  const drawn = live.frameKeys(app.LAYOUT, [0x2c, 0x29, 0x999]);
+  return eq(drawn.map((k) => k.hid), [0x29, 0x2c]) && drawn.every((k) => typeof k.x === 'number' && typeof k.w === 'number');
+});
+ok('hue and shade give hex: 0 black, 50 the full hue, 100 white, and a typed hex gives them back', () => live.hueShadeHex(0, 50) === 'FF0000'
+  && live.hueShadeHex(120, 50) === '00FF00' && live.hueShadeHex(240, 50) === '0000FF' && live.hueShadeHex(360, 50) === 'FF0000'
+  && live.hueShadeHex(30, 0) === '000000' && live.hueShadeHex(200, 100) === 'FFFFFF' && live.hueShadeHex(0, 25) === '800000'
+  && eq(live.hexHueShade('00FF00'), { hue: 120, shade: 50 }) && eq(live.hexHueShade('FFFFFF'), { hue: 0, shade: 100 })
+  && live.hueShadeHex(live.hexHueShade('FF8000').hue, live.hexHueShade('FF8000').shade) === 'FF8000',
+() => [live.hueShadeHex(0, 25), live.hexHueShade('FF8000')]);
+ok('a click picks one key, again drops it, and Shift/Ctrl-click toggles keys in the selection', () => {
+  const one = live.pickKey(new Set([4, 5]), 6, false);
+  const none = live.pickKey(one, 6, false);
+  const two = live.pickKey(one, 7, true);
+  const back = live.pickKey(two, 6, true);
+  return eq([...one], [6]) && none.size === 0 && eq([...two], [6, 7]) && eq([...back], [7]);
+});
+ok('a drag box selects every key it touches, whichever corner it starts from', () => {
+  const keys = [{ hid: 1, x: 0, y: 0, w: 1, h: 1 }, { hid: 2, x: 1, y: 0, w: 2, h: 1 }, { hid: 3, x: 0, y: 1.3, w: 1, h: 1 }];
+  return eq(live.keysInBox(keys, { x0: 0.5, y0: 0.5, x1: 1.2, y1: 0.8 }), [1, 2])
+    && eq(live.keysInBox(keys, { x0: 1.2, y0: 2, x1: 0.5, y1: 0.5 }), [1, 2, 3])
+    && eq(live.keysInBox(keys, { x0: 3.5, y0: 0, x1: 4, y1: 1 }), []);
 });
 
 // --- device control (control.js) --------------------------------------------
@@ -1934,15 +2016,15 @@ ok('validate and verify-performance can export their report', () => {
   return eq(validate, ['validate', '--timeout', '30', '--output', 'out.json', '--json'])
     && eq(verify, ['verify-performance', '--duration', '30', '--effect', 'breathing', '--output', 'perf.json']);
 });
-ok('index.html loads control.js after live.js with a hidden panel', () => {
+ok('index.html loads control.js after lighting.js with a hidden panel', () => {
   const html = read('tools/profile-gui/index.html');
-  return html.indexOf('src="live.js"') > 0 && html.indexOf('src="live.js"') < html.indexOf('src="control.js"')
+  return html.indexOf('src="lighting.js"') > 0 && html.indexOf('src="lighting.js"') < html.indexOf('src="control.js"')
     && /id="controlBox"[^>]*hidden/.test(html);
 });
 
 // --- headset tab (headset.js) -----------------------------------------------
 console.log('headset tab, served only by ssgg-gui');
-const headsetSandbox = {};
+const headsetSandbox = { SsggShell: shell };
 vm.runInNewContext(readGui('headset.js'), headsetSandbox, { filename: 'headset.js' });
 const headset = headsetSandbox.SsggHeadset;
 // `scale_to_wire` in src/devices/headsets/nova7.rs, for a 0-100 level and the top wire value `max`.
@@ -1996,9 +2078,9 @@ ok('without the token or a headset the tab stays hidden', async () => {
   headsetSandbox.SsggLive = live;
   return (await headset.mount(doc)) === false;
 });
-ok('index.html loads headset.js after live.js, with the tab bar and the headset view hidden', () => {
+ok('index.html loads headset.js after lighting.js, with the tab bar and the headset view hidden', () => {
   const html = read('tools/profile-gui/index.html');
-  return html.indexOf('src="live.js"') > 0 && html.indexOf('src="live.js"') < html.indexOf('src="headset.js"')
+  return html.indexOf('src="lighting.js"') > 0 && html.indexOf('src="lighting.js"') < html.indexOf('src="headset.js"')
     && /id="viewTabs"[^>]*hidden/.test(html) && /id="headsetView"[^>]*hidden/.test(html)
     && /id="keyboardView"/.test(html) && /\.headset-view\[hidden\]/.test(style);
 });
@@ -2064,6 +2146,119 @@ function stubServer(answers) {
     },
   };
 }
+// The lighting tab on the fake DOM: `answers` per path (an Error is a refused call), every request recorded.
+liveSandbox.SsggProfileApp = app;
+liveSandbox.SsggShell = shell;
+const LIGHT_KEYS = [0x29, 0x04, 0x05, 0x2c];
+async function mountLighting(answers = {}) {
+  const page = deviceDoc();
+  const tab = new FakeNode('button');
+  tab.dataset.view = 'lightingView';
+  tab.hidden = true;
+  page.tabs.appendChild(tab);
+  page.buttons.lightingView = tab;
+  page.views.lightingView = new FakeNode('section');
+  page.views.lightingView.hidden = true;
+  page.doc.querySelector = () => ({ getAttribute: () => 'tok' });
+  const sent = [];
+  const all = { '/api/status': { keyboard: 'Any keyboard' }, '/api/rgb/frame': { keys: LIGHT_KEYS, colors: { 4: '00FF00' } },
+    '/api/rgb/effect': { ok: true }, '/api/rgb/keys': { ok: true }, '/api/rgb/brightness': { ok: true }, ...answers };
+  const request = async (_token, path, body) => {
+    sent.push({ path, body });
+    if (all[path] instanceof Error) throw all[path];
+    return all[path];
+  };
+  const mounted = await live.mount(page.doc, request);
+  const root = page.views.lightingView;
+  const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
+  const cap = (hid) => root.querySelectorAll('g').find((g) => g.getAttribute('data-hid') === String(hid));
+  const message = () => root.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+  const bodies = (path) => sent.filter((c) => c.path === path).map((c) => c.body);
+  return { ...page, mounted, root, find, cap, message, bodies, sent };
+}
+ok('the lighting tab stays hidden without a keyboard or when the keyboard takes no per-key frames', async () => {
+  const noKeyboard = await mountLighting({ '/api/status': { keyboard: null } });
+  const noFrame = await mountLighting({ '/api/rgb/frame': new Error('this keyboard takes no per-key frames') });
+  return noKeyboard.mounted === false && noFrame.mounted === false && noFrame.buttons.lightingView.hidden && noFrame.tabs.hidden
+    && eq(noKeyboard.sent.map((c) => c.path), ['/api/status']);
+});
+ok('a keyboard with a frame shows the lighting tab, draws only its keys and tints them with the colours sent', async () => {
+  const t = await mountLighting();
+  const drawn = t.root.querySelectorAll('g').map((g) => Number(g.getAttribute('data-hid')));
+  return t.mounted && !t.buttons.lightingView.hidden && !t.tabs.hidden && t.views.lightingView.hidden
+    && eq(drawn.sort((a, b) => a - b), [...LIGHT_KEYS].sort((a, b) => a - b))
+    && t.cap(4).style.color === '#00FF00' && t.cap(5).style.color === '';
+});
+ok('Apply with no key selected colours the whole board; with keys selected it colours only those', async () => {
+  const t = await mountLighting();
+  t.find('Apply').click();
+  await settle();
+  t.cap(5).dispatch('click');
+  t.cap(0x2c).dispatch('click', { shiftKey: true });
+  t.root.querySelector('input.mono').value = '#0000ff';
+  t.find('Apply').click();
+  await settle();
+  return eq(t.bodies('/api/rgb/effect'), [{ name: 'single', speed: 1, color: 'FF0000' }])
+    && eq(t.bodies('/api/rgb/keys'), [{ colors: { 5: '0000FF', 44: '0000FF' } }])
+    && t.cap(0x29).style.color === '#FF0000' && t.cap(5).style.color === '#0000FF' && t.cap(5).getAttribute('aria-pressed') === 'true'
+    && /accepted/.test(t.message());
+});
+ok('Disable key(s) sends black for the selection only, and is off with nothing selected', async () => {
+  const t = await mountLighting();
+  const before = t.find('Disable key(s)').disabled;
+  t.cap(4).dispatch('click');
+  t.find('Disable key(s)').click();
+  await settle();
+  return before === true && eq(t.bodies('/api/rgb/keys'), [{ colors: { 4: '000000' } }]) && t.cap(4).style.color === '';
+});
+ok('Select all reaches every key the frame carries; Clear selection empties it', async () => {
+  const t = await mountLighting();
+  t.find('Select all').click();
+  const all = t.root.querySelectorAll('g').every((g) => g.getAttribute('aria-pressed') === 'true');
+  t.find('Clear selection').click();
+  const none = t.root.querySelectorAll('g').every((g) => g.getAttribute('aria-pressed') === 'false');
+  t.find('Select all').click();
+  t.find('Disable key(s)').click();
+  await settle();
+  return all && none && eq(Object.keys(t.bodies('/api/rgb/keys')[0].colors).map(Number).sort((a, b) => a - b), [...LIGHT_KEYS].sort((a, b) => a - b));
+});
+ok('picking an effect sends it with the speed and the card colour, and a refused call says why', async () => {
+  const t = await mountLighting({ '/api/rgb/effect': new Error('unknown effect') });
+  const radio = (name) => t.root.querySelectorAll('input').find((i) => i.getAttribute('value') === name);
+  radio('wave').checked = true;
+  radio('wave').dispatch('change');
+  await settle();
+  return eq(t.bodies('/api/rgb/effect'), [{ name: 'wave', speed: 1, color: 'FF0000' }]) && t.message() === 'failed: unknown effect'
+    && radio('wave').checked === false;
+});
+ok('the brightness slider starts at the level the frame reports and sends a change', async () => {
+  const t = await mountLighting({ '/api/rgb/frame': { keys: LIGHT_KEYS, colors: {}, brightness: 40 } });
+  const plain = await mountLighting();
+  const level = t.root.querySelectorAll('input').find((i) => i.getAttribute('id') === 'ltLevel');
+  const start = level.value;
+  level.value = '70';
+  level.dispatch('change');
+  await settle();
+  const plainLevel = plain.root.querySelectorAll('input').find((i) => i.getAttribute('id') === 'ltLevel').value;
+  return start === '40' && plainLevel === '100' && eq(t.bodies('/api/rgb/brightness'), [{ level: 70 }]);
+});
+ok('a speed change restarts a running animated effect, and keys set after it read the board back', async () => {
+  const t = await mountLighting();
+  const input = (id) => t.root.querySelectorAll('input').find((i) => i.getAttribute('id') === id);
+  const wave = t.root.querySelectorAll('input').find((i) => i.getAttribute('value') === 'wave');
+  wave.checked = true;
+  wave.dispatch('change');
+  await settle();
+  input('ltSpeed').value = '2.5';
+  input('ltSpeed').dispatch('change');
+  await settle();
+  const frames = t.sent.filter((c) => c.path === '/api/rgb/frame').length;
+  t.cap(5).dispatch('click');
+  t.find('Apply').click();
+  await settle();
+  return eq(t.bodies('/api/rgb/effect').map((b) => [b.name, b.speed]), [['wave', 1], ['wave', 2.5]])
+    && t.sent.filter((c) => c.path === '/api/rgb/frame').length === frames + 1 && t.cap(4).style.color === '#00FF00';
+});
 const MOUSE_INFO = {
   name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
   capabilities: { dpi_preset: null, zone_count: 3 },

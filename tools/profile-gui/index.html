@@ -7,8 +7,9 @@
 <link rel="stylesheet" href="style.css">
 <script src="products.generated.js" defer></script>
 <script src="app.js" defer></script>
+<script src="shell.js" defer></script>
 <script src="main.js" defer></script>
-<script src="live.js" defer></script>
+<script src="lighting.js" defer></script>
 <script src="control.js" defer></script>
 <script src="headset.js" defer></script>
 <script src="mouse.js" defer></script>
@@ -20,28 +21,34 @@
     <p>Profile editor <span class="tag">reverse-engineered protocol</span></p>
     <p class="dev">Edits the JSON of <code>ssgg onboard read --json</code> and <code>decode --json</code>. Files only, no device.</p>
   </div>
-  <div class="side-label">Profiles</div>
+  <div class="side-label">On-board profiles</div>
   <div id="tabs" class="tabs"></div>
   <div class="toolbar">
     <label class="btn file">Open JSON<input id="fileInput" type="file" accept=".json,application/json"></label>
-    <button id="saveBtn" class="btn primary">Save a copy</button>
     <button id="devBtn" type="button" class="btn" aria-pressed="false" title="Show hex bytes, offsets and protocol notes">Technical details</button>
   </div>
   <nav id="viewTabs" class="view-tabs" aria-label="Device" hidden>
     <button type="button" class="btn seg active" data-view="keyboardView" aria-pressed="true">Keyboard</button>
+    <button type="button" class="btn seg" data-view="lightingView" aria-pressed="false" hidden>Lighting</button>
     <button type="button" class="btn seg" data-view="headsetView" aria-pressed="false" hidden>Headset</button>
     <button type="button" class="btn seg" data-view="mouseView" aria-pressed="false" hidden>Mouse</button>
   </nav>
 </header>
 <div id="keyboardView">
 <p id="status" class="status mono"></p>
-<section id="liveBox" class="panel live" hidden></section>
 <section id="controlBox" class="panel live" hidden></section>
+<nav id="pageTabs" class="page-tabs" aria-label="Profile section" hidden>
+  <button type="button" class="btn seg" data-page="bindings" aria-pressed="false">Key Bindings</button>
+  <button type="button" class="btn seg" data-page="meta" aria-pressed="false">Meta Bindings</button>
+  <button type="button" class="btn seg" data-page="actuation" aria-pressed="false" hidden>Actuation</button>
+  <button type="button" class="btn seg" data-page="settings" aria-pressed="false" hidden>OLED &amp; Settings</button>
+</nav>
 <main>
+  <aside id="leftCol" class="left-col" hidden></aside>
   <section id="boardBox" class="board-box">
     <div class="board-head">
       <h2>Keyboard</h2>
-      <span class="seg" role="group" aria-label="Layer">
+      <span class="seg" role="group" aria-label="Layer" hidden>
         <button id="layerBaseBtn" class="btn seg active">Base layer</button>
         <button id="layerMetaBtn" class="btn seg">META layer</button>
       </span>
@@ -67,6 +74,10 @@
   </section>
   <section id="inspector" class="inspector"></section>
 </main>
+<div class="bottom-bar">
+  <div id="changesBox" class="changes-box"></div>
+  <button id="saveBtn" class="btn primary">Save a copy</button>
+</div>
 <footer class="foot dev">
   Key binding source: <span class="mono">lisp/base_apex_legacy.lisp</span> (decrypted <span class="mono">.edevice</span> spec)
   model names and the per-model feature set are imported from Rust
@@ -76,9 +87,10 @@
   (<span class="mono">device-offset-lookup-table</span> inverted, as GG's
   <span class="mono">onboard-to-config-button-mapping</span> uses it). Function names mirror
   <span class="mono">function_name</span> in <span class="mono">src/devices/keyboards/apex_7_profile.rs</span>.
-  Nothing in app.js writes to a keyboard (only live.js and control.js, served by <span class="mono">ssgg-gui</span>, talk to a device), and <span class="mono">crc_*</span> is never recomputed.
+  Nothing in app.js writes to a keyboard (only lighting.js and control.js, served by <span class="mono">ssgg-gui</span>, talk to a device), and <span class="mono">crc_*</span> is never recomputed.
 </footer>
 </div>
+<section id="lightingView" class="headset-view lighting-view" hidden></section>
 <section id="headsetView" class="headset-view" hidden></section>
 <section id="mouseView" class="headset-view" hidden></section>
 </body>

@@ -9,7 +9,7 @@ You are a reviewer for the profile editor in steelseriesgg-rs: the front end in 
 ## Check
 
 - **Minified output**: `build.rs` output keeps internals inside IIFEs and exposes only `globalThis.Ssgg*`. A new function that other files or `selftest.mjs` call must be exported there, or the minified selftest fails while the source selftest passes.
-- **Selftest coverage**: a new control, field or fixture byte layout in `app.js`, `control.js`, `headset.js`, `mouse.js` or `live.js` needs matching checks in `tools/profile-gui/selftest.mjs`. Name the uncovered behaviour.
+- **Selftest coverage**: a new control, field or fixture byte layout in `app.js`, `control.js`, `headset.js`, `mouse.js`, `lighting.js` or `shell.js` needs matching checks in `tools/profile-gui/selftest.mjs`. Name the uncovered behaviour.
 - **Protocol claims**: the editor builds profile data; it must not send the on-board profile blob to hardware, and UI text must not present `[EXPERIMENTAL]` paths as confirmed (see `.claude/rules/experimental-protocol.md`).
 - **Lighting API server**: `src/gui.rs` must bind localhost only, keep CORS no looser than before, and propagate errors with `?` (no `unwrap`/`expect` in production paths).
 - **Build deps**: oxc, lightningcss and minify-html are pinned together and bumped by hand; flag a change to one without the others.

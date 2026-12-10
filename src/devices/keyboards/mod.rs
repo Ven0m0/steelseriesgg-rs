@@ -133,6 +133,24 @@ pub trait Keyboard: Device {
     /// stream, not every tick. No-op on zone keyboards.
     fn remember_direct_frame(&mut self, _colors: &[(u8, Color)]) {}
 
+    /// [EXPERIMENTAL] The `(usage, colour)` entries of the last direct frame ssgg sent this keyboard, unscaled by
+    /// brightness: the base later per-key changes merge onto. `None` on zone keyboards or when none was saved.
+    fn saved_direct_frame(&self) -> Option<Vec<(u8, Color)>> {
+        None
+    }
+
+    /// Set the brightness while an effect streams: keyboards that dim in software only keep the level, and the
+    /// effect's next frame shows it, so the last saved frame is not resent over the effect. Other keyboards set it
+    /// as [`Keyboard::set_brightness`] does.
+    async fn set_brightness_without_redraw(&mut self, brightness: u8) -> Result<()> {
+        self.set_brightness(brightness).await
+    }
+
+    /// The software brightness (0-100) direct-mode frames are scaled by; `None` on keyboards that dim in hardware.
+    fn direct_brightness(&self) -> Option<u8> {
+        None
+    }
+
     // === Zone-based RGB Fallback ===
 
     /// Get zone mapping information for this keyboard.

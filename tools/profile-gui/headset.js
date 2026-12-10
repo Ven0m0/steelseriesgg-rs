@@ -1,4 +1,4 @@
-// Headset tab: battery, connection and ChatMix, plus sidetone, mic volume and auto-off. Like live.js it appears only
+// Headset tab: battery, connection and ChatMix, plus sidetone, mic volume and auto-off. Like lighting.js it appears only
 // when `ssgg-gui` served the page and opened a headset. Plain script (not a module) for the same reason app.js is.
 // The headset cannot report its sidetone, mic volume or auto-off, so the controls start from the values saved in
 // config.toml (the daemon applies those whenever the headset powers on) and otherwise show "not set".
@@ -41,26 +41,8 @@
     return el;
   }
 
-  // Show one view (keyboardView / headsetView / mouseView) and mark its tab.
-  function showView(doc, tabs, id) {
-    for (const button of tabs.querySelectorAll('button[data-view]')) {
-      const on = button.dataset.view === id;
-      button.classList.toggle('active', on);
-      button.setAttribute('aria-pressed', String(on));
-      const view = doc.getElementById(button.dataset.view);
-      if (view) view.hidden = !on;
-    }
-  }
-
-  // Give every tab button one click handler that switches the view; headset.js and mouse.js both call this, and the
-  // first call wins, so a click switches the view once whichever device tab mounted first.
-  function wireTabs(doc, tabs) {
-    if (tabs.dataset.wired) return;
-    tabs.dataset.wired = 'true';
-    for (const button of tabs.querySelectorAll('button[data-view]')) {
-      button.addEventListener('click', () => showView(doc, tabs, button.dataset.view));
-    }
-  }
+  // The device tab bar is shell.js's (it loads first); this file still exports it for mouse.js.
+  const { showView, wireTabs } = globalThis.SsggShell;
 
   async function mount(doc) {
     const live = globalThis.SsggLive;

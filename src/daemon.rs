@@ -100,25 +100,13 @@ impl DaemonState {
                                 rgb_controller.set_effect(keyboard_state.effect.clone());
                                 rgb_controller.set_brightness(keyboard_state.brightness as f32 / 100.0);
 
-                                // Apply the restored effect if it's static
-                                match &keyboard_state.effect {
-                                    Effect::Static { color } => {
-                                        if let Err(e) = keyboard.set_color(*color).await {
-                                            warn!("Failed to apply restored color to {}: {}", info.name, e);
-                                        }
-                                    }
-                                    Effect::Off => {
-                                        if let Err(e) = keyboard.set_color(Color::BLACK).await {
-                                            warn!("Failed to turn off {}: {}", info.name, e);
-                                        }
-                                    }
-                                    _ => {
-                                        info!(
-                                            "Restored animated effect for {} (will be applied by animation loop)",
-                                            info.name
-                                        );
-                                    }
-                                }
+                                apply_restored_effect(
+                                    keyboard.as_mut(),
+                                    &keyboard_state.effect,
+                                    rgb_controller.brightness(),
+                                    &info.name,
+                                )
+                                .await;
 
                                 info!(
                                     "Restored state for {}: brightness={}%, effect={:?}",
@@ -707,7 +695,15 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
             for (serial, (keyboard, controller, _)) in state.keyboards.iter_mut() {
                 if let Some(keys) = keyboard.direct_frame_keys() {
                     if direct_due {
-                        direct_frames.push((serial.clone(), controller.compute_key_colors(keys)));
+                        // Read every tick, so under `SavedFrame` a per-key change saved while the daemon runs is shown.
+                        // No readable file (missing, or caught mid-write): send nothing, the board keeps its frame.
+                        let frame = match controller.effect() {
+                            Effect::SavedFrame => keyboard.saved_direct_frame(),
+                            _ => Some(controller.compute_key_colors(keys)),
+                        };
+                        if let Some(frame) = frame {
+                            direct_frames.push((serial.clone(), frame));
+                        }
                     }
                     continue;
                 }
@@ -897,6 +893,29 @@ async fn wait_for_shutdown() -> Result<()> {
     Ok(())
 }
 
+/// Send a restored effect that the animation loop does not render: a static colour, off, or the saved per-key frame.
+/// A failure is logged; the loop resends direct frames anyway.
+async fn apply_restored_effect(keyboard: &mut dyn Keyboard, effect: &Effect, brightness: f32, name: &str) {
+    let sent = match effect {
+        Effect::Static { color } => keyboard.set_color(*color).await,
+        Effect::Off => keyboard.set_color(Color::BLACK).await,
+        Effect::SavedFrame => match keyboard.saved_direct_frame() {
+            Some(frame) => keyboard.stream_direct_frame(&frame, Some(brightness)).await,
+            None => {
+                warn!("No saved per-key frame for {name}");
+                Ok(())
+            }
+        },
+        _ => {
+            info!("Restored animated effect for {name} (will be applied by animation loop)");
+            Ok(())
+        }
+    };
+    if let Err(e) = sent {
+        warn!("Failed to apply the restored lighting to {name}: {e}");
+    }
+}
+
 /// Hand every keyboard that `can_restore_onboard_lighting` back to its own stored lighting, so it does not hold the
 /// last streamed frame after the daemon exits. A failure is logged, not fatal. A direct keyboard that keeps the frame
 /// gets it saved as the base of later per-key changes, so `ssgg rgb perkey` keeps the keys it does not name.
@@ -904,7 +923,11 @@ async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
     let mut state = daemon_state.write().await;
     for (keyboard, controller, info) in state.keyboards.values_mut() {
         if !model_caps(info.product_id).is_some_and(|caps| caps.can_restore_onboard_lighting) {
-            if let Some(keys) = keyboard.direct_frame_keys() {
+            // A saved frame is already on disk; the effect maths would render it black.
+            if let Some(keys) = keyboard
+                .direct_frame_keys()
+                .filter(|_| controller.effect() != &Effect::SavedFrame)
+            {
                 keyboard.remember_direct_frame(&controller.compute_key_colors(keys));
             }
             continue;
@@ -966,5 +989,75 @@ async fn save_final_device_states(daemon_state: Arc<RwLock<DaemonState>>) {
             "Successfully persisted final states for {} device(s)",
             state.device_count()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steelseries_gg::devices::{Device, DeviceType};
+
+    /// A direct-mode keyboard with a saved frame that records what it streams.
+    struct SavedFrameKeyboard {
+        info: DeviceInfo,
+        /// `(frame, brightness)` of each streamed frame, as text.
+        streamed: Vec<String>,
+    }
+
+    impl Device for SavedFrameKeyboard {
+        fn info(&self) -> &DeviceInfo {
+            &self.info
+        }
+        fn device_type(&self) -> DeviceType {
+            DeviceType::Keyboard
+        }
+        fn initialize(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn is_connected(&self) -> bool {
+            true
+        }
+        fn send_raw(&mut self, _data: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive_raw(&mut self, _buf: &mut [u8]) -> Result<usize> {
+            Ok(0)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Keyboard for SavedFrameKeyboard {
+        fn saved_direct_frame(&self) -> Option<Vec<(u8, Color)>> {
+            Some(vec![(0x04, Color::BLACK), (0x1A, Color::new(0xC4, 0x00, 0xFF))])
+        }
+        async fn stream_direct_frame(&mut self, colors: &[(u8, Color)], brightness: Option<f32>) -> Result<()> {
+            self.streamed.push(format!("{colors:?} at {brightness:?}"));
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_restored_saved_frame_is_resent_at_the_saved_brightness() {
+        let mut keyboard = SavedFrameKeyboard {
+            info: DeviceInfo {
+                name: std::borrow::Cow::Borrowed("Test board"),
+                device_type: DeviceType::Keyboard,
+                vendor_id: 0x1038,
+                product_id: 0x1628,
+                interface_number: 1,
+                usage_page: 0xFFC0,
+                usage: 0x01,
+                serial_number: None,
+                manufacturer: None,
+                path: "/test/board".to_string(),
+            },
+            streamed: Vec::new(),
+        };
+        apply_restored_effect(&mut keyboard, &Effect::SavedFrame, 0.5, "Test board").await;
+        let frame = [(0x04, Color::BLACK), (0x1A, Color::new(0xC4, 0x00, 0xFF))];
+        assert_eq!(keyboard.streamed, [format!("{frame:?} at {:?}", Some(0.5f32))]);
     }
 }

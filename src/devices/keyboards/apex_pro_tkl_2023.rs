@@ -761,16 +761,21 @@ impl ApexProTkl2023 {
     /// software), so save the level next to the last frame and resend that frame at it; later frames, in
     /// this run and later ones, are scaled too.
     fn set_direct_brightness(&mut self, level: u8) -> Result<()> {
-        self.brightness = level.min(100);
-        if let Some(sent) = &self.sent {
-            sent.save_brightness(self.inner.info().product_id, self.brightness);
-        }
+        self.keep_direct_brightness(level);
         let previous = self.load_last_frame();
         if previous.is_empty() {
             tracing::warn!("No saved frame to dim; the level applies to the next frame");
             return Ok(());
         }
         self.send_direct_frame(|usage| per_key_color(&[], &previous, usage))
+    }
+
+    /// Save the software brightness for later frames, in this run and later ones, without sending a frame.
+    fn keep_direct_brightness(&mut self, level: u8) {
+        self.brightness = level.min(100);
+        if let Some(sent) = &self.sent {
+            sent.save_brightness(self.inner.info().product_id, self.brightness);
+        }
     }
 
     /// Send per-key direct RGB using the new 643-byte feature report protocol.
@@ -1262,6 +1267,18 @@ crate::impl_keyboard_with_delegation!(ApexProTkl2023, {
         self.inner.set_brightness(brightness).await
     }
 
+    async fn set_brightness_without_redraw(&mut self, brightness: u8) -> Result<()> {
+        if self.uses_new_protocol() {
+            self.keep_direct_brightness(brightness);
+            return Ok(());
+        }
+        self.inner.set_brightness(brightness).await
+    }
+
+    fn direct_brightness(&self) -> Option<u8> {
+        self.uses_new_protocol().then_some(self.brightness)
+    }
+
     async fn set_key_color(&mut self, key_id: KeyId, color: Color) -> Result<()> {
         self.set_key_colors(&[(key_id, color)]).await
     }
@@ -1321,6 +1338,11 @@ crate::impl_keyboard_with_delegation!(ApexProTkl2023, {
         if self.uses_new_protocol() {
             self.save_last_frame(&self.direct_entries(|usage| per_key_color(colors, &[], usage)));
         }
+    }
+
+    fn saved_direct_frame(&self) -> Option<Vec<(u8, Color)>> {
+        let frame = self.load_last_frame();
+        (self.uses_new_protocol() && !frame.is_empty()).then_some(frame)
     }
 
     fn read_actuation_point(&mut self) -> Result<u8> {

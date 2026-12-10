@@ -4,15 +4,15 @@ A browser page that reads the JSON dumps `ssgg onboard read` and
 `ssgg onboard decode` write (by default into a file named from the profile name in the
 image: `Config 1` -> `config_1.json`), edits them on a drawn keyboard, and saves
 the JSON back. No build step, no dependencies: plain files
-(`index.html`, `style.css`, `app.js`, `main.js`, `live.js`, `control.js`, `headset.js`, `mouse.js`, the generated `products.generated.js`).
+(`index.html`, `style.css`, `app.js`, `shell.js`, `main.js`, `lighting.js`, `control.js`, `headset.js`, `mouse.js`, the generated `products.generated.js`).
 
 `read` writes that report directly: it decodes the image it pulled. The per-pull read
 record (`read --report FILE` - chunk headers, framing stats, image hash) is capture telemetry, not a
 profile, and this page does not open it.
 
 The editor (`app.js`) is a **file editor only**. It never opens a device node and writes nothing to
-a keyboard - the bytes it saves are what `ssgg onboard write` sends. The one exception is the live
-lighting panel (`live.js`), which appears only when the page is served by `ssgg-gui` (below). The protocol behind them is
+a keyboard - the bytes it saves are what `ssgg onboard write` sends. The one exception is the
+Lighting tab (`lighting.js`), which appears only when the page is served by `ssgg-gui` (below). The protocol behind them is
 reverse-engineered from GG captures of one Apex 7 (`0x1612`) and from GG's own device specifications. Its read, write and deploy are confirmed on
 that board, and decode and encode match GG for clean and modified profiles.
 
@@ -36,12 +36,15 @@ The window talks to the server below on a random loopback port; it only navigate
 saves into the Downloads folder (the webview's default; there is no save dialog). A blank window on NVIDIA under
 Wayland is a known WebKitGTK renderer problem: start with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
-### Live lighting (`ssgg-gui`)
+### Lighting tab (`ssgg-gui`)
 
 `ssgg-gui` serves these files and a small lighting API on 127.0.0.1 only, and opens the first keyboard
-(as `ssgg rgb` does). The page shows a **Live lighting** panel (colour, brightness, off) when that keyboard
-opened; opened from a file or any other server there is no panel. **`[EXPERIMENTAL]`**: the calls are the ones
-`ssgg rgb color|brightness|off` sends; which of them are confirmed on which board is summarised in
+(as `ssgg rgb` does). The page shows a **Lighting** tab when that keyboard takes per-key frames
+(`/api/rgb/frame`): effects (Off, Breathe, ColorShift, Wave, Single color) with a speed slider, brightness, the
+board's keys tinted in the colours last sent, and a colour card (hue, shade, hex). Click picks a key, Shift/Ctrl-click
+or a drag box adds keys; Apply colours the selected keys, or the whole board when none is selected, and
+Disable key(s) turns the selection off. Opened from a file or any other server there is no tab.
+**`[EXPERIMENTAL]`**: the calls are the ones `ssgg rgb color|brightness|off|effect|perkey` sends; which of them are confirmed on which board is summarised in
 [docs/development/devices.md](../../docs/development/devices.md), with every result (software brightness too) in
 `.claude/rules/experimental-protocol.md`, and elsewhere a board that ignores a call still answers success. Close GG first, it overwrites other programs. Stop `ssgg daemon` first too: two programs should
 not hold one keyboard.
