@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.8](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.7...v0.2.8) (2026-12-10)
+
+
+### Added
+
+* **gui:** Keyboard tab for on-board profile slots, GG-style multi-key actuation [EXPERIMENTAL] ([f640c65](https://github.com/Ven0m0/steelseriesgg-rs/commit/f640c654f646f08d1c698027701f87949b660ce9))
+* **gui:** Lighting tab with in-process effects, per-key frames that persist, GG-style editor layout ([4aac617](https://github.com/Ven0m0/steelseriesgg-rs/commit/4aac617070c0d1d5b2556b03ad86ad86c71a9dc8))
+
 ## [0.2.7](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.6...v0.2.7) (2026-12-08)
 
 
