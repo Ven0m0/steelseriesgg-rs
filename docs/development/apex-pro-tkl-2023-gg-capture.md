@@ -367,6 +367,9 @@ layer. `SSEdevice.dll` exports `DeviceLib_SendCommand(unsigned int deviceID, uns
 unsigned char *data, unsigned int len)` at `0x180004f10`, and `cmdType` is the chunk type from the
 transport table above, so hooking that one function shows every logical command with its transport
 (HIDIO, HIDFEATURE, ...) before any Win32 call. That is the hook to use for the next round.
+Correction (engine `0A01C576`, 2026-12-10): that build reaches the C++ member `DeviceLib::SendCommand`
+through `DeviceLib_Write`, not the C export, and its `cmdType` argument is not the transport; see "Hook point and
+buffer format" under the 2026-12-10 capture.
 
 ## Open questions
 
@@ -490,3 +493,57 @@ land on every offset measured above, and the slot-0 read-back of 2026-11-10 deco
 
 Mapping `function` byte: `00` unbound, `01..08` mouse buttons, `31`/`32` wheel, `33`/`34` AC pan, `51` keyboard,
 `61` consumer, `62` meta, `30` CPI, `71` macro, `72` external; `key_codes[4]` holds the argument.
+
+## GG actions capture, 2026-12-10 (engine `0A01C576`, firmware 1.19.7)
+
+USBPcap of GG (`scripts/capture-device.ps1`, 13 guided steps, keyboard `0x1628`, wired, Windows), with a read-only
+Frida hook on `DeviceLib::SendCommand` in `SteelSeriesEngine.exe` joined to the steps by epoch. Same filter as the
+2026-11-10 capture; the `0x40` stream is omitted from the frame lists. GG was started after the board was attached,
+and the capture began after GG's startup. Pcap, Frida log and per-step CSV live outside the repo.
+
+Not captured: brightness and the idle-lighting timeout. GG offered no brightness slider and no idle-lighting
+setting for this board in the UI the owner used, so those steps were skipped.
+
+| GG action | Frames (report id omitted) | Hook |
+|-----------|-----------------------------|------|
+| Idle, before and after the actions | `0x40` stream only | `0x40` only |
+| Base effect to another preset; back to Color Shift | `0x40` stream only. Before, every frame was the same solid `C4 00 FF` on all 84 keys; with the other preset each frame held one colour for all keys, changing from frame to frame (78 distinct frames); after the switch back about 65 distinct colours per frame | `0x40` only |
+| W to another colour in the per-key editor; undo | `0x40` stream only. W's colour sits inside the Color Shift gradient, so its change cannot be told apart from the effect in the bytes | `0x40` only |
+| Second actuation on W added; removed | feature `38 61 44 02 <(hid h l) x 68>` (layer `02`, 68 keys; W = `1A 39 34` when added, `1A FF FF` when removed; every other key `00 00` both times), then about 1 s later a profile rewrite of slot 0: `02 01 80`, 25 x `03 01 80`, `B1 00`, `B2 00`, `34 00`, `90 00` | `38 61`, then the rewrite in five calls (below) |
+
+`39 34` is 2.0 mm in the blob layout table above (`h` 0x39, `l` 0x34). The two rewritten blobs differ only at 1322
+(`multi_actuation_v2.sensitivity_h`, W) `39` / `FF`, 1392 (`sensitivity_l`, W) `34` / `FF` and the CRC at 12320;
+W's `ma_mappings` entry stayed `00` (unbound) in both. After the removal W holds `FF FF` where every other key holds
+`00 00`; whether W held `00 00` before is not in the capture. GG's engine database showed the second actuation back
+at its baseline after the session. The lighting config did not return to its baseline (one `SINGLE_COLOR` layer
+in place of four, and a Color Shift gradient on the board in place of solid `C4 00 FF`); the owner kept it.
+
+The rewrite is the 2026-11-10 chain. Unlike the first-actuation change of 2026-11-10 (rewrite, `38 61`, rewrite),
+GG sent `38 61` once, before a single rewrite. Frame spacing (pcap host timestamps): erase to first chunk about
+150 ms, chunks 15-16 ms apart (`ssgg` waits 13 ms between chunks), `B1` to `B2` 46 ms.
+
+### Hook point and buffer format (engine `0A01C576`)
+
+The Go side reaches the C++ member `DeviceLib::SendCommand` (`?SendCommand@DeviceLib@@QEAAIIIPEAEI@Z` in
+`SSEdevice.dll`) through `DeviceLib_Write`. Member call: `args[0]` is `this`, then `(deviceID, cmdType, data, len)`.
+The board was device 18. `cmdType` was `0` for every keyboard command except 8-byte calls with `2`, so it is not the
+transport. The transport sits inside `data`, a list of chunks `<u32 type> <u32 length> <bytes>` with the type values
+of "Transport name to chunk type":
+
+- `0x40` frame: `01 00 00 00 85 02 00 00 | 00 40 54 ..` (`HIDFEATURE`, 645 bytes); `38 61` the same way.
+- `34 00`: `00 00 00 00 41 00 00 00 | 00 34 ..` (`HIDIO`, 65 bytes).
+- `90 00`, `B2 00` and the erase `02 01 80`: type `0x80000000`, `HIDIO` with bit 31 set. These are the frames the
+  board answers on the input endpoint. This conflicts with "Chunk type to Win32 call" above, where bit 31 selects
+  the write method: here the plain writes (`0x40`, `38 61`, `34 00`) have it clear and went out as writes. Which
+  reading is right is open.
+
+Calls per second-actuation change, in order: an 8-byte call with `cmdType` 2 (`05 00 00 00 00 00 00 00`, a type-5
+header with length 0, which the static note above says `HIDCONFIG` does not take; so this call may take another
+path); the `38 61` chunk; one 16,592-byte call that starts with a `HIDCONFIG` (5) chunk of 12 bytes
+`01 00 00 00 03 00 00 00 88 13 00 00` (`0x1388` = 5000) followed by the erase. The log keeps only the first 64
+bytes of a call. The 25 chunks and `B1` reached the wire before the next call, so this call probably carries them
+too (inference; its size does not add up to those frames at the chunk sizes above, about 100 bytes are
+unaccounted for); a 20-byte call with one `HIDCONFIG` chunk
+`0A 00 00 00 03 00 00 00 F4 01 00 00` (`0x1F4` = 500); another 8-byte call with `cmdType` 2; then `B2 00`, `34 00`
+and `90 00` as single calls. What the `HIDCONFIG` fields set is unknown. Device 0 also received three pairs of
+16-byte calls with `cmdType` 2 (`1A 00 00 00 08 00 ..`) at times unrelated to the steps.
