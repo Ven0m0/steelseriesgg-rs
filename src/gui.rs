@@ -47,12 +47,15 @@ use crate::devices::{DeviceManager, DeviceType, KeyAddress};
 use crate::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController, WaveDirection};
 use crate::{Error, Result};
 
+mod keyboard;
+
 // `build.rs` copies these from `tools/profile-gui`, minified under the `desktop` feature.
 const INDEX_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
 const APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/app.js"));
 const LIGHTING_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lighting.js"));
 const MAIN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/main.js"));
 const SHELL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/shell.js"));
+const KEYBOARD_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/keyboard.js"));
 const PRODUCTS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/products.generated.js"));
 const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
@@ -141,6 +144,8 @@ struct GuiState {
     mouse: Option<MouseHandle>,
     /// Held by every lighting call from start to end, so calls run one at a time and at most one effect streams.
     lighting: tokio::sync::Mutex<Option<RunningEffect>>,
+    /// Set while a profile write runs: keyboard and lighting calls answer 409 until it ends.
+    writing: AtomicBool,
 }
 
 /// An animated effect the Lighting tab started: a blocking task streams direct frames until `stop` is set, then
@@ -460,6 +465,7 @@ pub async fn serve_until(
         headset,
         mouse,
         lighting: tokio::sync::Mutex::new(None),
+        writing: AtomicBool::new(false),
     });
     info!("profile editor on 127.0.0.1:{port}");
     // Stop the effect as soon as `shutdown` fires, not after open connections drain; and again after, for an
@@ -485,6 +491,12 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/rgb/effect", post(effect))
         .route("/api/rgb/frame", get(frame))
         .route("/api/rgb/keys", post(keys))
+        .route("/api/keyboard", get(keyboard::info))
+        .route(
+            "/api/keyboard/profile",
+            get(keyboard::read_profile).post(keyboard::write_profile),
+        )
+        .route("/api/keyboard/actuation", post(keyboard::actuation))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))
@@ -566,6 +578,7 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/lighting.js" => (JS, LIGHTING_JS),
         "/main.js" => (JS, MAIN_JS),
         "/shell.js" => (JS, SHELL_JS),
+        "/keyboard.js" => (JS, KEYBOARD_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
         "/style.css" => ("text/css; charset=utf-8", STYLE_CSS),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -930,6 +943,9 @@ async fn effect(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(bod
 
 /// Stop any running effect and stream `effect` from a blocking task until the next lighting call.
 async fn start_effect(state: Arc<GuiState>, effect: Effect) -> Response {
+    if let Some(reply) = keyboard::busy(&state) {
+        return reply;
+    }
     let Some(keyboard) = state.keyboard.as_ref() else {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
     };
@@ -993,6 +1009,9 @@ async fn frame(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Respon
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if let Some(reply) = keyboard::busy(&state) {
+        return reply;
+    }
     let Some(keyboard) = state.keyboard.as_ref() else {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
     };
@@ -1044,6 +1063,9 @@ async fn keys(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(body)
 /// keyboard is behind a lock because a call takes `&mut`. A call that replaces the picture stops a running effect
 /// first, so the effect cannot paint over it.
 async fn run_lighting(state: Arc<GuiState>, op: LightingOp) -> Response {
+    if let Some(reply) = keyboard::busy(&state) {
+        return reply;
+    }
     if state.keyboard.is_none() {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, NO_KEYBOARD);
     }
@@ -1148,8 +1170,8 @@ fn drain(pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<S
     })
 }
 
-/// Run `ssgg <args>` to completion or kill it after `CLI_TIMEOUT`.
-fn run_cli(exe: &Path, args: &[String]) -> std::io::Result<serde_json::Value> {
+/// Run `ssgg <args>` to completion or kill it after `timeout`.
+fn run_cli(exe: &Path, args: &[String], timeout: Duration) -> std::io::Result<serde_json::Value> {
     let mut command = Command::new(exe);
     command
         .args(args)
@@ -1171,7 +1193,7 @@ fn run_cli(exe: &Path, args: &[String]) -> std::io::Result<serde_json::Value> {
         if let Some(status) = child.try_wait()? {
             break (status.code(), false);
         }
-        if started.elapsed() >= CLI_TIMEOUT {
+        if started.elapsed() >= timeout {
             // Already exited between the check and the kill is fine: wait() reaps it either way.
             let _ = child.kill();
             let _ = child.wait();
@@ -1200,7 +1222,7 @@ async fn cli(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(body):
     let Some(exe) = ssgg_exe() else {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "the ssgg binary was not found");
     };
-    match tokio::task::spawn_blocking(move || run_cli(&exe, &body.args)).await {
+    match tokio::task::spawn_blocking(move || run_cli(&exe, &body.args, CLI_TIMEOUT)).await {
         Ok(Ok(result)) => Json(result).into_response(),
         Ok(Err(e)) => error_response(StatusCode::BAD_GATEWAY, format!("could not run ssgg: {e}")),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("command task failed: {e}")),
@@ -1289,6 +1311,7 @@ mod tests {
             "main.js",
             "lighting.js",
             "shell.js",
+            "keyboard.js",
             "control.js",
             "headset.js",
             "mouse.js",
@@ -2002,6 +2025,19 @@ mod tests {
         fn direct_frame_keys(&self) -> Option<&'static [u8]> {
             Some(TEST_KEYS)
         }
+        fn send_analog_setting(
+            &mut self,
+            setting: &crate::devices::keyboards::apex_pro_tkl_2023::AnalogSetting,
+        ) -> Result<Option<Vec<u8>>> {
+            use crate::devices::keyboards::apex_pro_tkl_2023::AnalogSetting;
+            let line = match setting {
+                AnalogSetting::Actuation { layer, tenths_mm } => format!("actuation {layer:?} all {tenths_mm:?}"),
+                AnalogSetting::Thresholds { layer, keys } => format!("actuation {layer:?} {} keys", keys.len()),
+                other => format!("{other:?}"),
+            };
+            self.1.calls.lock().push(line);
+            Ok(None)
+        }
         async fn stream_direct_frame(&mut self, _colors: &[(u8, Color)], _brightness: Option<f32>) -> Result<()> {
             self.1.streamed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -2013,12 +2049,16 @@ mod tests {
 
     /// Serve the editor with a [`DirectKeyboard`] that keeps nothing in the state store.
     async fn serve_test_keyboard() -> (u16, std::sync::Arc<KeyboardLog>) {
+        serve_test_keyboard_as(0x1628).await
+    }
+
+    async fn serve_test_keyboard_as(product_id: u16) -> (u16, std::sync::Arc<KeyboardLog>) {
         let log = std::sync::Arc::new(KeyboardLog::default());
         let info = crate::devices::DeviceInfo {
             name: std::borrow::Cow::Borrowed("Test board"),
             device_type: DeviceType::Keyboard,
             vendor_id: 0x1038,
-            product_id: 0x1628,
+            product_id,
             interface_number: 1,
             usage_page: 0xFFC0,
             usage: 0x01,
@@ -2075,6 +2115,108 @@ mod tests {
         .expect("request");
         assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
         assert_eq!(*log.calls.lock(), ["keys 4=#000000,26=#C400FF"]);
+    }
+
+    /// GET `path` with the page's token; answers the raw reply.
+    fn get_with_token(port: u16, path: &str) -> String {
+        let host = format!("Host: 127.0.0.1:{port}");
+        let token = page_token(port, &host);
+        request(
+            port,
+            &format!(
+                "GET {path} HTTP/1.1
+{host}
+{TOKEN_HEADER}: {token}"
+            ),
+            "",
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_keyboard_api_checks_the_slot_the_confirmation_and_the_keys_before_the_board() {
+        let (port, log) = serve_test_keyboard().await;
+        let all_keys = crate::devices::keyboards::apex_pro_tkl_2023::WIRED_2023_PROFILE_SLOTS
+            .iter()
+            .map(|hid| format!("\"{hid}\":12"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let full = format!(r#"{{"layer":0,"keys":{{{all_keys}}}}}"#);
+        let (refused, accepted) = tokio::task::spawn_blocking(move || {
+            let host = format!("Host: 127.0.0.1:{port}");
+            let refused = [
+                request(
+                    port,
+                    &format!(
+                        "GET /api/keyboard HTTP/1.1
+{host}"
+                    ),
+                    "",
+                ),
+                get_with_token(port, "/api/keyboard/profile?slot=5"),
+                post(port, "/api/keyboard/profile", r#"{"slot":0,"profile":{}}"#),
+                post(
+                    port,
+                    "/api/keyboard/profile",
+                    r#"{"slot":7,"profile":{},"confirm":true}"#,
+                ),
+                post(
+                    port,
+                    "/api/keyboard/profile",
+                    r#"{"slot":0,"profile":{"name":"x"},"confirm":true}"#,
+                ),
+                post(port, "/api/keyboard/actuation", r#"{"layer":1,"all":10}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":2,"all":10}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"keys":{"26":10}}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"all":41}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"keys":{"232":10}}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"keys":{"26":0}}"#),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0}"#),
+            ];
+            let accepted = [
+                get_with_token(port, "/api/keyboard"),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"all":10}"#),
+                post(port, "/api/keyboard/actuation", &full),
+            ];
+            (refused, accepted)
+        })
+        .await
+        .expect("requests");
+        assert!(refused[0].starts_with("HTTP/1.1 403"), "{}", refused[0]);
+        for reply in &refused[1..] {
+            assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        }
+        assert!(refused[2].contains("Nothing was sent"), "{}", refused[2]);
+        for reply in &accepted {
+            assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        }
+        assert!(accepted[0].contains("\"can_write_profile\":true"), "{}", accepted[0]);
+        assert_eq!(
+            *log.calls.lock(),
+            ["actuation Primary 68 keys", "actuation Primary 68 keys"]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_keyboard_without_on_board_profiles_refuses_the_keyboard_api() {
+        // The original Apex Pro: no model-table row, so no Gen3 profile commands and no live actuation.
+        let (port, log) = serve_test_keyboard_as(0x1610).await;
+        let replies = tokio::task::spawn_blocking(move || {
+            [
+                get_with_token(port, "/api/keyboard/profile?slot=0"),
+                post(
+                    port,
+                    "/api/keyboard/profile",
+                    r#"{"slot":0,"profile":{},"confirm":true}"#,
+                ),
+                post(port, "/api/keyboard/actuation", r#"{"layer":0,"all":10}"#),
+            ]
+        })
+        .await
+        .expect("requests");
+        for reply in &replies {
+            assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        }
+        assert!(log.calls.lock().is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

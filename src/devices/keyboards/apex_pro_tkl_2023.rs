@@ -369,6 +369,24 @@ pub fn key_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<A
     key_actuation_setting_in(SentFrames::in_config().as_ref(), layer, changes)
 }
 
+/// [EXPERIMENTAL] A per-key actuation frame for the wired board built from `changes` alone, which must name every
+/// analog key exactly once, so no saved frame is needed.
+///
+/// # Errors
+///
+/// Returns an error when `changes` do not name each analog key once, or a distance is outside 0.1-4.0 mm.
+pub fn full_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<AnalogSetting> {
+    let mut hids: Vec<u8> = changes.iter().map(|c| c.0).collect();
+    hids.sort_unstable();
+    if hids != analog_keys() {
+        return Err(crate::Error::InvalidConfig(
+            "a full actuation frame must name each of the 68 analog keys once".to_string(),
+        ));
+    }
+    let blank: Vec<(u8, u8, u8)> = analog_keys().iter().map(|&hid| (hid, 0, 0)).collect();
+    merge_actuation(&blank, layer, changes)
+}
+
 /// [`key_actuation_setting`] against a given store, so tests need not touch the user's config directory.
 fn key_actuation_setting_in(
     sent: Option<&SentFrames>,
@@ -1690,6 +1708,25 @@ mod tests {
     fn wired_2023_key_table_has_no_duplicates() {
         let mut seen = std::collections::HashSet::new();
         assert!(WIRED_2023_KEYS.iter().all(|k| seen.insert(*k)));
+    }
+
+    #[test]
+    fn a_full_actuation_frame_needs_no_saved_frame_and_every_key() {
+        let changes: Vec<(u8, u8)> = WIRED_2023_PROFILE_SLOTS.iter().map(|&hid| (hid, 15)).collect();
+        let setting = full_actuation_setting(HallLayer::Primary, &changes).unwrap();
+        let (h, l) = actuation_raw(15).unwrap();
+        let AnalogSetting::Thresholds { keys, .. } = setting else {
+            panic!("a full change is a threshold frame");
+        };
+        assert_eq!(keys.len(), 68);
+        assert!(keys.iter().all(|k| (k.1, k.2) == (h, l)));
+        let mut with_stranger = changes.clone();
+        with_stranger.push((0xE8, 15));
+        assert!(full_actuation_setting(HallLayer::Primary, &with_stranger).is_err());
+        assert!(
+            full_actuation_setting(HallLayer::Primary, &changes[1..]).is_err(),
+            "a partial frame is refused"
+        );
     }
 
     #[test]

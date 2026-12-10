@@ -605,3 +605,10 @@ main.with-left { grid-template-columns: minmax(240px, 0.8fr) minmax(560px, 1.9fr
 .lt-shade { appearance: none; height: 10px; border-radius: 5px; }
 .lt-hue::-webkit-slider-thumb, .lt-shade::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid var(--plate); }
 .lt-hue::-moz-range-thumb, .lt-shade::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--plate); }
+
+/* Keyboard tab (keyboard.js): the Lighting board without colours; keys without an analog switch are not selectable. */
+.kb-view .lt-key { color: var(--cap-edge); }
+.kb-view .lt-key .label { fill: var(--text); }
+.kb-view .lt-key.picked .cap { stroke: var(--accent); }
+.lt-key.lt-fixed { cursor: default; opacity: 0.35; }
+.lt-key.edited .cap { stroke: var(--warn); stroke-dasharray: 4 3; }

@@ -94,6 +94,88 @@
     return keys.filter((k) => k.x < x1 && k.x + k.w > x0 && k.y < y1 && k.y + k.h > y0).map((k) => k.hid);
   }
 
+  // A board of `keys` (LAYOUT entries) with GG's selection: click picks one key, Shift/Ctrl-click toggles one, a drag
+  // box selects every key it touches, Enter/Space on a focused key acts as a click. Keys `canPick` refuses are drawn
+  // dim and never selected. `onPick(selected)` runs after every change; `select(hids)` replaces the selection.
+  function keyBoard(app, doc, keys, canPick, onPick) {
+    const { svg, UNIT, GAP } = app;
+    let selected = new Set();
+    const select = (hids) => {
+      selected = new Set([...hids].filter(canPick));
+      onPick(selected);
+    };
+    const minX = keys.length ? Math.min(...keys.map((k) => k.x)) : 0;
+    const width = keys.length ? (Math.max(...keys.map((k) => k.x + k.w)) - minX) * UNIT : UNIT;
+    const height = keys.length ? Math.max(...keys.map((k) => k.y + k.h)) * UNIT : UNIT;
+    const board = svg('svg', { viewBox: `0 0 ${width} ${height}`, class: 'board lt-board', width: '100%', role: 'group', 'aria-label': 'Keys' });
+    const caps = new Map();
+    let suppressClick = false;
+    for (const key of keys) {
+      const x = (key.x - minX) * UNIT + GAP / 2;
+      const y = key.y * UNIT + GAP / 2;
+      const w = key.w * UNIT - GAP;
+      const h = key.h * UNIT - GAP;
+      const label = app.ARROW_GLYPHS[key.hid] || app.boardLabel(key.hid);
+      const pickable = canPick(key.hid);
+      const attrs = pickable
+        ? { class: 'key lt-key', tabindex: '0', role: 'button', 'aria-pressed': 'false' }
+        : { class: 'key lt-key lt-fixed', 'aria-disabled': 'true' };
+      const group = svg('g', { ...attrs, 'data-hid': String(key.hid), 'aria-label': app.keyName(key.hid) }, [
+        svg('rect', { x, y, width: w, height: h, rx: 6, class: 'cap' }),
+        svg('text', { x: x + w / 2, y: y + h / 2 + 4, class: `label ${app.labelClass(label)}`.trim(), text: label }),
+      ]);
+      board.appendChild(group);
+      if (!pickable) continue;
+      const pick = (event) => select(pickKey(selected, key.hid, event.shiftKey || event.ctrlKey || event.metaKey));
+      group.addEventListener('click', (event) => {
+        if (!suppressClick) pick(event);
+      });
+      group.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        pick(event);
+      });
+      caps.set(key.hid, group);
+    }
+    const dragBox = svg('rect', { class: 'lt-drag', visibility: 'hidden' });
+    board.appendChild(dragBox);
+
+    // Pointer position in key units, from the drawn board's size (the svg scales to its column).
+    function unitPoint(event) {
+      const rect = board.getBoundingClientRect();
+      return { x: ((event.clientX - rect.left) / rect.width) * (width / UNIT) + minX, y: ((event.clientY - rect.top) / rect.height) * (height / UNIT) };
+    }
+    board.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      suppressClick = false;
+      const start = unitPoint(event);
+      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      let box = null;
+      const move = (e) => {
+        const p = unitPoint(e);
+        if (!box && Math.hypot(p.x - start.x, p.y - start.y) < MIN_DRAG) return;
+        box = { x0: start.x, y0: start.y, x1: p.x, y1: p.y };
+        dragBox.setAttribute('x', String((Math.min(box.x0, box.x1) - minX) * UNIT));
+        dragBox.setAttribute('y', String(Math.min(box.y0, box.y1) * UNIT));
+        dragBox.setAttribute('width', String(Math.abs(box.x1 - box.x0) * UNIT));
+        dragBox.setAttribute('height', String(Math.abs(box.y1 - box.y0) * UNIT));
+        dragBox.setAttribute('visibility', 'visible');
+      };
+      const up = () => {
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', up);
+        dragBox.setAttribute('visibility', 'hidden');
+        if (!box) return;
+        suppressClick = true;
+        const hits = keysInBox(keys, box);
+        select(additive ? [...selected, ...hits] : hits);
+      };
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+    });
+    return { board, caps, select };
+  }
+
   // `request` is `call`; the selftest passes a stub server.
   async function mount(doc, request = call) {
     const app = globalThis.SsggProfileApp;
@@ -111,7 +193,7 @@
     }
     if (!frame || !Array.isArray(frame.keys)) return false;
 
-    const { el, svg, UNIT, GAP } = app;
+    const { el } = app;
     const colors = { ...(frame.colors || {}) };
     let selected = new Set();
     let effect = null;
@@ -172,75 +254,11 @@
 
     // --- board ---
     const keys = frameKeys(app.LAYOUT, frame.keys);
-    const minX = keys.length ? Math.min(...keys.map((k) => k.x)) : 0;
-    const width = keys.length ? (Math.max(...keys.map((k) => k.x + k.w)) - minX) * UNIT : UNIT;
-    const height = keys.length ? Math.max(...keys.map((k) => k.y + k.h)) * UNIT : UNIT;
-    const board = svg('svg', { viewBox: `0 0 ${width} ${height}`, class: 'board lt-board', width: '100%', role: 'group', 'aria-label': 'Keys' });
-    const caps = new Map();
-    let suppressClick = false;
-    for (const key of keys) {
-      const x = (key.x - minX) * UNIT + GAP / 2;
-      const y = key.y * UNIT + GAP / 2;
-      const w = key.w * UNIT - GAP;
-      const h = key.h * UNIT - GAP;
-      const label = app.ARROW_GLYPHS[key.hid] || app.boardLabel(key.hid);
-      const group = svg('g', { class: 'key lt-key', 'data-hid': String(key.hid), tabindex: '0', role: 'button', 'aria-label': app.keyName(key.hid), 'aria-pressed': 'false' }, [
-        svg('rect', { x, y, width: w, height: h, rx: 6, class: 'cap' }),
-        svg('text', { x: x + w / 2, y: y + h / 2 + 4, class: `label ${app.labelClass(label)}`.trim(), text: label }),
-      ]);
-      const pick = (additive) => {
-        selected = pickKey(selected, key.hid, additive);
-        paint();
-      };
-      group.addEventListener('click', (event) => {
-        if (suppressClick) return;
-        pick(event.shiftKey || event.ctrlKey || event.metaKey);
-      });
-      group.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        pick(event.shiftKey || event.ctrlKey || event.metaKey);
-      });
-      caps.set(key.hid, group);
-      board.appendChild(group);
-    }
-    const dragBox = svg('rect', { class: 'lt-drag', visibility: 'hidden' });
-    board.appendChild(dragBox);
-
-    // Pointer position in key units, from the drawn board's size (the svg scales to its column).
-    function unitPoint(event) {
-      const rect = board.getBoundingClientRect();
-      return { x: ((event.clientX - rect.left) / rect.width) * (width / UNIT) + minX, y: ((event.clientY - rect.top) / rect.height) * (height / UNIT) };
-    }
-    board.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      suppressClick = false;
-      const start = unitPoint(event);
-      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
-      let box = null;
-      const move = (e) => {
-        const p = unitPoint(e);
-        if (!box && Math.hypot(p.x - start.x, p.y - start.y) < MIN_DRAG) return;
-        box = { x0: start.x, y0: start.y, x1: p.x, y1: p.y };
-        dragBox.setAttribute('x', String((Math.min(box.x0, box.x1) - minX) * UNIT));
-        dragBox.setAttribute('y', String(Math.min(box.y0, box.y1) * UNIT));
-        dragBox.setAttribute('width', String(Math.abs(box.x1 - box.x0) * UNIT));
-        dragBox.setAttribute('height', String(Math.abs(box.y1 - box.y0) * UNIT));
-        dragBox.setAttribute('visibility', 'visible');
-      };
-      const up = () => {
-        doc.removeEventListener('pointermove', move);
-        doc.removeEventListener('pointerup', up);
-        dragBox.setAttribute('visibility', 'hidden');
-        if (!box) return;
-        suppressClick = true;
-        const hits = keysInBox(keys, box);
-        selected = new Set(additive ? [...selected, ...hits] : hits);
-        paint();
-      };
-      doc.addEventListener('pointermove', move);
-      doc.addEventListener('pointerup', up);
+    const picker = keyBoard(app, doc, keys, () => true, (next) => {
+      selected = next;
+      paint();
     });
+    const { board, caps } = picker;
 
     const count = el('span', { class: 'hint' });
     const disableBtn = button('Disable key(s)', () => setKeys(OFF, `${selected.size} key(s) disabled`));
@@ -343,8 +361,8 @@
         el('h2', {}, [el('span', { text: 'Lighting ' }), el('span', { class: 'tag', text: 'experimental' })]),
         board,
         el('div', { class: 'lt-tools' }, [
-          button('Select all', () => { selected = new Set(frame.keys); paint(); }),
-          button('Clear selection', () => { selected = new Set(); paint(); }),
+          button('Select all', () => picker.select(frame.keys)),
+          button('Clear selection', () => picker.select([])),
           count,
         ]),
         result,
@@ -369,7 +387,7 @@
     return true;
   }
 
-  globalThis.SsggLive = { call, effectBody, EFFECTS, frameKeys, hexHueShade, hueShadeHex, keysBody, keysInBox, mount, normalizeHex, pickKey, tokenFrom };
+  globalThis.SsggLive = { call, effectBody, EFFECTS, frameKeys, hexHueShade, hueShadeHex, keyBoard, keysBody, keysInBox, mount, normalizeHex, pickKey, tokenFrom };
 
   if (typeof document !== 'undefined') mount(document).catch((e) => console.error('lighting tab:', e));
 })();

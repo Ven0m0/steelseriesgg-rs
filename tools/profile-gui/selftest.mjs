@@ -2259,6 +2259,162 @@ ok('a speed change restarts a running animated effect, and keys set after it rea
   return eq(t.bodies('/api/rgb/effect').map((b) => [b.name, b.speed]), [['wave', 1], ['wave', 2.5]])
     && t.sent.filter((c) => c.path === '/api/rgb/frame').length === frames + 1 && t.cap(4).style.color === '#00FF00';
 });
+// --- keyboard tab (keyboard.js) ---------------------------------------------
+const kbSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
+vm.runInNewContext(readGui('keyboard.js'), kbSandbox, { filename: 'keyboard.js' });
+const kb = kbSandbox.SsggKeyboard;
+const KB_HIDS = [0x04, 0x1a, 0x16, 0, 0];
+const kbProfile = () => ({
+  actuation: ['1.0', '2.0', '2.0', 'raw:0:0', 'raw:0:0'], second_actuation: ['raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0'],
+  release_mode: [0, 0, 0, 0, 0], adaptive_dist_10: [5, 5, 5, 0, 0], lighting: { lock_keys_color: [255, 0, 0], meta_keys_color: [0, 0, 255] },
+});
+ok('index.html loads keyboard.js after lighting.js, with a hidden Keyboard tab and view', () => {
+  const html = read('tools/profile-gui/index.html');
+  return html.indexOf('src="lighting.js"') > 0 && html.indexOf('src="lighting.js"') < html.indexOf('src="keyboard.js"')
+    && /data-view="boardView"[^>]*hidden/.test(html) && /id="boardView"[^>]*hidden/.test(html);
+});
+ok('actuation text converts to tenths and back; a raw pair has none; a selection shares a value or is mixed', () => kb.tenthsOf('1.8') === 18
+  && kb.tenthsOf('raw:5:3') === null && kb.actuationText(5) === '0.5' && kb.actuationText(40) === '4.0'
+  && kb.common([]) === null && kb.common([3, 3]) === 3 && kb.common([0, 2]) === 'mixed');
+ok('the live request always covers every analog key, and a raw pair outside the table refuses it', () => {
+  const p = kbProfile();
+  const whole = kb.liveBody(p, KB_HIDS);
+  p.actuation[2] = 'raw:5:3';
+  return eq(whole, { layer: 0, keys: { 4: 10, 22: 20, 26: 20 } }) && kb.liveBody(p, KB_HIDS) === null;
+});
+async function mountKeyboard(answers = {}) {
+  const page = deviceDoc();
+  const tab = new FakeNode('button');
+  tab.dataset.view = 'boardView';
+  tab.hidden = true;
+  page.tabs.appendChild(tab);
+  page.buttons.boardView = tab;
+  page.views.boardView = new FakeNode('section');
+  page.views.boardView.hidden = true;
+  page.doc.querySelector = () => ({ getAttribute: () => 'tok' });
+  const sent = [];
+  const all = {
+    '/api/status': { keyboard: 'Any keyboard' },
+    '/api/keyboard': { capabilities: { can_read_profile: true, can_write_profile: true, can_set_actuation_live: true }, analog_hids: KB_HIDS },
+    '/api/keyboard/profile?slot=2': { slot: 2, profile: kbProfile() },
+    '/api/keyboard/profile?slot=0': { slot: 0, profile: kbProfile() },
+    '/api/keyboard/profile': { ok: true, code: 0, stdout: 'written', stderr: '' },
+    '/api/keyboard/actuation': { ok: true },
+    ...answers,
+  };
+  const request = async (_token, path, body) => {
+    sent.push({ path, body });
+    if (all[path] instanceof Error) throw all[path];
+    return all[path];
+  };
+  const mounted = await kb.mount(page.doc, request);
+  const root = page.views.boardView;
+  const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
+  const field = (id) => root.querySelectorAll('input').find((i) => i.getAttribute('id') === id);
+  const cap = (hid) => root.querySelectorAll('g').find((g) => g.getAttribute('data-hid') === String(hid));
+  const bodies = (path) => sent.filter((c) => c.path === path).map((c) => c.body);
+  return { ...page, mounted, root, find, field, cap, bodies };
+}
+ok('the keyboard tab stays hidden when the keyboard cannot run the profile commands', async () => {
+  const t = await mountKeyboard({ '/api/keyboard': { capabilities: { can_read_profile: false }, analog_hids: KB_HIDS } });
+  return t.mounted === false && t.buttons.boardView.hidden && t.tabs.hidden;
+});
+ok('a read slot shows mixed values for the selection, and keys without an analog switch are not selectable', async () => {
+  const t = await mountKeyboard();
+  t.find('Read slot').click();
+  await settle();
+  t.cap(0x04).dispatch('click');
+  t.cap(0x1a).dispatch('click', { shiftKey: true });
+  t.cap(0x29).dispatch('click', { shiftKey: true });
+  const spans = t.root.querySelectorAll('span').map((s) => s.textContent);
+  return t.mounted && !t.buttons.boardView.hidden && t.cap(0x29).classList.contains('lt-fixed')
+    && t.cap(0x1a).getAttribute('aria-pressed') === 'true' && spans.includes('mixed') && spans.includes('2 key(s) selected')
+    && t.field('kbRt').value === '5' && t.field('kbRt').placeholder === '';
+});
+ok('an actuation edit counts changed keys and Apply live sends every analog key', async () => {
+  const t = await mountKeyboard();
+  t.find('Read slot').click();
+  await settle();
+  t.cap(0x04).dispatch('click');
+  t.cap(0x1a).dispatch('click', { shiftKey: true });
+  t.field('kbAct').value = '15';
+  t.field('kbAct').dispatch('input');
+  const spans = t.root.querySelectorAll('span').map((s) => s.textContent);
+  t.find('Apply actuation live').click();
+  await settle();
+  return spans.includes('2 key(s) changed against the slot as read') && spans.includes('1.5 mm')
+    && eq(t.bodies('/api/keyboard/actuation'), [{ layer: 0, keys: { 4: 15, 22: 20, 26: 15 } }]);
+});
+ok('saving to the slot is off until the confirmation is ticked, and the request carries it', async () => {
+  const t = await mountKeyboard();
+  t.find('Read slot').click();
+  await settle();
+  const before = t.find('Save to slot').disabled;
+  t.field('kbConfirm').checked = true;
+  t.field('kbConfirm').dispatch('change');
+  const armed = !t.find('Save to slot').disabled;
+  t.find('Save to slot').click();
+  await settle();
+  const [body] = t.bodies('/api/keyboard/profile');
+  return before === true && armed && body.confirm === true && body.slot === 0 && eq(body.profile.actuation, kbProfile().actuation)
+    && eq(body.original, kbProfile()) && t.root.querySelector('pre').textContent === 'written' && t.field('kbConfirm').checked === false;
+});
+const kbSelect = (t, id) => t.root.querySelectorAll('select').find((s) => s.getAttribute('id') === id);
+const kbMessage = (t) => t.root.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+ok('picking another slot after a read drops it, so a save goes only to the slot that was read', async () => {
+  const t = await mountKeyboard();
+  kbSelect(t, 'kbSlot').value = '2';
+  t.find('Read slot').click();
+  await settle();
+  kbSelect(t, 'kbSlot').value = '0';
+  kbSelect(t, 'kbSlot').dispatch('change');
+  const dropped = t.find('Save to slot').disabled && t.field('kbConfirm').disabled;
+  kbSelect(t, 'kbSlot').value = '2';
+  t.find('Read slot').click();
+  await settle();
+  kbSelect(t, 'kbSlot').value = '4';
+  t.field('kbConfirm').checked = true;
+  t.field('kbConfirm').dispatch('change');
+  t.find('Save to slot').click();
+  await settle();
+  return dropped && t.bodies('/api/keyboard/profile').map((b) => b.slot).join() === '2';
+});
+ok('a failed save names the restore command and the stopped effect', async () => {
+  const t = await mountKeyboard({ '/api/keyboard/profile': { ok: false, code: 1, stdout: '', stderr: 'commit failed', effect_stopped: true,
+    restore: 'ssgg onboard gen3-restore --from X --slot 1 --yes' } });
+  t.find('Read slot').click();
+  await settle();
+  t.field('kbConfirm').checked = true;
+  t.field('kbConfirm').dispatch('change');
+  t.find('Save to slot').click();
+  await settle();
+  const message = kbMessage(t);
+  return message.includes('ssgg onboard gen3-restore --from X --slot 1 --yes') && message.includes('effect was stopped')
+    && t.root.querySelector('pre').textContent === 'commit failed';
+});
+ok('live apply is hidden without live actuation, save without profile writes, and a raw pair refuses live apply', async () => {
+  const bare = await mountKeyboard({ '/api/keyboard': { capabilities: { can_read_profile: true }, analog_hids: KB_HIDS } });
+  const raw = kbProfile();
+  raw.actuation[1] = 'raw:5:3';
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: raw } });
+  t.find('Read slot').click();
+  await settle();
+  t.find('Apply actuation live').click();
+  await settle();
+  return bare.mounted && !bare.find('Apply actuation live') && !bare.find('Save to slot') && !bare.field('kbConfirm')
+    && t.bodies('/api/keyboard/actuation').length === 0 && /live apply needs a distance on every key/.test(kbMessage(t));
+});
+ok('a release mode outside the known three shows as its own entry, not as mixed', async () => {
+  const p = kbProfile();
+  p.release_mode = [4, 4, 0, 0, 0];
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Read slot').click();
+  await settle();
+  t.cap(0x04).dispatch('click');
+  t.cap(0x1a).dispatch('click', { shiftKey: true });
+  return kbSelect(t, 'kbRelease').value === '4'
+    && kbSelect(t, 'kbRelease').querySelectorAll('option').some((o) => o.textContent === 'mode 4 (unknown)');
+});
 const MOUSE_INFO = {
   name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
   capabilities: { dpi_preset: null, zone_count: 3 },

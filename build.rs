@@ -14,6 +14,7 @@ const GUI_FILES: &[&str] = &[
     "lighting.js",
     "main.js",
     "shell.js",
+    "keyboard.js",
     "products.generated.js",
     "style.css",
 ];
