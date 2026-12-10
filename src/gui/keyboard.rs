@@ -212,7 +212,7 @@ fn write_slot(
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let path = dir.join(format!("gui-gen3-write-{slot}-{stamp}.json"));
+    let path = dir.join(format!("gui-gen3-write-{stamp}.json"));
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
     if let Err(e) = std::io::Write::write_all(&mut file, text.as_bytes()) {
         drop(file);

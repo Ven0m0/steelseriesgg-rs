@@ -1043,7 +1043,7 @@ async fn keys(State(state): State<Arc<GuiState>>, headers: HeaderMap, Json(body)
     if body.colors.is_empty() {
         return error_response(StatusCode::BAD_REQUEST, "no keys given");
     }
-    let mut colors = Vec::with_capacity(body.colors.len());
+    let mut colors = Vec::new();
     for (hid, text) in &body.colors {
         if !frame_keys.contains(hid) {
             return error_response(
