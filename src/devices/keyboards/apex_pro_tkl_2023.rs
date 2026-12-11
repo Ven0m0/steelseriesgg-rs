@@ -1376,6 +1376,22 @@ crate::impl_keyboard_with_delegation!(ApexProTkl2023, {
         Ok(self.poll_firmware_version())
     }
 
+    fn profile_slot_firmware(&mut self) -> Result<Option<String>> {
+        ApexProTkl2023::profile_slot_firmware(self)
+    }
+
+    fn read_profile_slot(&mut self, slot: u8) -> Result<Vec<u8>> {
+        ApexProTkl2023::read_profile_slot(self, slot)
+    }
+
+    fn write_profile_slot(&mut self, slot: u8, region: &[u8]) -> Result<super::onboard::WriteStats> {
+        ApexProTkl2023::write_profile_slot(self, slot, region)
+    }
+
+    fn deploy_profile_slot(&mut self, slot: u8) -> Result<()> {
+        ApexProTkl2023::deploy_profile_slot(self, slot)
+    }
+
     fn read_key_mappings(&mut self, layer: MappingLayer) -> Result<Vec<KeyBinding>> {
         self.read_key_mappings(layer)
     }

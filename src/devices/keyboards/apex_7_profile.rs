@@ -414,6 +414,31 @@ pub fn write_plan(profile: u8, payload: &[u8]) -> Result<OnboardWritePlan> {
             payload.len()
         )));
     }
+    // The schema's own checksum word: a read image is longer than its payload, so the last four bytes of
+    // `payload` are not it.
+    let checksum = decoded.crc_stored;
+    let mut image = payload.to_vec();
+    image.resize(PROFILE_REGION_BYTES, 0);
+    region_write_plan(profile, &image, payload.len(), checksum)
+}
+
+/// The write frames of a whole [`PROFILE_REGION_BYTES`] region, sent as it is: the file open, then for every
+/// window two [`WRITE_CHUNK_BYTES`] buffer writes and a push, then the commit. [`write_plan`] calls it with the
+/// padded payload; the Apex Pro (2024) slot edit with the region it read
+/// ([`apex_pro_2024_profile::write_plan`](super::apex_pro_2024_profile::write_plan)). `payload_len` and `checksum`
+/// are only recorded in the plan.
+///
+/// # Errors
+///
+/// [`Error::InvalidConfig`] for a slot outside `0..=4` or a region that is not [`PROFILE_REGION_BYTES`] long.
+pub fn region_write_plan(profile: u8, image: &[u8], payload_len: usize, checksum: u32) -> Result<OnboardWritePlan> {
+    validate_profile(profile)?;
+    if image.len() != PROFILE_REGION_BYTES {
+        return Err(Error::InvalidConfig(format!(
+            "a profile region is {PROFILE_REGION_BYTES} bytes, not {}",
+            image.len()
+        )));
+    }
     if WRITE_WINDOW_COUNT * WRITE_PUSH_BYTES != PROFILE_REGION_BYTES {
         return Err(Error::InvalidConfig(
             "the profile region is not a whole number of push windows".to_string(),
@@ -433,11 +458,6 @@ pub fn write_plan(profile: u8, payload: &[u8]) -> Result<OnboardWritePlan> {
             PROFILE_FS_BASE
         ))
     })?;
-    // The schema's own checksum word: a read image is longer than its payload, so the last four bytes of
-    // `payload` are not it.
-    let checksum = decoded.crc_stored;
-    let mut image = payload.to_vec();
-    image.resize(PROFILE_REGION_BYTES, 0);
 
     let mut frames = Vec::with_capacity(2 + WRITE_WINDOW_COUNT * 3);
     frames.push(OnboardWriteFrame::FileOpen { fs_id });
@@ -470,7 +490,7 @@ pub fn write_plan(profile: u8, payload: &[u8]) -> Result<OnboardWritePlan> {
     Ok(OnboardWritePlan {
         profile,
         fs_id,
-        payload_len: payload.len(),
+        payload_len,
         region_bytes: PROFILE_REGION_BYTES,
         checksum,
         frames,

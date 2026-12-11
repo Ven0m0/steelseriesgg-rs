@@ -289,6 +289,82 @@ pub(crate) enum OnboardAction {
     /// [EXPERIMENTAL] Write saved slot blobs (`slot<N>.bin` from a backup directory) back to the keyboard, under
     /// the same guards as `gen3-write`. Not yet replayed from `ssgg` on hardware; slot 4 is extrapolated from the spec (GG wrote only slots 0 and 3).
     Gen3Restore(OnboardGen3RestoreArgs),
+
+    /// [EXPERIMENTAL] Edit one on-board profile slot of the Apex Pro (2024) (0x1640, firmware 4.16.8): base key
+    /// bindings, META bindings, first and second actuation points, Rapid Trigger. Reads the slot twice, saves it,
+    /// prints the plan; with `--yes` it rewrites the slot and reads it back. **Replaces the slot's stored profile.**
+    /// The same edit was confirmed in OpenGG on that board, not yet replayed from `ssgg`.
+    SlotEdit(OnboardSlotEditArgs),
+
+    /// [EXPERIMENTAL] Write a slot backup saved by `slot-edit` back to the Apex Pro (2024) (0x1640), under the same
+    /// guards. **Replaces the slot's stored profile.** Not yet replayed from `ssgg` on hardware.
+    SlotRestore(OnboardSlotRestoreArgs),
+}
+
+/// An on-board profile slot edit (Apex Pro (2024)).
+#[derive(clap::Args)]
+pub(crate) struct OnboardSlotEditArgs {
+    /// GG config to edit, 1-5. It must not be the config the keyboard runs
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub(crate) slot: u8,
+
+    /// GG config the keyboard runs now, 1-5. ssgg cannot read it from the keyboard: a wrong value defeats the
+    /// guard that keeps the running slot untouched
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub(crate) active: u8,
+
+    /// Base layer: KEY sends the normal key TO, e.g. CAPSLOCK=ESCAPE or 0xE5=0x46 (repeatable)
+    #[arg(long, value_name = "KEY=TO")]
+    pub(crate) remap: Vec<String>,
+
+    /// META layer: what KEY does while META is held: a normal key, consumer:<hex> (b5 b6 cd e2 e9 ea) or off
+    /// (repeatable)
+    #[arg(long, value_name = "KEY=TO")]
+    pub(crate) meta: Vec<String>,
+
+    /// First actuation point in mm, 0.1-4.0 in steps of 0.1, e.g. A=1.2 (repeatable; LWin is refused)
+    #[arg(long, value_name = "KEY=MM")]
+    pub(crate) actuation: Vec<String>,
+
+    /// Second actuation point in mm, or off (repeatable)
+    #[arg(long, value_name = "KEY=MM|off")]
+    pub(crate) second: Vec<String>,
+
+    /// Rapid Trigger on or off (repeatable)
+    #[arg(long, value_name = "KEY=on|off")]
+    pub(crate) rapid_trigger: Vec<String>,
+
+    /// Authorise the write. Without it the plan is printed and nothing is written
+    #[arg(long)]
+    pub(crate) yes: bool,
+
+    /// After a verified write, make the keyboard run the edited slot (`89`)
+    #[arg(long)]
+    pub(crate) activate: bool,
+
+    /// Read, back up and print the plan; write nothing
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+}
+
+/// Write a slot backup back (Apex Pro (2024)).
+#[derive(clap::Args)]
+pub(crate) struct OnboardSlotRestoreArgs {
+    /// GG config to restore, 1-5. It must not be the config the keyboard runs
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub(crate) slot: u8,
+
+    /// GG config the keyboard runs now, 1-5 (not detected: see `slot-edit --active`)
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub(crate) active: u8,
+
+    /// The 40,960-byte slot backup `slot-edit` saved
+    #[arg(long, value_name = "FILE")]
+    pub(crate) from: PathBuf,
+
+    /// Authorise the write. Without it nothing is sent
+    #[arg(long)]
+    pub(crate) yes: bool,
 }
 
 /// Decode a Gen3 profile blob.
@@ -426,7 +502,7 @@ impl OnboardAction {
             Self::Gen3Read(args) => !args.dry_run,
             Self::Gen3Write(args) => !args.dry_run,
             Self::Gen3Restore(args) => !args.dry_run,
-            Self::Gen3Activate(_) => true,
+            Self::Gen3Activate(_) | Self::SlotEdit(_) | Self::SlotRestore(_) => true,
             Self::Decode(_) | Self::Encode(_) | Self::Gen3Decode(_) | Self::Gen3Encode(_) => false,
         }
     }

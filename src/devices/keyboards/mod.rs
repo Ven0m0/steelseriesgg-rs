@@ -4,10 +4,12 @@ pub mod apex;
 pub mod apex_7;
 pub mod apex_7_profile;
 pub mod apex_m750;
+pub mod apex_pro_2024_profile;
 pub mod apex_pro_tkl_2023;
 pub mod apex_pro_tkl_2023_profile;
 pub mod apex_pro_tkl_2023_profile_codec;
 pub mod key_action;
+pub mod legacy_transfer;
 pub mod model_caps;
 pub mod models;
 pub mod oled;
@@ -363,6 +365,42 @@ pub trait Keyboard: Device {
     /// [EXPERIMENTAL] Read the 9600 bytes of on-board macro data (`B7`). Wired Apex Pro TKL 2023 only.
     fn read_macro_data(&mut self) -> Result<Vec<u8>> {
         Err(unsupported_2023("the macro data read"))
+    }
+
+    /// [EXPERIMENTAL] The `90 00` firmware version of a keyboard whose model row allows a profile slot edit
+    /// (`can_edit_profile_slot`), `None` when it does not answer. Other keyboards return an error.
+    fn profile_slot_firmware(&mut self) -> Result<Option<String>> {
+        Err(Error::DeviceCommunication(
+            "the on-board profile slot edit is not supported by this keyboard".to_string(),
+        ))
+    }
+
+    /// [EXPERIMENTAL] Read the whole 40,960-byte region of one profile slot (0-4) as it is, with the legacy
+    /// transfer. Read-only. Keyboards without `can_edit_profile_slot` return an error.
+    fn read_profile_slot(&mut self, _slot: u8) -> Result<Vec<u8>> {
+        Err(Error::DeviceCommunication(
+            "the on-board profile slot edit is not supported by this keyboard".to_string(),
+        ))
+    }
+
+    /// [EXPERIMENTAL] Write a checked 40,960-byte region to one profile slot (0-4) as it is, and no deploy.
+    /// **Replaces the slot's stored profile.** Keyboards without `can_edit_profile_slot` return an error.
+    fn write_profile_slot(
+        &mut self,
+        _slot: u8,
+        _region: &[u8],
+    ) -> Result<crate::devices::keyboards::onboard::WriteStats> {
+        Err(Error::DeviceCommunication(
+            "the on-board profile slot edit is not supported by this keyboard".to_string(),
+        ))
+    }
+
+    /// [EXPERIMENTAL] Make the keyboard run one profile slot (0-4) with the deploy frame (`89`). **Changes what the
+    /// keyboard runs now.** Keyboards without `can_edit_profile_slot` return an error.
+    fn deploy_profile_slot(&mut self, _slot: u8) -> Result<()> {
+        Err(Error::DeviceCommunication(
+            "the on-board profile slot edit is not supported by this keyboard".to_string(),
+        ))
     }
 
     // === On-board profiles ===

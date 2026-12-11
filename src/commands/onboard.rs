@@ -282,6 +282,8 @@ pub(crate) async fn cmd_onboard(mut manager: Option<&mut DeviceManager>, action:
         OnboardAction::Gen3Write(args) => super::gen3_profile::cmd_gen3_write(manager, args)?,
         OnboardAction::Gen3Activate(args) => super::gen3_profile::cmd_gen3_activate(manager, &args)?,
         OnboardAction::Gen3Restore(args) => super::gen3_profile::cmd_gen3_restore(manager, args)?,
+        OnboardAction::SlotEdit(args) => super::slot_edit::cmd_slot_edit(manager, &args)?,
+        OnboardAction::SlotRestore(args) => super::slot_edit::cmd_slot_restore(manager, &args)?,
     }
 
     Ok(())

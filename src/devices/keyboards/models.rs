@@ -95,6 +95,48 @@ impl Screen {
     }
 }
 
+/// How the legacy on-board transfer (`88`/`85`/`83`/`03 00`/`05`/`EB`/`89`, see
+/// [`legacy_transfer`](super::legacy_transfer)) runs on one keyboard: the values that differ between the boards that
+/// speak it. Every other value (file id `0x0201 + slot`, 1024-byte pulls drained by two 512-byte reads, a 40,960-byte
+/// region written as 40 windows of two 512-byte writes and a push, 5 ms between frames) is shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnboardGeometry {
+    /// 1024-byte pulls a slot read takes: 12 on the Apex 7 (its payload, capture), 40 on the Apex Pro (2024) (the
+    /// whole region, as OpenGG 73a99390 reads it).
+    pub read_pulls: usize,
+    /// The schema word the 2-byte probe in front of a read must answer (`0x000B` on the Apex 7, capture); `None` skips
+    /// the probe and reads the region as it is (Apex Pro (2024), OpenGG).
+    pub probe_schema: Option<u16>,
+    /// 50 ms polls a write waits for the `88 01` answer to the file open: 40 on the Apex 7 (its capture answers in
+    /// 305 ms), 100 (5000 ms) on the Apex Pro (2024) (OpenGG).
+    pub open_ack_polls: u32,
+    /// After the `EB` commit, wait up to 5000 ms for any input report and then this many milliseconds; `None` sends
+    /// the next frame straight away (Apex 7, confirmed 2026-10-20). 250 ms on the Apex Pro (2024) (OpenGG).
+    pub commit_settle_ms: Option<u64>,
+    /// The only firmware (`90 00` answer) on which `ssgg onboard slot-edit` and `slot-restore` run; `None` where they
+    /// do not run. `4.16.8` on the Apex Pro (2024), the firmware OpenGG tested and disassembled.
+    pub slot_edit_firmware: Option<&'static str>,
+}
+
+/// The Apex 7 `0x1612` transfer, confirmed on hardware (Linux, 2026-10-20).
+pub const APEX_7_ONBOARD: OnboardGeometry = OnboardGeometry {
+    read_pulls: super::apex_7_profile::PULLS_PER_FILE,
+    probe_schema: Some(super::apex_7_profile::SCHEMA_B),
+    open_ack_polls: 40,
+    commit_settle_ms: None,
+    slot_edit_firmware: None,
+};
+
+/// `[EXPERIMENTAL]` The Apex Pro (2024) `0x1640` transfer, from OpenGG 73a99390 (fw 4.16.8, Windows); not yet sent
+/// from `ssgg`.
+pub const APEX_PRO_2024_ONBOARD: OnboardGeometry = OnboardGeometry {
+    read_pulls: 40,
+    probe_schema: None,
+    open_ack_polls: 100,
+    commit_settle_ms: Some(250),
+    slot_edit_firmware: Some("4.16.8"),
+};
+
 /// One keyboard product ID.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyboardModel {
@@ -140,6 +182,12 @@ pub struct KeyboardModel {
     /// `0x0A` from GG's `apex_3` spec (2026-10-25), `0x05` on the Apex 150 `0x1616` from GG's 125 spec via OpenGG
     /// ffa4ae08 (2026-12-09), where `0A` sets one LED. `[EXPERIMENTAL]`, untested.
     pub apex_3_brightness: Apex3Brightness,
+    /// The legacy on-board transfer this keyboard speaks, or `None` where `ssgg` sends none. Source on each value.
+    pub onboard: Option<OnboardGeometry>,
+    /// ssgg may rewrite a non-running on-board profile slot to change bindings, actuation and Rapid Trigger
+    /// (`ssgg onboard slot-edit`). `[EXPERIMENTAL]`: the same edit was confirmed in OpenGG on the Apex Pro (2024)
+    /// `0x1640` (fw 4.16.8, Windows, 2026-12-05..08), not replayed from ssgg. `false` everywhere else.
+    pub can_edit_profile_slot: bool,
 }
 
 const fn model(
@@ -162,6 +210,8 @@ const fn model(
         zone_count: 1,
         screen: None,
         apex_3_brightness: Apex3Brightness::Opcode0A,
+        onboard: None,
+        can_edit_profile_slot: false,
     }
 }
 
@@ -200,6 +250,16 @@ impl KeyboardModel {
         self.apex_3_brightness = brightness;
         self
     }
+
+    const fn onboard(mut self, geometry: OnboardGeometry) -> Self {
+        self.onboard = Some(geometry);
+        self
+    }
+
+    const fn edit_profile_slot(mut self) -> Self {
+        self.can_edit_profile_slot = true;
+        self
+    }
 }
 
 const GEN1: Option<DirectFrame> = Some(GEN1_FRAME);
@@ -219,7 +279,9 @@ const CABLE: ScreenFamily = ScreenFamily::Wireless {
 /// Every keyboard product ID ssgg knows. A PID missing here is not a keyboard to discovery.
 pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
     model(APEX_PRO, "Apex Pro", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
-    model(APEX_7, "Apex 7", C::Apex7, false, GEN1).screen(GameSense, RowMajor),
+    model(APEX_7, "Apex 7", C::Apex7, false, GEN1)
+        .screen(GameSense, RowMajor)
+        .onboard(APEX_7_ONBOARD),
     model(APEX_PRO_TKL, "Apex Pro TKL", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
     model(APEX_150, "Apex 150", C::Apex3, false, None)
         .zones(10)
@@ -278,7 +340,10 @@ pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
     .zones(9)
     .screen(CABLE, RowMajor),
     model(APEX_9_TKL, "Apex 9 TKL", C::ApexProTkl2023, false, APEX_9),
-    model(APEX_PRO_2024, "Apex Pro (2024)", C::ApexProTkl2023, false, GEN1).screen(GameSense, ColumnPacked),
+    model(APEX_PRO_2024, "Apex Pro (2024)", C::ApexProTkl2023, false, GEN1)
+        .screen(GameSense, ColumnPacked)
+        .onboard(APEX_PRO_2024_ONBOARD)
+        .edit_profile_slot(),
     model(APEX_PRO_TKL_2024, "Apex Pro TKL (2024)", C::ApexProTkl2023, false, GEN3).screen(DirectWrite, ColumnPacked),
     model(
         APEX_PRO_TKL_WIRELESS_2024_DONGLE,
@@ -413,6 +478,24 @@ mod tests {
                 confirmed,
                 "{pid:#06x}"
             );
+        }
+    }
+
+    /// Which rows speak the legacy on-board transfer and which may have a profile slot edited.
+    #[test]
+    fn the_onboard_transfer_and_slot_edit_rows() {
+        for m in KEYBOARD_MODELS {
+            let pid = m.product_id;
+            let expected = match pid {
+                APEX_7 => Some(APEX_7_ONBOARD),
+                APEX_PRO_2024 => Some(APEX_PRO_2024_ONBOARD),
+                _ => None,
+            };
+            assert_eq!(m.onboard, expected, "{pid:#06x}");
+            assert_eq!(m.can_edit_profile_slot, pid == APEX_PRO_2024, "{pid:#06x}");
+            if m.can_edit_profile_slot {
+                assert!(m.onboard.is_some_and(|g| g.slot_edit_firmware.is_some()), "{pid:#06x}");
+            }
         }
     }
 
