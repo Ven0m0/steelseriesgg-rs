@@ -16,7 +16,7 @@ Run `src/devices/fuzz.rs` (`Commands::Fuzz` in `src/cli.rs`, hidden from `--help
 ## Running
 
 ```
-cargo run --bin ssgg -- fuzz --start <hex> --end <hex> --delay <ms>
+cargo run --bin ssgg -- fuzz --start <hex> --end <hex> --delay <ms> --yes
 ```
 
 - `--delay` defaults to 100ms between commands; don't lower it without reason — faster sweeps give firmware less time to recover between probes.

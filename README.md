@@ -389,7 +389,7 @@ ssgg verify-performance
 
 Run HID report fuzzing (development tool):
 ```bash
-ssgg fuzz
+ssgg fuzz --yes
 ```
 
 ## Configuration

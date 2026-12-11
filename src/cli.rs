@@ -231,6 +231,10 @@ pub(crate) enum Commands {
         /// Delay between commands in ms
         #[arg(short, long, default_value = "100")]
         delay: u64,
+
+        /// Authorise sending unknown commands. Without it nothing is sent
+        #[arg(long)]
+        yes: bool,
     },
 }
 

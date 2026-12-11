@@ -9,11 +9,10 @@ use super::model_caps::{MINI_LIGHTING_KEYS, ModelCaps, OledImage, model_caps};
 use super::models::{DirectFrame, keyboard_model};
 use super::{GenericKeyboard, Keyboard};
 use crate::devices::hid_reports::{
-    ActuationCommand, AnalogKeyCommand, Apex2022DisplayCommand, CommandCode, DeviceQueryCommand, DirectFrameCommand,
-    DirectInitCommand, Gen3ProfileReadCommand, HallLayer, HidCommand, HidDeviceType, HidReportBuilder,
-    KEYBOARD_REPORT_SIZE, KeyBinding, LoadProfileCommand, MacroReadCommand, MetaToggleCommand,
-    OnboardFirmwareVersionCommand, PROFILE_CHUNK_REPORT_SIZE, ProfileCommitCommand, ProfileEraseCommand, RapidTapPair,
-    RegionWriteCommand, SetProfileVolatileCommand,
+    AnalogKeyCommand, Apex2022DisplayCommand, CommandCode, DeviceQueryCommand, DirectFrameCommand, DirectInitCommand,
+    Gen3ProfileReadCommand, HallLayer, HidCommand, HidDeviceType, HidReportBuilder, KEYBOARD_REPORT_SIZE, KeyBinding,
+    LoadProfileCommand, MacroReadCommand, MetaToggleCommand, OnboardFirmwareVersionCommand, PROFILE_CHUNK_REPORT_SIZE,
+    ProfileCommitCommand, ProfileEraseCommand, RapidTapPair, RegionWriteCommand, SetProfileVolatileCommand,
 };
 use crate::devices::key_mapping::{KeyAddress, KeyId, KeyMapping};
 use crate::devices::product_ids;
@@ -819,32 +818,15 @@ impl ApexProTkl2023 {
         self.send_direct_frame(|usage| per_key_color(key_colors, &previous, usage))
     }
 
-    /// Set actuation point for all keys (global).
-    /// Value is in 0.1mm increments (e.g. 4 = 0.4mm, 36 = 3.6mm).
-    /// Send actuation command and update cache
-    fn send_actuation_command(&mut self, command: ActuationCommand) -> Result<()> {
-        let report_builder = HidReportBuilder::new(HidDeviceType::Keyboard);
-        let mut buffer = [0u8; KEYBOARD_REPORT_SIZE];
-        let size = report_builder.build_report(command.clone(), &mut buffer)?;
-        self.inner.send_raw(&buffer[..size])?;
-        self.inner.update_cached_actuation_point(command.actuation_point);
-        Ok(())
-    }
-
-    /// On the wired board this sends the spec's live hall thresholds for every analog key (0.1-4.0 mm);
-    /// elsewhere the unverified `0x2D` guess, a confirmed no-op on `0x1628`.
+    /// Sends the spec's live hall thresholds for every analog key (0.1-4.0 mm, value in 0.1 mm steps) where
+    /// `can_set_actuation_live` holds; every other board refuses before anything is sent.
     pub fn set_actuation_point(&mut self, value: u8) -> Result<()> {
-        if model_caps(self.inner.info().product_id).is_some_and(|caps| caps.can_set_actuation_live) {
-            self.send_analog_setting(&AnalogSetting::Actuation {
-                layer: HallLayer::Primary,
-                tenths_mm: Some(value),
-            })?;
-            self.inner.update_cached_actuation_point(value);
-            return Ok(());
-        }
-        let command = ActuationCommand::new(value);
-        command.validate()?;
-        self.send_actuation_command(command)
+        self.send_analog_setting(&AnalogSetting::Actuation {
+            layer: HallLayer::Primary,
+            tenths_mm: Some(value),
+        })?;
+        self.inner.update_cached_actuation_point(value);
+        Ok(())
     }
 
     /// The capability row of this keyboard when `allowed` holds for it; otherwise an error that says `what` is
@@ -1208,8 +1190,7 @@ impl ApexProTkl2023 {
     /// Set actuation point in millimeters.
     /// Precision is limited to 0.1mm increments.
     pub fn set_actuation_point_mm(&mut self, mm: f32) -> Result<()> {
-        let command = ActuationCommand::from_mm(mm);
-        self.set_actuation_point(command.actuation_point)
+        self.set_actuation_point(((mm * 10.0).round() as u8).min(40))
     }
 }
 
@@ -1960,6 +1941,23 @@ mod tests {
                 let text = refusal(keyboard.send_display_command(command));
                 assert!(text.contains("not supported on"), "{pid:#06x}: {text}");
             }
+        }
+    }
+
+    #[test]
+    fn actuation_is_refused_before_io_without_live_actuation() {
+        use crate::devices::keyboards::model_caps::MODEL_CAPS;
+        let pids = MODEL_CAPS
+            .iter()
+            .filter(|caps| !caps.can_set_actuation_live)
+            .map(|caps| caps.product_id)
+            .chain([product_ids::APEX_PRO]);
+        for pid in pids {
+            let mut keyboard = keyboard_for(pid);
+            let text = refusal(keyboard.set_actuation_point(20));
+            assert!(text.contains("not supported on"), "{pid:#06x}: {text}");
+            let text = refusal(keyboard.set_actuation_point_mm(2.0));
+            assert!(text.contains("not supported on"), "{pid:#06x}: {text}");
         }
     }
 

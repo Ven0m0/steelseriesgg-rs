@@ -120,39 +120,28 @@ pub(crate) async fn cmd_actuation(manager: &DeviceManager, action: ActuationActi
         .first_device_of_type(DeviceType::Keyboard)
         .ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
     println!("Using keyboard: {}", keyboard_info.name);
+    if !model_caps(keyboard_info.product_id).is_some_and(|caps| caps.can_set_actuation_live) {
+        return Err(Error::InvalidConfig(format!(
+            "{} has no live actuation command in ssgg; nothing was sent",
+            keyboard_info.name
+        )));
+    }
     let mut keyboard = manager.open_keyboard(keyboard_info)?;
 
-    if model_caps(keyboard_info.product_id).is_some_and(|caps| caps.can_set_actuation_live) {
-        crate::warn_if_gg_engine_running();
-        // No APPLY/initialize: GG sends neither around these frames, and direct mode ignores APPLY.
-        let reply = keyboard.send_analog_setting(&setting)?;
-        println!(
-            "Sent (from GG's device spec; only `38 61` layer 0 is confirmed on hardware, anything else is \
-             [EXPERIMENTAL]); whether it survives unplugging is unknown"
-        );
-        match reply {
-            Some(reply) => {
-                println!("Board answered:");
-                print_report(&reply);
-            }
-            None => println!("No 0x38 answer from the board"),
+    crate::warn_if_gg_engine_running();
+    // No APPLY/initialize: GG sends neither around these frames, and direct mode ignores APPLY.
+    let reply = keyboard.send_analog_setting(&setting)?;
+    println!(
+        "Sent (from GG's device spec; only `38 61` layer 0 is confirmed on hardware, anything else is \
+         [EXPERIMENTAL]); whether it survives unplugging is unknown"
+    );
+    match reply {
+        Some(reply) => {
+            println!("Board answered:");
+            print_report(&reply);
         }
-        return Ok(());
+        None => println!("No 0x38 answer from the board"),
     }
-
-    let AnalogSetting::Actuation {
-        layer: HallLayer::Primary,
-        tenths_mm: Some(value),
-    } = setting
-    else {
-        return Err(Error::InvalidConfig(
-            "this setting is only defined for the wired Apex Pro TKL 2023 (0x1628)".to_string(),
-        ));
-    };
-    keyboard.initialize()?;
-    keyboard.set_actuation_point(value)?;
-    keyboard.apply().await?;
-    println!("Sent the unverified 0x2D actuation command (a confirmed no-op on the Apex Pro TKL 2023)");
     Ok(())
 }
 

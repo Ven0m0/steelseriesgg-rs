@@ -205,8 +205,16 @@ async fn main() -> Result<()> {
             cmd_verify_performance(&manager, duration, &effect, output).await?;
         }
 
-        Commands::Fuzz { start, end, delay } => {
+        Commands::Fuzz { start, end, delay, yes } => {
             use steelseries_gg::devices::fuzz::{FuzzParams, PayloadPattern, fuzz_keyboard_protocol};
+
+            if !yes {
+                return Err(Error::InvalidConfig(
+                    "fuzzing sends unknown commands to the keyboard, which may change or break it. Nothing was \
+                     sent; pass --yes to fuzz"
+                        .to_string(),
+                ));
+            }
 
             let manager = new_device_manager()?;
             let params = FuzzParams {

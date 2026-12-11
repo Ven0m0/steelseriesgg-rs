@@ -65,8 +65,8 @@ pub enum CommandCode {
     /// [EXPERIMENTAL] Gen 3 init feature report (0x4B) sent once before the first direct frame, see
     /// [`DirectInitCommand`].
     Apex2023Init = 0x4B,
-    /// [EXPERIMENTAL] Actuation point guess (0x2D), unverified on every model and a confirmed no-op on the wired
-    /// Apex Pro TKL 2023 (2026-10-21), which now gets [`CommandCode::AnalogKeys`] instead.
+    /// Old actuation point guess (0x2D). Not sent: none of GG's keyboard specs use it; live actuation goes out as
+    /// [`CommandCode::AnalogKeys`]. Kept so a `0x2D` report still parses and the mouse DPI tag stays distinct.
     ActuationControl = 0x2D,
     /// [EXPERIMENTAL] Apex Pro TKL 2023 on-board profile chunk (0x03, header `03 01 80`), see
     /// `ProfileChunkCommand`. The legacy Apex family uses the same command code with a different header
@@ -3108,87 +3108,6 @@ impl HidCommand for ApplyCommand {
     }
 }
 
-/// Actuation point control command for adjustable actuation keyboards.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ActuationCommand {
-    /// Actuation point in 0.1mm increments (e.g. 4 = 0.4mm, 36 = 3.6mm)
-    pub actuation_point: u8,
-}
-
-impl ActuationCommand {
-    /// Create a new actuation command with the specified actuation point.
-    /// Value is in 0.1mm increments (e.g. 4 = 0.4mm, 36 = 3.6mm).
-    pub fn new(actuation_point: u8) -> Self {
-        Self { actuation_point }
-    }
-
-    /// Create a new actuation command from millimeters.
-    /// Precision is limited to 0.1mm increments.
-    pub fn from_mm(mm: f32) -> Self {
-        let tenths_of_mm = (mm * 10.0).round() as u8;
-        Self {
-            actuation_point: tenths_of_mm.min(40), // Clamp to max 4.0mm
-        }
-    }
-
-    /// Convert to millimeters
-    pub fn to_mm(&self) -> f32 {
-        self.actuation_point as f32 / 10.0
-    }
-}
-
-impl HidCommand for ActuationCommand {
-    fn command_code(&self) -> CommandCode {
-        CommandCode::ActuationControl
-    }
-
-    fn serialize(&self, buffer: &mut [u8], device_type: HidDeviceType) -> Result<usize> {
-        self.validate()?;
-
-        let report_size = device_type.report_size();
-        if buffer.len() < report_size {
-            return Err(Error::DeviceCommunication(format!(
-                "Buffer too small: {} bytes (expected {})",
-                buffer.len(),
-                report_size
-            )));
-        }
-
-        buffer[..report_size].fill(0);
-        let mut offset = 0;
-
-        // Add report ID for keyboards
-        if device_type.includes_report_id() {
-            buffer[0] = 0x00; // Report ID
-            offset = 1;
-        }
-
-        // Command code
-        buffer[offset] = self.command_code() as u8;
-        offset += 1;
-
-        // Actuation point value
-        buffer[offset] = self.actuation_point;
-
-        Ok(report_size)
-    }
-
-    fn validate(&self) -> Result<()> {
-        // Validate range (0.1mm - 4.0mm in 0.1mm increments)
-        if self.actuation_point == 0 || self.actuation_point > 40 {
-            return Err(Error::DeviceCommunication(format!(
-                "Actuation point must be between 1 (0.1mm) and 40 (4.0mm), got {}",
-                self.actuation_point
-            )));
-        }
-        Ok(())
-    }
-
-    fn description(&self) -> String {
-        format!("Set actuation point to {:.1}mm", self.to_mm())
-    }
-}
-
 /// Per-key RGB command for individual key targeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PerKeyRgbCommand {
@@ -4844,69 +4763,6 @@ mod tests {
         assert!(recovery.health().is_healthy());
         assert_eq!(recovery.health().consecutive_failures, 0);
         assert!(recovery.should_attempt_recovery());
-    }
-
-    #[test]
-    fn test_actuation_command_creation() {
-        // Test creation from value
-        let cmd = ActuationCommand::new(4);
-        assert_eq!(cmd.actuation_point, 4);
-        assert_eq!(cmd.to_mm(), 0.4);
-
-        // Test creation from mm
-        let cmd = ActuationCommand::from_mm(0.4);
-        assert_eq!(cmd.actuation_point, 4);
-        assert_eq!(cmd.to_mm(), 0.4);
-
-        // Test creation with rounding
-        let cmd = ActuationCommand::from_mm(0.37);
-        assert_eq!(cmd.actuation_point, 4); // Rounded to nearest 0.1mm
-
-        // Test clamping
-        let cmd = ActuationCommand::from_mm(5.0);
-        assert_eq!(cmd.actuation_point, 40); // Clamped to max 4.0mm (40 in 0.1mm units)
-    }
-
-    #[test]
-    fn test_actuation_command_validation() {
-        // Valid values
-        let cmd = ActuationCommand::new(1);
-        assert!(cmd.validate().is_ok());
-
-        let cmd = ActuationCommand::new(40);
-        assert!(cmd.validate().is_ok());
-
-        // Invalid: zero
-        let cmd = ActuationCommand::new(0);
-        assert!(cmd.validate().is_err());
-
-        // Invalid: too high
-        let cmd = ActuationCommand::new(41);
-        assert!(cmd.validate().is_err());
-    }
-
-    #[test]
-    fn test_actuation_command_serialization() {
-        let builder = HidReportBuilder::new(HidDeviceType::Keyboard);
-        let mut buffer = [0u8; KEYBOARD_REPORT_SIZE];
-
-        // Test valid command serialization
-        let cmd = ActuationCommand::new(20);
-        let size = builder.build_report(cmd, &mut buffer).unwrap();
-
-        assert_eq!(size, KEYBOARD_REPORT_SIZE);
-        assert_eq!(buffer[0], 0x00); // Report ID
-        assert_eq!(buffer[1], 0x2D); // Actuation command
-        assert_eq!(buffer[2], 20); // Actuation value
-
-        // Test headset serialization
-        let builder = HidReportBuilder::new(HidDeviceType::Headset);
-        let mut buffer = [0u8; HEADSET_REPORT_SIZE];
-        let cmd = ActuationCommand::new(15);
-        let size = builder.build_report(cmd, &mut buffer).unwrap();
-        assert_eq!(size, HEADSET_REPORT_SIZE);
-        assert_eq!(buffer[0], 0x2D); // Actuation command (no report ID)
-        assert_eq!(buffer[1], 15); // Actuation value
     }
 
     #[test]
