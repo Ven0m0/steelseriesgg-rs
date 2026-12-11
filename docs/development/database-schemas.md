@@ -142,8 +142,8 @@ meaning is unknown.
 
 GG does not send per-setting HID commands. After every change it rewrites the whole 12,500-byte on-board
 profile, which holds per-key tables for actuation, reset, release mode and Rapid Trigger sensitivity.
-Offsets, slot map and the unsolved checksum are in the capture note. ssgg's `0x2D` actuation command is
-`[EXPERIMENTAL]` and is not what GG sends.
+Offsets, slot map and the unsolved checksum are in the capture note. ssgg no longer sends its old `0x2D`
+actuation guess, which is not what GG sends.
 
 ---
 

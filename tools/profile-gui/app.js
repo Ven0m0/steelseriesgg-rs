@@ -684,7 +684,7 @@ const PRODUCT_NAMES = {
 // `src/devices/keyboards/models.rs`. `Apex7` is the on-board class - it answers the protocol through the
 // codec the class hands to the CLI (`Keyboard::onboard_codec`), which is what lets `ssgg onboard
 // read` reach a board - and it is built for the board the frames are known from and for nothing
-// else: the `0x1614` / `0x1616` / `0x1618` platform siblings build as `Generic`, answer no codec, and
+// else: the `0x1614` / `0x1616` / `0x1618` platform siblings build as lighting classes, answer no codec, and
 // a read run on them is refused as DeviceNotFound (checked by `selftest.mjs`). A profile JSON naming
 // a board outside this list was written by a family this page does not implement: its payload layout,
 // its encodable fields and its feature set are its own.

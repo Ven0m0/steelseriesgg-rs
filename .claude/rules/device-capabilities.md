@@ -32,7 +32,7 @@ A reader must understand a capability at the call site, without the protocol not
 
    A capability is a field or method that decides what `ssgg` sends to a device or allows the user to do.
    Identity fields (`product_id`, `name`) are not capabilities. Neither are facts about the frame layout or the
-   connection (`DpiSpec::per_axis`, `DirectFrame::init`, `MouseModel::dongle`, `DirectLighting::probes_firmware`):
+   connection (`DpiSpec::per_axis`, `DirectFrame::length`, `MouseModel::dongle`, `KeyboardModel::apex_3_brightness`):
    they keep a name that says what they are, and their doc gives the source. When every field of a table has the
    same source, the struct's doc comment may give it once; a field then adds only what differs, such as a confirmed
    value.

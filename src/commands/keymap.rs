@@ -41,15 +41,25 @@ fn open_keyboard(manager: &DeviceManager) -> Result<Box<dyn Keyboard>> {
 
 /// HID usage of a key name, or of `0x<hex>` taken as it is.
 fn parse_hid(text: &str) -> Result<u8> {
+    parse_hid_for(text, product_ids::APEX_PRO_TKL_2023)
+}
+
+/// HID usage of a key name in the key table of `product_id`, or of `0x<hex>` taken as it is.
+pub(crate) fn parse_hid_for(text: &str, product_id: u16) -> Result<u8> {
     if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
         return u8::from_str_radix(hex, 16).map_err(|_| Error::InvalidConfig(format!("{text}: not a hex HID usage")));
     }
     let key = parse_key_name(text).ok_or_else(|| Error::InvalidConfig(format!("unknown key name {text}")))?;
     KeyMappingDatabase::new()
-        .get_mapping(product_ids::APEX_PRO_TKL_2023)
+        .get_mapping(product_id)
         .and_then(|mapping| mapping.get_key_address(key))
         .map(|address| address.hid_code)
-        .ok_or_else(|| Error::InvalidConfig(format!("{text} is not a key of the Apex Pro TKL 2023")))
+        .ok_or_else(|| {
+            Error::InvalidConfig(format!(
+                "{text} is not a key of the {}",
+                steelseries_gg::devices::device_name_from_product_id(product_id)
+            ))
+        })
 }
 
 /// `key:<name>` resolves the name here; every other action (and `key:0x..`) is [`KeyAction::parse`]'s grammar.

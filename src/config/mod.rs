@@ -224,6 +224,11 @@ impl Config {
         ProjectDirs::from("com", "steelseries-gg", "ssgg").map(|dirs| dirs.config_dir().to_path_buf())
     }
 
+    /// Get the data directory path (`$XDG_DATA_HOME/ssgg` on Linux).
+    pub fn data_dir() -> Option<PathBuf> {
+        ProjectDirs::from("com", "steelseries-gg", "ssgg").map(|dirs| dirs.data_dir().to_path_buf())
+    }
+
     /// Get the config file path.
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.toml"))

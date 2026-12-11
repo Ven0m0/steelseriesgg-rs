@@ -63,12 +63,14 @@ GG names PID `0x1628` `apex_pro_tkl_2022` regardless of the retail year.
 (2026-11-11); only `0x1628` is confirmed on hardware, every other row is untested. Commands outside a row are
 refused before anything is sent. Mapping counts are the keys of a base or meta layer; analog counts are keys with
 hall switches. "Spec lighting keys" is the layout GG lights, not necessarily the frame `ssgg` sends (the
-2024 TKLs and `0x1634` send the 112-key frame; `0x1620` sends the 61-key Mini frame, US layout only).
+2024 TKLs send a 645-byte frame with the 85-key spec layout; `0x1634` sends a 513-byte frame with the 84-key wired
+2023 table; `0x1620` sends the 61-key Mini frame, US layout only; the 112-key `TKL_KEYS` table is the Gen 1 frame's
+only).
 
 | PID | Feature report | Mapping keys | Analog keys | Second layer | OLED | Spec lighting keys |
 |-----|----------------|--------------|-------------|--------------|------|---------------|
 | 0x1628 | 645 | 91 | 68 | yes | yes, row-major | 84 |
-| 0x1642, 0x1660, 0x1662 | 645 | 91 | 68 | yes | yes, column-packed in the spec (refused) | 85 (+ `0xFB`) |
+| 0x1642, 0x1660, 0x1662 | 645 | 91 | 68 | yes | yes, column-packed `[EXPERIMENTAL]` | 85 (+ `0xFB`) |
 | 0x161E, 0x1648 | 513 | 68 | 68 | yes | no | 61 |
 | 0x1634 (Apex 9 TKL) | 513 | 91 | no live table | no | no | 84 |
 | 0x1620 (Apex 9 Mini) | 513 | 68 | no live table | no | no | 61 |
@@ -77,6 +79,14 @@ The typed mapping, macro, query, display and profile commands are sized for the 
 boards get only the direct lighting frame. The `00 41` release is allowed only on the hardware-confirmed
 `0x1628`; its output report shape is unverified on the other boards. The 2024 Pro TKL boards (`0x1642`, `0x1660`, `0x1662`) have their own raw
 hall-threshold tables, so the live `38 6x` frames stay `0x1628`-only.
+
+The OLED column is not taken from this table: each keyboard row in `src/devices/keyboards/models.rs` carries its
+`screen` (family and picture layout, from the OpenGG fork d31ce99d, ported 2026-12-11). `DirectWrite` (`1F 81`/`1F 82`)
+on `0x1628` (row-major, confirmed) and `0x1642`/`0x1660`/`0x1662` (column-packed); `GameSense` (`61` picture,
+`69` release) on `0x1640`/`0x1650`/`0x1652` (column-packed) and `0x1610`/`0x1612`/`0x1614`/`0x1618`/`0x161C`
+(row-major); `Wireless` (`0A`/`0B`, `| 0x40` through the receiver) on `0x1630`/`0x1632` (row-major) and
+`0x1644`/`0x1646` (column-packed). Everything but `0x1628` is `[EXPERIMENTAL]`; the on-board image (`38 83`) stays
+`0x1628`-only.
 
 **Mini lighting supports US layouts only**, including the Apex 9 Mini (`0x1620`) and Pro Mini
 (`0x161E`, `0x1648`). Layout detection is unavailable because the `F2` query is refused on these 513-byte
@@ -385,7 +395,8 @@ Interface 4 is vendor page `0xFFC1`, input only. The full 10-collection list is 
 
 Keyboard output reports are 65 bytes: report ID `0x00`, command byte, data, zero padding
 (`KEYBOARD_REPORT_SIZE`). Headset reports are 64 bytes without a report ID. Lighting frames for the
-2023/2024 Apex Pro TKL family are feature reports (645 bytes on `0x1628`, 643 on the other models).
+2023/2024 Apex Pro TKL family are feature reports: 645 bytes on `0x1628`, `0x1642`, `0x1660`, `0x1662`; 513 on
+`0x1634`, `0x1620`, `0x161E`, `0x1648`; 642 on the wireless boards; 643 for the Gen 1 `0x3A` frame.
 
 ### Command codes
 
@@ -401,14 +412,14 @@ the complete table.
 | `0x23` | `PerKeyRgb` | `[PLACEHOLDER]` | Real per-key command for non-2023 models is unknown. |
 | `0x23` | `Apex8ZoneBrightnessCommand` | `[EXPERIMENTAL]` | Apex 3 TKL brightness `[00 23 level ..]`, level `0x00`-`0x10` scaled from 0-100 (OpenRGB `SteelSeriesApex8ZoneController`). Sent by `rgb brightness` on `0x1622`. |
 | `0x25`, `0x26` | `ReactiveMode`, `ColorShift` | `[EXPERIMENTAL]` | Enum values only; the uncalled `Apex3Tkl` helpers (and the `0x24` OSD helper) were removed on 2026-10-15. |
-| `0x2D` | `ActuationControl` | `[EXPERIMENTAL]` | `[00 2D value ..]`, value 1-40 = 0.1-4.0 mm (`ActuationCommand`). Sent by `ssgg actuation`. GG does not use it; it writes actuation through the on-board profile blob (capture note). |
+| `0x2D` | `ActuationControl` | Not sent | Old actuation guess, dropped 2026-12-11: none of GG's keyboard specs send it, and `ssgg actuation` refuses boards without `can_set_actuation_live`. GG does not use it; it writes actuation through the on-board profile blob (capture note). |
 | `0x40` | `Apex2023Direct` | confirmed (`0x1628`) | Lighting frame `40 54 [usage R G B] x84`, feature report. Used for `rgb color` and `rgb perkey` on `0x1628`; status details in the rules file, Linux untested. See the capture note. |
-| `0x40` | `Apex2023Direct` (other PIDs) | `[EXPERIMENTAL]` | The Apex 9 TKL `0x1634` and Apex 9 Mini `0x1620` take the same frame in a 513-byte report (127 entries fit, 112 are sent, count byte `0x70`) with no `0x4B` init, `[EXPERIMENTAL]`, community fork, untested. The Apex Pro Mini `0x161E` / `0x1648` take it in 513 bytes with the Mini layout (61 keys, count byte `0x3D`), no init, `[EXPERIMENTAL]`, GG spec, untested. |
-| `0x3A` | `ApexGen1Direct` | `[EXPERIMENTAL]` | Original Apex Pro `0x1610` direct frame: 643-byte feature report `00 3A N [usage R G B] xN` on interface 1, no init (OpenRGB `SteelSeriesApexController`, Gen 1). Confirmed on `0x1610` by issue #372 (ISO-DE, Linux, 2026-12-06, firmware not recorded: solid colours, wave/spectrum streaming, per-key named keys); the ISO keys and brightness are untested there. The same frame is routed to Apex 5 `0x161C`, Apex 7 TKL `0x1618`, Apex Pro TKL `0x1614` and Apex Pro (2024) `0x1640` from a community fork's table; unverified except on `0x1614` (solid colour, brightness, off, per-key and 25 fps effects, Linux, 2026-12-02, firmware 4.8.1) and `0x1640`, where solid-colour and per-key frames were confirmed on hardware (ISO-DE, firmware 4.16.8, Linux: all 106 keys lit at their HID usage; the Gen 3 `0x40` frame did nothing there). Apex 5 (2024) `0x1650` is routed the same way after issue #339 (user report, Linux, 2026-11-15, US, KBD fw 2.2.3: a hand-built 108-usage `3A` frame lit it; `4B` + `40` only blinked, `61` did nothing, `6C 00 01` not needed); ssgg's own 112-key frame has not been replayed. |
+| `0x40` | `Apex2023Direct` (other PIDs) | `[EXPERIMENTAL]` | The Apex 9 TKL `0x1634` takes the same frame in a 513-byte report with the `0x1628` key table (84 keys, count byte `0x54`), no init and no firmware poll (GG 125 spec via OpenGG ffa4ae08, 2026-12-09, untested). The Apex Pro TKL (2024) `0x1642` and its Cyber / Steel siblings `0x1660` / `0x1662` take it in 645 bytes with the spec's 85-key layout (count byte `0x55`), no init (GG 125 spec via OpenGG ffa4ae08, 2026-12-09, untested). The Apex 9 Mini `0x1620` and the Apex Pro Mini `0x161E` / `0x1648` take it in 513 bytes with the Mini layout (61 keys, count byte `0x3D`), no init, `[EXPERIMENTAL]`, GG spec, untested. |
+| `0x3A` | `ApexGen1Direct` | confirmed (`0x1610`, `0x1614`, `0x1640`), `[EXPERIMENTAL]` elsewhere | Original Apex Pro `0x1610` direct frame: 643-byte feature report `00 3A N [usage R G B] xN` on interface 1, no init (OpenRGB `SteelSeriesApexController`, Gen 1). Confirmed on `0x1610` by issue #372 (ISO-DE, Linux, 2026-12-06, firmware not recorded: solid colours, wave/spectrum streaming, per-key named keys); the ISO keys and brightness are untested there. The same frame is routed to Apex 5 `0x161C`, Apex 7 TKL `0x1618`, Apex Pro TKL `0x1614` and Apex Pro (2024) `0x1640` from a community fork's table; unverified except on `0x1614` (solid colour, brightness, off, per-key and 25 fps effects, Linux, 2026-12-02, firmware 4.8.1) and `0x1640`, where solid-colour and per-key frames were confirmed on hardware (ISO-DE, firmware 4.16.8, Linux: all 106 keys lit at their HID usage; the Gen 3 `0x40` frame did nothing there). Apex 5 (2024) `0x1650` is routed the same way after issue #339 (user report, Linux, 2026-11-15, US, KBD fw 2.2.3: a hand-built 108-usage `3A` frame lit it; `4B` + `40` only blinked, `61` did nothing, `6C 00 01` not needed); ssgg's own 112-key frame has not been replayed. The Apex 7 `0x1612` and Apex 7 (2024) `0x1652` get the same frame per GG's 125 spec via OpenGG ffa4ae08 (2026-12-09), untested. |
 | `0x8E` | `ApexMDirect` | `[EXPERIMENTAL]` | Apex M750 `0x0616` direct frame, 513-byte feature report on interface 2: header `00 00 00 01 8E 01 03 06 16`, then 132 `R G B` slots from index 9. The slot-to-key map is unknown, so `ssgg` fills every slot (solid colour and off only). Community fork, untested (issue #276). |
 | `0x01` | `ApexMEnable` | `[EXPERIMENTAL]` | Apex M750 enable sequence, three 513-byte feature reports sent once before the first frame, all zero but (index 0 is the report ID): `[4]=01 [6]=85`; `[4]=03 [5]=01 [7]=FF`; `[4]=01 [6]=85 [7]=FF`. `0x01` is only byte 4 of the first and third; the three share no leading byte. Community fork, untested. |
-| `0x4B` | `CommandCode::Apex2023Init` (`DirectInitCommand`) | `[EXPERIMENTAL]` | Init feature report from OpenRGB, sent before direct frames on 2023/2024 models except `0x1628` (GG does not send it). |
-| `0x61` | `CommandCode::Apex2023DirectWireless` (`DirectFrameCommand`) | `[EXPERIMENTAL]` | Direct frame ID for the wireless models. A code comment reports it working on Gen 3 wireless (`0x1644`/`0x1646`); no test record in this repo. |
+| `0x4B` | - | Not sent | OpenRGB's Gen 3 init feature report. Removed 2026-12-11: no model sends it (GG 125 spec via OpenGG ffa4ae08, 2026-12-09, untested); through a 2.4 GHz receiver `00 4B` is the wireless OLED release. |
+| `0x61` / `0x21` | `CommandCode::Apex2023DirectWireless` / `RgbControl` (`DirectFrameCommand`) | `[EXPERIMENTAL]` | Direct frame of the wireless boards, 642 bytes, no init: `0x61` through the receiver (`0x1630`, `0x1644`, `0x1624`), `0x21` over the cable (`0x1632`, `0x1646`, `0x1626`); key tables: `0x1628`'s 84 keys on `0x1630` / `0x1632`, the 2024 TKL's 85 on `0x1644` / `0x1646`, the Mini's 61 on `0x1624` / `0x1626` (GG 125 spec via OpenGG ffa4ae08, 2026-12-09, untested). A community fork's code comment reported `0x61` over the cable on `0x1646`; no test record in this repo. |
 | `0x83` | `OnboardBufferRead` | confirmed (`0x1612`) | `83 \| 00 \| buffer offset u16 \| size u16` feature report, answered by the 642-byte `GET_REPORT` read-back. Reads a profile slot (`ssgg onboard read`). |
 | `0x85` | `OnboardPayloadPull` | confirmed (`0x1612`) | `85 \| 00 \| file id u16 \| file offset u32 \| size u16`: file into the resource buffer. Answered only by the keyboard's ordinary input report (flow control). |
 | `0x88` | `OnboardFileOpen` | confirmed (`0x1612`) | `88 \| 00 \| file id u16`: open the profile file a write is about to push, answered `88 01 …`. |

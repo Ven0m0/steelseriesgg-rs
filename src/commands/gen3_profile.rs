@@ -49,7 +49,7 @@ fn require_yes(yes: bool, what: &str) -> Result<()> {
 }
 
 /// Create `path`, refusing to touch a file that is already there.
-fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -97,7 +97,7 @@ fn steelseries_processes<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> V
 
 /// GG rewrites the board about 19 times a second and would race a profile write, so the write commands refuse
 /// while any SteelSeries process runs.
-fn refuse_while_gg_runs(names: &[String]) -> Result<()> {
+pub(crate) fn refuse_while_gg_runs(names: &[String]) -> Result<()> {
     let running = steelseries_processes(names);
     if running.is_empty() {
         return Ok(());
@@ -111,7 +111,7 @@ fn refuse_while_gg_runs(names: &[String]) -> Result<()> {
 
 /// Names of the running processes. Windows only: GG has no Linux build.
 #[cfg(windows)]
-fn running_process_names() -> Vec<String> {
+pub(crate) fn running_process_names() -> Vec<String> {
     use sysinfo::{ProcessesToUpdate, System};
     let Ok(mut sys) = System::new() else {
         return Vec::new();
@@ -124,7 +124,7 @@ fn running_process_names() -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-fn running_process_names() -> Vec<String> {
+pub(crate) fn running_process_names() -> Vec<String> {
     Vec::new()
 }
 

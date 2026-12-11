@@ -19,13 +19,29 @@ pub fn test_pattern() -> [u8; OLED_FRAME_LEN] {
     frame
 }
 
-/// Frame from a file's bytes: exactly [`OLED_FRAME_LEN`] bytes are a raw frame and sent as is; anything else
-/// must be a 128x40 binary PBM (`P4`), whose raster already has the board's layout.
+/// Frame from a file's bytes: exactly [`OLED_FRAME_LEN`] bytes are a raw row-major frame; anything else must be a
+/// 128x40 binary PBM (`P4`), whose raster is row-major too. A column-packed screen gets [`column_packed`] of it.
 pub fn frame_from_file(bytes: &[u8]) -> Result<[u8; OLED_FRAME_LEN]> {
     if let Ok(raw) = bytes.try_into() {
         return Ok(raw);
     }
     parse_pbm(bytes)
+}
+
+/// `[EXPERIMENTAL]` A row-major frame (16 bytes per row, MSB = leftmost pixel) in the column-packed layout: byte
+/// `x + 128 * (y / 8)`, bit `y % 8` (LSB at the top). From the OpenGG fork (`BitmapLayout::Vertical`, commit
+/// d31ce99d, ported 2026-12-11), which matches GG's `convert-to-column-packed-byte-format` for the 2024 boards;
+/// shown on the Apex Pro (2024) `0x1640` in that fork, not yet from `ssgg`.
+pub fn column_packed(frame: &[u8; OLED_FRAME_LEN]) -> [u8; OLED_FRAME_LEN] {
+    let mut out = [0u8; OLED_FRAME_LEN];
+    for y in 0..OLED_HEIGHT {
+        for x in 0..OLED_WIDTH {
+            if frame[y * OLED_WIDTH / 8 + x / 8] & (0x80 >> (x % 8)) != 0 {
+                out[x + OLED_WIDTH * (y / 8)] |= 1 << (y % 8);
+            }
+        }
+    }
+    out
 }
 
 /// Raster of a binary PBM (`P4`) that must be exactly 128x40. Header comments (`#` to end of line) are allowed.
@@ -123,6 +139,36 @@ mod tests {
         assert!(parse_pbm(b"P4 128").is_err());
         assert!(parse_pbm(&pbm("P4 128 40\n", &[0u8; 639])).is_err());
         assert!(frame_from_file(&[0u8; 639]).is_err());
+    }
+
+    /// One lit pixel at `(x, y)` in the row-major layout.
+    fn pixel(x: usize, y: usize) -> [u8; OLED_FRAME_LEN] {
+        let mut frame = [0u8; OLED_FRAME_LEN];
+        frame[y * 16 + x / 8] = 0x80 >> (x % 8);
+        frame
+    }
+
+    #[test]
+    fn column_packing_moves_each_pixel_to_its_column_byte() {
+        // (x, y, packed byte, bit)
+        for (x, y, byte, bit) in [
+            (0, 0, 0, 0x01),
+            (127, 0, 127, 0x01),
+            (0, 7, 0, 0x80),
+            (0, 8, 128, 0x01),
+            (0, 39, 512, 0x80),
+            (127, 39, 639, 0x80),
+            (9, 0, 9, 0x01),
+        ] {
+            let packed = column_packed(&pixel(x, y));
+            let mut expected = [0u8; OLED_FRAME_LEN];
+            expected[byte] = bit;
+            assert_eq!(packed, expected, "({x}, {y})");
+        }
+        assert_eq!(column_packed(&[0xFF; OLED_FRAME_LEN]), [0xFF; OLED_FRAME_LEN]);
+        let top_line = column_packed(&test_pattern());
+        assert!(top_line[..128].iter().all(|&b| b == 0x01));
+        assert!(top_line[128..].iter().all(|&b| b == 0));
     }
 
     #[test]

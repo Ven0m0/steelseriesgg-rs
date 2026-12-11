@@ -157,6 +157,7 @@ Remaining: the ISO keys, brightness, off and release on `0x1610` are untested; #
   includes Rust, so untick C/C++ in Settings > Code security > CodeQL (manual, 2026-10-15).
 - ~~Typed `HidCommand`s for the direct frame and `0x4B` init~~ done on the branch (`DirectFrameCommand`,
   `DirectInitCommand` in `hid_reports.rs`; bytes identical to before, covered by the existing frame tests).
+  `DirectInitCommand` was removed 2026-12-11: no model sends `0x4B` (GG-spec frames from OpenGG).
 - `src/main.rs` split: see the branch history (`refactor: move onboard, performance and diagnostics commands out
   of main.rs`); the active families (`cmd_rgb`, `cmd_profile`, `cmd_headset`, ...) stay in `main.rs`.
 
@@ -199,7 +200,8 @@ Still open:
 - Other headset families from Sarhan's `models.rs` (Arctis 1/7/9, Pro Wireless, Nova Pro Wireless, 7+, Nova 3/5):
   its `with_save` appends the save sequence to every write; strip that before using the data.
 - ~~Firmware probe~~ done 2026-10-25: `ApexProTkl2023` polls `90 00` once on `0x1614`/`0x1634`/`0x1620` and uses the
-  Gen 3 init (and `0x40` on `0x1614`) from 1.19.7, as OpenRGB's `SendInitialization` does. Untested.
+  Gen 3 init (and `0x40` on `0x1614`) from 1.19.7, as OpenRGB's `SendInitialization` does. Untested. Removed
+  2026-12-11: each board now gets its GG-spec frame from OpenGG, with no probe and no `0x4B` init.
 - ~~Apex 3 (`0x161A`)~~ done 2026-10-25 from GG's spec (10 zones, not tri-zone): class `Apex3`. Old Apex (`0x1202`,
   `0x1206`) read from the spec but not taken: GG switches it into driver mode around lighting (handoff R2).
 - Other headset families: 2026-10-25 the Arctis 7+, Nova 4, Nova 5 / Nova 3 Wireless and Nova Pro families were

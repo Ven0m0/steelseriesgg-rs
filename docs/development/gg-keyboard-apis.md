@@ -192,10 +192,11 @@ refresh of those three. Report id `0`, output report 65, feature report 513 for 
 | onboard read, write, deploy | `0x83`, `0x03`, `0x05`, `0x88`, `0xEB`, `0x89` | confirmed on Apex 7 (`0x1612`) on Linux, 2026-10-20 |
 | `fw_update_full_flash` | `HIDCONFIG` / `HIDIO` / `HIDFEATURE` | multi-transport full-flash sequence |
 
-ssgg has the lighting (`0x3A`), the driver-mode pair (`0x6C`) and the whole onboard file chain, and none
-of `0x24`, `0x65`/`0x61`/`0x66`/`0x67`, `0x6D`/`0x42`/`0x6E`, `0x74`, `0x60`, `0x1A`, `0xF2`/`0xF5`/`0x75`,
-button mappings or macros. The 2024 models (`0x1640`, `0x1650`, `0x1652`) add nothing beyond a firmware
-transport override; `0x1640` is confirmed for `0x3A` on hardware (2026-11-02), which is also why the Gen 3
+ssgg has the lighting (`0x3A`), the driver-mode pair (`0x6C`), the whole onboard file chain and the GameSense
+OLED pair `0x61`/`0x69` (`[EXPERIMENTAL]`, OpenGG port 2026-12-11), and none of `0x24`, `0x65`/`0x66`/`0x67`,
+`0x6D`/`0x42`/`0x6E`, `0x74`, `0x60`, `0x1A`, `0xF2`/`0xF5`/`0x75`, button mappings or macros. The 2024 models
+(`0x1640`, `0x1650`, `0x1652`) add nothing beyond a firmware transport override in the spec; ssgg sends them the
+`61`/`69` OLED frames with a column-packed picture (confirmed in OpenGG on `0x1640` only); `0x1640` is confirmed for `0x3A` on hardware (2026-11-02), which is also why the Gen 3
 `0x4B` + `0x40` pair does nothing on it.
 
 ### `base_apex_pro` (Gen 1 analog keys, 71 keys)
@@ -350,8 +351,8 @@ update is out of scope for ssgg and stays that way until a hardware-confirmed se
 
 | Family | ssgg status |
 |--------|-------------|
-| Gen 1 `base_apex_legacy` (`0x1610`, `0x1612`, `0x1614`, `0x1618`, `0x161C`, 2024 refresh) | Lighting `0x3A`, driver mode `0x6C`, onboard read/write/deploy confirmed on `0x1612`; brightness, OLED, idle, layout, meta, mappings, macros missing |
-| Gen 1 analog `base_apex_pro` (`0x1610`, `0x1614`, `0x1640`) | Nothing; the `0x2D` guess was retired on `0x1628` and is not the Gen 1 protocol |
+| Gen 1 `base_apex_legacy` (`0x1610`, `0x1612`, `0x1614`, `0x1618`, `0x161C`, 2024 refresh) | Lighting `0x3A`, driver mode `0x6C`, onboard read/write/deploy confirmed on `0x1612`; GameSense OLED `61`/`69` `[EXPERIMENTAL]` (OpenGG port 2026-12-11; the `0x1612` reaches it through `Apex7`, which passes display commands on; untested except in OpenGG on `0x1640`); brightness, idle, layout, meta, mappings, macros missing |
+| Gen 1 analog `base_apex_pro` (`0x1610`, `0x1614`, `0x1640`) | Nothing; the `0x2D` guess is sent to no model since 2026-12-11 and is not the Gen 1 protocol |
 | Gen 3 wired `base_apex_2022_wired` (`0x1628` and siblings) | On `0x1628` (hardware-confirmed 2026-11-10/11): `0x40` lighting and per-key effects, `0x41`, `0x1F 81/82`, `38 83` on-board OLED image, `38 61` layer 0, `83 01` profile read, `36`/`B6` key mappings, `B7` macro read, `F2`/`F5`/`90` device info. `[EXPERIMENTAL]`, implemented but not replayed from ssgg: the gated profile write chain (`02 01`, `03 01` x25, `B1`, `B2`, `34`), `35`, `75`, `38 62/65/66/67`. Missing: macro write and event decoding, `37`/`3C` macro and meta-mapped data, wireless-side config. Siblings: see the capability table in `docs/development/devices.md` and `src/devices/keyboards/model_caps.rs` |
 | Gen 3 wireless `base_apex_2022_wireless` | Only the dongle form of `direct_write` (`0x61`) |
 | Apex 3 `0x161A` | `0x0B`, `0x0A` only |

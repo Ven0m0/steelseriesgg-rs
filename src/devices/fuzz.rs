@@ -19,6 +19,22 @@ pub struct FuzzParams {
     pub payload_pattern: PayloadPattern,
 }
 
+/// Command bytes the fuzzer never sends, because they change what a board stores or runs: profile erase `02`,
+/// buffer write / profile chunk `03`, push `05`, APPLY / save `09`, mouse save `11`, threshold table `31`, save RAM
+/// profile to a slot `32`, meta key `35`, key-mapping write `36`, live analog keys and on-board OLED image `38`, META
+/// mask `3C`, volatile profile / release `41`, key-binding writes `4D` and `63`, driver mode `6C`, on-chip flash
+/// writes `71`, `72` and `77`, region write `75`, file open `88`, deploy `89`, commit `B1`, load `B2`, file commit
+/// `EB`. Any other unknown byte may still change something.
+pub const NEVER_FUZZED: &[u8] = &[
+    0x02, 0x03, 0x05, 0x09, 0x11, 0x31, 0x32, 0x35, 0x36, 0x38, 0x3C, 0x41, 0x4D, 0x63, 0x6C, 0x71, 0x72, 0x75, 0x77,
+    0x88, 0x89, 0xB1, 0xB2, 0xEB,
+];
+
+/// The command bytes of `start..=end` the fuzzer sends: the range without [`NEVER_FUZZED`].
+pub fn fuzz_plan(start: u8, end: u8) -> Vec<u8> {
+    (start..=end).filter(|cmd| !NEVER_FUZZED.contains(cmd)).collect()
+}
+
 /// Payload patterns for fuzzing.
 pub enum PayloadPattern {
     /// All zeros
@@ -57,9 +73,13 @@ pub fn fuzz_keyboard_protocol(manager: &DeviceManager, params: FuzzParams) -> Re
     // exposing a way to send raw data or we need to bypass the trait for fuzzing.
     // Since we are inside the crate, we can use the `send_raw` method from the Device trait.
 
+    for cmd in (params.start_cmd..=params.end_cmd).filter(|cmd| NEVER_FUZZED.contains(cmd)) {
+        println!("Skipping command 0x{cmd:02x}: it changes what the device stores or runs");
+    }
+
     println!("Starting fuzzing sequence...");
 
-    for cmd in params.start_cmd..=params.end_cmd {
+    for cmd in fuzz_plan(params.start_cmd, params.end_cmd) {
         // Skip known safe/working commands to avoid interference, or maybe we want to test them too?
         // Let's just log what we are doing.
         info!("Fuzzing command: 0x{:02x}", cmd);
@@ -120,4 +140,16 @@ pub fn fuzz_keyboard_protocol(manager: &DeviceManager, params: FuzzParams) -> Re
 
     println!("Fuzzing complete.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_never_contains_a_listed_byte() {
+        let plan = fuzz_plan(0x00, 0xFF);
+        assert!(NEVER_FUZZED.iter().all(|cmd| !plan.contains(cmd)));
+        assert_eq!(plan.len(), 256 - NEVER_FUZZED.len());
+    }
 }

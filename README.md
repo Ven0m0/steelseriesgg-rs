@@ -276,6 +276,15 @@ List profiles:
 ssgg profile list
 ```
 
+### On-board profile slot, Apex Pro (2024) (EXPERIMENTAL)
+
+Rewrite a stored config that the keyboard is not running (firmware 4.16.8 only, GG closed). `--active` is the config
+the keyboard runs now; ssgg cannot detect it. Without `--yes` it reads, backs up and prints the plan only:
+```bash
+ssgg onboard slot-edit --slot 5 --active 1 --remap CAPSLOCK=ESCAPE --actuation A=1.2 --rapid-trigger W=on --yes
+ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
+```
+
 ### Audio mixer (feature `audio`)
 
 View audio status:
@@ -389,7 +398,7 @@ ssgg verify-performance
 
 Run HID report fuzzing (development tool):
 ```bash
-ssgg fuzz
+ssgg fuzz --yes
 ```
 
 ## Configuration

@@ -14,18 +14,6 @@ use super::key_action::MAPPING_KEYS;
 use crate::devices::hid_reports::PROFILE_CHUNK_REPORT_SIZE;
 use crate::devices::product_ids::*;
 
-/// How a model's OLED takes its 640-byte image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OledImage {
-    /// No OLED.
-    None,
-    /// Row-major, 16 bytes per row, MSB left: the layout confirmed on `0x1628`.
-    RowMajor,
-    /// The spec runs the image through `convert-to-column-packed-byte-format` for the 2024 boards; `ssgg` writes
-    /// only the row-major layout, so these are refused.
-    ColumnPacked,
-}
-
 /// What one board has, by product ID.
 #[derive(Debug, Clone, Copy)]
 pub struct ModelCaps {
@@ -45,14 +33,10 @@ pub struct ModelCaps {
     /// is confirmed on the Apex Pro TKL 2023 `0x1628` (Windows, 2026-11-11); writing it, and every other board, is
     /// `[EXPERIMENTAL]`.
     pub can_use_second_actuation_layer: bool,
-    /// The layout `ssgg oled` sends the 640-byte image in, or no OLED. From GG's device specs (2026-11-11); the
-    /// row-major layout is confirmed on the Apex Pro TKL 2023 `0x1628` (2026-11-10), and `ssgg` refuses the
-    /// column-packed one.
-    pub oled: OledImage,
     /// `macro-data-size` in bytes.
     pub macro_data_size: usize,
     /// The usages of the spec's prism-sync layout (`hidcode-matrix-layout-nonvariant`), i.e. the keys GG lights.
-    /// Not necessarily the frame `ssgg` sends: the 2024 TKLs and the Apex 9 TKL send the 112-key `TKL_KEYS` frame.
+    /// The direct frame `ssgg` sends lights exactly these keys on every row (`[EXPERIMENTAL]` except `0x1628`).
     /// US layout only on the Mini and `0x1628` tables.
     pub spec_lighting_keys: &'static [u8],
     /// `ssgg actuation` can change the actuation point of the keys while the keyboard runs, without writing a
@@ -151,7 +135,6 @@ const fn pro_tkl_2024(product_id: u16) -> ModelCaps {
         mapping_keys: &MAPPING_KEYS,
         analog_keys: &TKL_ANALOG_KEYS,
         can_use_second_actuation_layer: true,
-        oled: OledImage::ColumnPacked,
         macro_data_size: 9600,
         spec_lighting_keys: &TKL_2024_LIGHTING_KEYS,
         can_set_actuation_live: false,
@@ -173,7 +156,6 @@ const fn pro_mini(product_id: u16) -> ModelCaps {
         mapping_keys: &MINI_KEYS,
         analog_keys: &MINI_KEYS,
         can_use_second_actuation_layer: true,
-        oled: OledImage::None,
         macro_data_size: 9600,
         spec_lighting_keys: &MINI_LIGHTING_KEYS,
         can_set_actuation_live: false,
@@ -199,7 +181,6 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         mapping_keys: &MAPPING_KEYS,
         analog_keys: &TKL_ANALOG_KEYS,
         can_use_second_actuation_layer: true,
-        oled: OledImage::RowMajor,
         macro_data_size: 9600,
         spec_lighting_keys: WIRED_2023_KEYS,
         can_set_actuation_live: true,
@@ -225,7 +206,6 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         mapping_keys: &MAPPING_KEYS,
         analog_keys: &[],
         can_use_second_actuation_layer: false,
-        oled: OledImage::None,
         macro_data_size: 9600,
         spec_lighting_keys: WIRED_2023_KEYS,
         can_set_actuation_live: false,
@@ -244,7 +224,6 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         mapping_keys: &MINI_KEYS,
         analog_keys: &[],
         can_use_second_actuation_layer: false,
-        oled: OledImage::None,
         macro_data_size: 9600,
         spec_lighting_keys: &MINI_LIGHTING_KEYS,
         can_set_actuation_live: false,
@@ -301,25 +280,24 @@ mod tests {
 
     #[test]
     fn the_spec_numbers_of_every_model() {
-        // (pid, feature size, mapping keys, analog keys, second layer, OLED, lighting keys)
+        // (pid, feature size, mapping keys, analog keys, second layer, lighting keys)
         let spec = [
-            (0x1628, 645, 91, 68, true, OledImage::RowMajor, 84),
-            (0x1642, 645, 91, 68, true, OledImage::ColumnPacked, 85),
-            (0x1660, 645, 91, 68, true, OledImage::ColumnPacked, 85),
-            (0x1662, 645, 91, 68, true, OledImage::ColumnPacked, 85),
-            (0x161E, 513, 68, 68, true, OledImage::None, 61),
-            (0x1648, 513, 68, 68, true, OledImage::None, 61),
-            (0x1634, 513, 91, 0, false, OledImage::None, 84),
-            (0x1620, 513, 68, 0, false, OledImage::None, 61),
+            (0x1628, 645, 91, 68, true, 84),
+            (0x1642, 645, 91, 68, true, 85),
+            (0x1660, 645, 91, 68, true, 85),
+            (0x1662, 645, 91, 68, true, 85),
+            (0x161E, 513, 68, 68, true, 61),
+            (0x1648, 513, 68, 68, true, 61),
+            (0x1634, 513, 91, 0, false, 84),
+            (0x1620, 513, 68, 0, false, 61),
         ];
         assert_eq!(MODEL_CAPS.len(), spec.len());
-        for (pid, size, mapping, analog, second, oled, lighting) in spec {
+        for (pid, size, mapping, analog, second, lighting) in spec {
             let row = caps(pid);
             assert_eq!(row.feature_report_size, size, "{pid:#06x}");
             assert_eq!(row.mapping_keys.len(), mapping, "{pid:#06x}");
             assert_eq!(row.analog_keys.len(), analog, "{pid:#06x}");
             assert_eq!(row.can_use_second_actuation_layer, second, "{pid:#06x}");
-            assert_eq!(row.oled, oled, "{pid:#06x}");
             assert_eq!(row.spec_lighting_keys.len(), lighting, "{pid:#06x}");
             assert_eq!(row.macro_data_size, 9600, "{pid:#06x}");
         }

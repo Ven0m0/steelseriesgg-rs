@@ -10,10 +10,10 @@ product ID without a row is not a keyboard to discovery.
 direct-lighting models, `Apex7` for the on-board profile protocol, `Apex3`, `Apex3Tkl`, `ApexM750`, or
 `Generic`. The class decides what a keyboard can do beyond lighting.
 
-**Direct frame**: a model's live lighting report (`DirectFrame`): packet id (`0x3A`, `0x40` or `0x61`),
-report length, key table, and whether the `0x4B` init report precedes it. All `[EXPERIMENTAL]`; see
-`.claude/rules/experimental-protocol.md`. A model either has one fixed frame or two picked by a firmware
-probe (`DirectLighting::ByFirmware`, 1.19.7 and later = Gen 3).
+**Direct frame**: a model's live lighting report (`DirectFrame`): packet id (`0x3A`, `0x40`, or `0x61` /
+`0x21` for the wireless boards through the receiver / over the cable), report length and key table. One fixed
+frame per model, no init report, no firmware poll. All `[EXPERIMENTAL]` except the hardware results in
+`.claude/rules/experimental-protocol.md`.
 
 **Last-sent frame**: the last direct frame (colours, per product ID) or threshold frame (actuation, per
 layer, wired `0x1628`) ssgg sent, kept by `SentFrames` in the config directory. These boards have no

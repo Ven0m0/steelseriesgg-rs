@@ -1,9 +1,10 @@
 //! Apex keyboard specific implementations.
 
+use super::models::keyboard_model;
 use super::{GenericKeyboard, Keyboard};
 use crate::Result;
 use crate::devices::hid_reports::{
-    APEX_3_REPORT_SIZE, Apex3Command, Apex8ZoneBrightnessCommand, HidDeviceType, HidReportBuilder,
+    APEX_3_REPORT_SIZE, Apex3Brightness, Apex3Command, Apex8ZoneBrightnessCommand, HidDeviceType, HidReportBuilder,
 };
 use crate::devices::key_mapping::{KeyAddress, KeyId, KeyMapping};
 use crate::devices::zone_mapping::{ZoneEffect, ZoneMapping};
@@ -129,8 +130,9 @@ impl std::ops::DerefMut for Apex3Tkl {
     }
 }
 
-/// [EXPERIMENTAL] Apex 3 (`0x161A`): ten zones driven with GG's `set_led_colors` (`00 0B 00 <RGB x10>`) and
-/// `global_brightness` (`00 0A 00 <level>`) in 33-byte output reports, from GG's decrypted device spec (`apex_3`,
+/// [EXPERIMENTAL] Apex 3 (`0x161A`) and Apex 150 (`0x1616`): ten zones driven with GG's `set_led_colors`
+/// (`00 0B 00 <RGB x10>`) and `global_brightness` (`00 <opcode> 00 <level>`, opcode from the model table) in 33-byte
+/// output reports, from GG's decrypted device spec (`apex_3`,
 /// 2026-10-25), untested on hardware. Never sends APPLY: on this board `00 09 00` is `save_to_flash`. GG also
 /// sends a driver-mode frame (`00 03 00 00 01`) at start; its effect beyond button routing is not in the spec, so
 /// it is not sent.
@@ -205,7 +207,8 @@ crate::impl_keyboard_with_delegation!(Apex3, {
     }
 
     async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
-        self.send(Apex3Command::Brightness(brightness.min(100)))
+        let opcode = keyboard_model(self.info().product_id).map_or(Apex3Brightness::Opcode0A, |m| m.apex_3_brightness);
+        self.send(Apex3Command::Brightness(opcode, brightness.min(100)))
     }
 });
 
