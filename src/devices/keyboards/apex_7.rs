@@ -27,12 +27,13 @@ use super::apex_7_profile::{
     READS_PER_PULL, ReadReply, SCHEMA_B, WriteStats, hex_of, parse_firmware_version, parse_read_reply_at,
     profile_file_id, reply_mismatch, schema_of, validate_profile,
 };
+use super::apex_pro_tkl_2023::ApexProTkl2023;
 use super::onboard::{OnboardProfileCodec, OnboardWriteFrame};
 use super::{GenericKeyboard, Keyboard};
 use crate::devices::hid_reports::{
-    FirmwareSource, HidCommand, ONBOARD_FEATURE_REPORT_SIZE, ONBOARD_OUTPUT_REPORT_SIZE, OnboardBufferReadCommand,
-    OnboardBufferWriteCommand, OnboardFileCommitCommand, OnboardFileOpenCommand, OnboardFirmwareVersionCommand,
-    OnboardPayloadPullCommand, OnboardPayloadPushCommand, OnboardProfileDeployCommand,
+    Apex2022DisplayCommand, FirmwareSource, HidCommand, ONBOARD_FEATURE_REPORT_SIZE, ONBOARD_OUTPUT_REPORT_SIZE,
+    OnboardBufferReadCommand, OnboardBufferWriteCommand, OnboardFileCommitCommand, OnboardFileOpenCommand,
+    OnboardFirmwareVersionCommand, OnboardPayloadPullCommand, OnboardPayloadPushCommand, OnboardProfileDeployCommand,
 };
 use crate::devices::key_mapping::{KeyId, KeyMapping};
 use crate::devices::zone_mapping::{ZoneEffect, ZoneMapping};
@@ -108,14 +109,20 @@ const _: () = assert!(MAX_READ_LEN + READ_REPLY_FRAMING_LEN < READ_REPLY_BUFFER_
 /// [`Keyboard::can_use_onboard_profile`](crate::devices::keyboards::Keyboard::can_use_onboard_profile)
 /// reports that answer for the keyboard the manager opened. `can_use_onboard_profile` itself consults no product-ID
 /// table; only the class choice comes from the `KEYBOARD_MODELS` row.
+///
+/// Lighting, actuation and the OLED go through the direct-frame class, which reads this model's `direct` frame and
+/// screen from its row (`[EXPERIMENTAL]`, GG 125 spec via OpenGG ffa4ae08); the on-board transfers reach the
+/// generic keyboard through it.
 pub struct Apex7 {
-    inner: GenericKeyboard,
+    inner: ApexProTkl2023,
 }
 
 impl Apex7 {
     /// Create from a generic keyboard.
     pub fn new(keyboard: GenericKeyboard) -> Self {
-        Self { inner: keyboard }
+        Self {
+            inner: ApexProTkl2023::new(keyboard),
+        }
     }
 
     /// Read one on-board profile slot (slots `0..=4`, `ssgg onboard read --profile N` passes `N - 1`).
@@ -665,7 +672,7 @@ crate::impl_keyboard_with_delegation!(Apex7, {
         self.deploy_profile(profile)
     }
 
-    // Lighting is the generic keyboard's. The macro delegates only the query methods, so without these
+    // Lighting is the direct-frame class's. The macro delegates only the query methods, so without these
     // the trait defaults answer: `set_color` errors and the rest silently do nothing.
     async fn apply(&mut self) -> Result<()> {
         self.inner.apply().await
@@ -681,6 +688,14 @@ crate::impl_keyboard_with_delegation!(Apex7, {
 
     async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
         self.inner.set_brightness(brightness).await
+    }
+
+    async fn set_brightness_without_redraw(&mut self, brightness: u8) -> Result<()> {
+        self.inner.set_brightness_without_redraw(brightness).await
+    }
+
+    fn direct_brightness(&self) -> Option<u8> {
+        self.inner.direct_brightness()
     }
 
     async fn set_key_color(&mut self, key_id: KeyId, color: Color) -> Result<()> {
@@ -701,6 +716,26 @@ crate::impl_keyboard_with_delegation!(Apex7, {
 
     async fn set_key_region(&mut self, start_hid: u8, count: u8, color: Color) -> Result<()> {
         self.inner.set_key_region(start_hid, count, color).await
+    }
+
+    fn direct_frame_keys(&self) -> Option<&'static [u8]> {
+        self.inner.direct_frame_keys()
+    }
+
+    async fn stream_direct_frame(&mut self, colors: &[(u8, Color)], brightness: Option<f32>) -> Result<()> {
+        self.inner.stream_direct_frame(colors, brightness).await
+    }
+
+    fn remember_direct_frame(&mut self, colors: &[(u8, Color)]) {
+        self.inner.remember_direct_frame(colors);
+    }
+
+    fn saved_direct_frame(&self) -> Option<Vec<(u8, Color)>> {
+        self.inner.saved_direct_frame()
+    }
+
+    fn send_display_command(&mut self, command: Apex2022DisplayCommand<'_>) -> Result<()> {
+        self.inner.send_display_command(command)
     }
 
     fn read_actuation_point(&mut self) -> Result<u8> {

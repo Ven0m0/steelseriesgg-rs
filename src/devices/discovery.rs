@@ -1411,12 +1411,9 @@ mod tests {
 
     #[test]
     fn keyboard_class_leaves_the_unmeasured_platform_siblings_on_lighting_only() {
-        // 0x1614 and 0x1618 moved to the direct-lighting class; 0x1616 still has no protocol of its own.
-        assert_eq!(
-            keyboard_class(0x1616),
-            KeyboardClass::Generic,
-            "0x1616 is a platform sibling nobody has read an answer from"
-        );
+        // 0x1614 and 0x1618 moved to the direct-lighting class, 0x1616 to the Apex 3 lighting class; none of them
+        // answers the on-board codec, which nobody has read from them.
+        assert_eq!(keyboard_class(0x1616), KeyboardClass::Apex3);
     }
 
     #[test]

@@ -62,9 +62,6 @@ pub enum CommandCode {
     /// shared leading byte: `0x01` is byte 4 of the first and third, the second carries `03` there (owned
     /// by [`CommandCode::ProfileChunk`]). See [`ApexMEnableCommand`].
     ApexMEnable = 0x01,
-    /// [EXPERIMENTAL] Gen 3 init feature report (0x4B) sent once before the first direct frame, see
-    /// [`DirectInitCommand`].
-    Apex2023Init = 0x4B,
     /// Old actuation point guess (0x2D). Not sent: none of GG's keyboard specs use it; live actuation goes out as
     /// [`CommandCode::AnalogKeys`]. Kept so a `0x2D` report still parses and the mouse DPI tag stays distinct.
     ActuationControl = 0x2D,
@@ -241,8 +238,8 @@ pub enum CommandCode {
     /// from `ssgg` on hardware.
     ScreenRelease = 0x69,
     /// [EXPERIMENTAL] Wireless-family OLED picture and release, see [`WirelessOledCommand`]. A tag, never a wire
-    /// byte: the wire opcodes are `0x0A`/`0x0B` over the cable and `0x4A`/`0x4B` through the receiver, and 0x4B
-    /// belongs to [`CommandCode::Apex2023Init`]. From the OpenGG fork (d31ce99d), untested.
+    /// byte: the wire opcodes are `0x0A`/`0x0B` over the cable and `0x4A`/`0x4B` through the receiver (`4B` is the
+    /// byte OpenRGB sent as its Gen 3 init, which no model sends any more). From the OpenGG fork (d31ce99d), untested.
     WirelessOled = 0xF1,
 }
 
@@ -262,7 +259,6 @@ impl fmt::Display for CommandCode {
             CommandCode::ApexGen1Direct => write!(f, "APEX_GEN1_DIRECT_EXPERIMENTAL"),
             CommandCode::ApexMDirect => write!(f, "APEX_M_DIRECT_EXPERIMENTAL"),
             CommandCode::ApexMEnable => write!(f, "APEX_M_ENABLE_EXPERIMENTAL"),
-            CommandCode::Apex2023Init => write!(f, "APEX2023_INIT_EXPERIMENTAL"),
             CommandCode::ActuationControl => write!(f, "ACTUATION_CTRL_EXPERIMENTAL"),
             CommandCode::ProfileChunk => write!(f, "PROFILE_CHUNK_EXPERIMENTAL"),
             CommandCode::OnboardPayloadPull => write!(f, "ONBOARD_PULL"),
@@ -327,7 +323,6 @@ impl CommandCode {
             0x40 => Some(CommandCode::Apex2023Direct),
             0x61 => Some(CommandCode::Apex2023DirectWireless),
             0x3A => Some(CommandCode::ApexGen1Direct),
-            0x4B => Some(CommandCode::Apex2023Init),
             0x2D => Some(CommandCode::ActuationControl),
             0x03 => Some(CommandCode::ProfileChunk),
             0x02 => Some(CommandCode::ProfileErase),
@@ -657,14 +652,25 @@ impl HidCommand for Apex8ZoneBrightnessCommand {
 /// [EXPERIMENTAL] Report-ID byte plus the 32 data bytes of an Apex 3 (`0x161A`) output report (GG `chunk HIDIO 33`).
 pub const APEX_3_REPORT_SIZE: usize = 33;
 
-/// [EXPERIMENTAL] Apex 3 (`0x161A`) lighting, 33-byte output reports, from GG's decrypted device spec (`apex_3`,
-/// 2026-10-25), never sent from `ssgg` on hardware. The spec's `save_to_flash` (`00 09 00`) is never sent.
+/// [EXPERIMENTAL] The opcode of an Apex 3 family brightness report; which board takes which is the
+/// [`KeyboardModel::apex_3_brightness`](super::keyboards::models::KeyboardModel) of its row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Apex3Brightness {
+    /// `0x0A` (GG `apex_3` `global_brightness`, 2026-10-25).
+    Opcode0A,
+    /// `0x05` (GG 125 spec `apex-150` via OpenGG ffa4ae08, 2026-12-09).
+    Opcode05,
+}
+
+/// [EXPERIMENTAL] Apex 3 (`0x161A`) and Apex 150 (`0x1616`) lighting, 33-byte output reports, from GG's decrypted
+/// device specs (`apex_3`, 2026-10-25; `apex-150` via OpenGG ffa4ae08, 2026-12-09), never sent from `ssgg` on
+/// hardware. The spec's `save_to_flash` (`00 09 00`) is never sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Apex3Command {
     /// `00 0B 00 <R G B> x10` (GG `set_led_colors`): all ten zones.
     Colors([Color; 10]),
-    /// `00 0A 00 <0..=100>` (GG `global_brightness`).
-    Brightness(u8),
+    /// `00 <opcode> 00 <0..=100>` (GG `global_brightness`).
+    Brightness(Apex3Brightness, u8),
 }
 
 impl HidCommand for Apex3Command {
@@ -684,8 +690,11 @@ impl HidCommand for Apex3Command {
                     *slot = [color.r, color.g, color.b];
                 }
             }
-            Self::Brightness(level) => {
-                report[1] = 0x0A;
+            Self::Brightness(opcode, level) => {
+                report[1] = match opcode {
+                    Apex3Brightness::Opcode0A => 0x0A,
+                    Apex3Brightness::Opcode05 => 0x05,
+                };
                 report[3] = *level;
             }
         }
@@ -693,7 +702,7 @@ impl HidCommand for Apex3Command {
     }
 
     fn validate(&self) -> Result<()> {
-        if let Self::Brightness(level) = self
+        if let Self::Brightness(_, level) = self
             && *level > 100
         {
             return Err(Error::InvalidConfig(format!(
@@ -706,7 +715,7 @@ impl HidCommand for Apex3Command {
     fn description(&self) -> String {
         match self {
             Self::Colors(_) => "Apex 3 ten-zone colours".to_string(),
-            Self::Brightness(level) => format!("Apex 3 brightness {level}"),
+            Self::Brightness(_, level) => format!("Apex 3 brightness {level}"),
         }
     }
 }
@@ -1696,18 +1705,19 @@ impl HidCommand for WirelessOledCommand<'_> {
 /// Direct-mode lighting frame, a feature report:
 /// `00 | packet id | key count | (usage R G B) x count | zero padding`, `report_len` bytes in all.
 ///
-/// Packet id `0x40` (wired Apex Pro TKL 2023, Gen 3; `[EXPERIMENTAL]` on the Apex 9 pair), `0x61` (wireless
-/// Gen 3, `[EXPERIMENTAL]`) or `0x3A` (original Apex Pro and `[EXPERIMENTAL]` four more Gen 1 models, from
-/// OpenRGB and a community fork). One frame replaces every key. Confirmed on hardware: `0x40` on the wired
+/// Packet id `0x40` (wired Apex Pro TKL 2023, Gen 3; `[EXPERIMENTAL]` on the other wired boards), `0x61` / `0x21`
+/// (wireless boards through the receiver / over the cable, `[EXPERIMENTAL]`, GG 125 spec via OpenGG ffa4ae08) or
+/// `0x3A` (original Apex Pro and `[EXPERIMENTAL]` more Gen 1 models, from OpenRGB, a community fork and GG's specs). One frame replaces every key. Confirmed on hardware: `0x40` on the wired
 /// Apex Pro TKL 2023 (`0x1628`, solid colours, per-key frames and 25 fps effects, 2026-11-10; Linux untested)
 /// and `0x3A` on the Apex Pro (2024) `0x1640` (2026-11-02); see
 /// `.claude/rules/experimental-protocol.md` and docs/development/apex-pro-tkl-2023-gg-capture.md.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectFrameCommand<'a> {
-    /// Frame packet id: [`CommandCode::Apex2023Direct`], [`CommandCode::Apex2023DirectWireless`] or
-    /// [`CommandCode::ApexGen1Direct`].
+    /// Frame packet id: [`CommandCode::Apex2023Direct`], [`CommandCode::Apex2023DirectWireless`],
+    /// [`CommandCode::RgbControl`] (the wireless frame over the cable) or [`CommandCode::ApexGen1Direct`].
     pub packet: CommandCode,
-    /// Report length including the report-ID byte (643; 645 for the wired 2023 model; 513 for the Apex 9 pair).
+    /// Report length including the report-ID byte (643 Gen 1; 645 for the wired 2023 and 2024 TKLs; 513 for the
+    /// Apex 9 and Mini boards; 642 for the wireless boards).
     pub report_len: usize,
     /// `(HID usage, colour)` per key, in the order the board expects.
     pub entries: &'a [(u8, Color)],
@@ -1740,7 +1750,10 @@ impl HidCommand for DirectFrameCommand<'_> {
     fn validate(&self) -> Result<()> {
         if !matches!(
             self.packet,
-            CommandCode::Apex2023Direct | CommandCode::Apex2023DirectWireless | CommandCode::ApexGen1Direct
+            CommandCode::Apex2023Direct
+                | CommandCode::Apex2023DirectWireless
+                | CommandCode::RgbControl
+                | CommandCode::ApexGen1Direct
         ) {
             return Err(Error::InvalidConfig(format!(
                 "{} is not a direct-mode frame packet id",
@@ -1766,38 +1779,6 @@ impl HidCommand for DirectFrameCommand<'_> {
             self.entries.len(),
             self.report_len
         )
-    }
-}
-
-/// [EXPERIMENTAL] Gen 3 init feature report `00 4B` + zeros (643 bytes), sent once before the first
-/// [`DirectFrameCommand`] on the models that need it. The controller needs a short pause afterwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DirectInitCommand;
-
-impl DirectInitCommand {
-    /// Report length including the report-ID byte.
-    pub const REPORT_SIZE: usize = 643;
-}
-
-impl HidCommand for DirectInitCommand {
-    fn command_code(&self) -> CommandCode {
-        CommandCode::Apex2023Init
-    }
-
-    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
-        check_report_buffer(buffer, Self::REPORT_SIZE)?;
-        let report = &mut buffer[..Self::REPORT_SIZE];
-        report.fill(0);
-        report[1] = CommandCode::Apex2023Init as u8;
-        Ok(Self::REPORT_SIZE)
-    }
-
-    fn validate(&self) -> Result<()> {
-        Ok(())
-    }
-
-    fn description(&self) -> String {
-        "Direct-mode init (0x4B)".to_string()
     }
 }
 
@@ -4961,15 +4942,17 @@ mod tests {
     }
 
     #[test]
-    fn direct_init_is_4b_feature_report() {
-        let mut buffer = [0xAAu8; 643];
-        let size = DirectInitCommand
-            .serialize(&mut buffer, HidDeviceType::Keyboard)
-            .unwrap();
-
-        assert_eq!(size, 643);
-        assert_eq!(&buffer[..2], &[0x00, 0x4B]);
-        assert!(buffer[2..].iter().all(|&b| b == 0));
+    fn wireless_cable_frame_is_0x21_in_642_bytes() {
+        let entries = [(0x04, Color::new(1, 2, 3)); 85];
+        let command = DirectFrameCommand {
+            packet: CommandCode::RgbControl,
+            report_len: 642,
+            entries: &entries,
+        };
+        let mut buffer = [0xAAu8; 642];
+        assert_eq!(command.serialize(&mut buffer, HidDeviceType::Keyboard).unwrap(), 642);
+        assert_eq!(&buffer[..7], &[0x00, 0x21, 85, 0x04, 1, 2, 3]);
+        assert!(buffer[3 + 85 * 4..].iter().all(|&b| b == 0));
     }
 
     #[test]
@@ -5057,7 +5040,7 @@ mod tests {
             (0x40, CommandCode::Apex2023Direct),
             (0x61, CommandCode::Apex2023DirectWireless),
             (0x3A, CommandCode::ApexGen1Direct),
-            (0x4B, CommandCode::Apex2023Init),
+            (0x21, CommandCode::RgbControl),
         ] {
             assert_eq!(CommandCode::from_report_byte(byte), Some(code));
             assert_eq!(code as u8, byte);
@@ -5622,12 +5605,16 @@ mod tests {
         assert_eq!(frame.len(), 33);
         assert_eq!(&frame[..6], &[0x00, 0x0B, 0x00, 1, 2, 3]);
         assert_eq!(&frame[30..], &[0xAA, 0xBB, 0xCC]);
-        let bright = keyboard_report(Apex3Command::Brightness(100));
+        let bright = keyboard_report(Apex3Command::Brightness(Apex3Brightness::Opcode0A, 100));
         assert_eq!(&bright[..4], &[0x00, 0x0A, 0x00, 100]);
         assert!(bright[4..].iter().all(|&b| b == 0));
+        let apex_150 = keyboard_report(Apex3Command::Brightness(Apex3Brightness::Opcode05, 40));
+        assert_eq!(apex_150.len(), 33);
+        assert_eq!(&apex_150[..4], &[0x00, 0x05, 0x00, 40]);
+        assert!(apex_150[4..].iter().all(|&b| b == 0));
         let mut buffer = [0u8; APEX_3_REPORT_SIZE];
         assert!(
-            Apex3Command::Brightness(101)
+            Apex3Command::Brightness(Apex3Brightness::Opcode05, 101)
                 .serialize(&mut buffer, HidDeviceType::Keyboard)
                 .is_err()
         );

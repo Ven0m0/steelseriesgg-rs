@@ -36,7 +36,7 @@ pub struct ModelCaps {
     /// `macro-data-size` in bytes.
     pub macro_data_size: usize,
     /// The usages of the spec's prism-sync layout (`hidcode-matrix-layout-nonvariant`), i.e. the keys GG lights.
-    /// Not necessarily the frame `ssgg` sends: the 2024 TKLs and the Apex 9 TKL send the 112-key `TKL_KEYS` frame.
+    /// The direct frame `ssgg` sends lights exactly these keys on every row (`[EXPERIMENTAL]` except `0x1628`).
     /// US layout only on the Mini and `0x1628` tables.
     pub spec_lighting_keys: &'static [u8],
     /// `ssgg actuation` can change the actuation point of the keys while the keyboard runs, without writing a
