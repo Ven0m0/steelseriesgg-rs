@@ -77,6 +77,58 @@ impl DirectLighting {
     }
 }
 
+/// `[EXPERIMENTAL]` How a keyboard's OLED takes a 640-byte picture and hands the screen back to its firmware.
+/// From the OpenGG fork (commit d31ce99d, ported 2026-12-11) and, for `DirectWrite`, GG's device spec; what was
+/// tested is on each variant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenFamily {
+    /// `00 61 <640>` feature report (643 bytes) for a picture, `00 69` output report (65 bytes) to release the
+    /// screen. Shown on the Apex Pro (2024) `0x1640` in OpenGG (fw 4.16.8, Windows, `61` 2026-11-15, `69`
+    /// 2026-12-08); not yet sent from `ssgg`, untested on every other board.
+    GameSense,
+    /// `00 1F 81 <640>` feature report (645 bytes) for a picture, `00 1F 82` output report (65 bytes) to release
+    /// the screen, from GG's device spec. Confirmed on the Apex Pro TKL 2023 `0x1628` (fw 1.19.7, Windows,
+    /// 2026-11-10); untested on the 2024 boards.
+    DirectWrite,
+    /// `00 <0A | mask> <640>` feature report (642 bytes) for a picture, `00 <0B | mask>` feature report (642 bytes)
+    /// to release the screen; the mask is `0x40` through the 2.4 GHz receiver and `0x00` over the cable. From
+    /// OpenGG, untested.
+    Wireless { through_receiver: bool },
+}
+
+/// `[EXPERIMENTAL]` The byte layout of the 128x40 picture a screen takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OledImage {
+    /// Row-major, 16 bytes per row, MSB left: confirmed on the Apex Pro TKL 2023 `0x1628` (2026-11-10).
+    RowMajor,
+    /// One byte per 8-pixel column strip, LSB at the top (GG's `convert-to-column-packed-byte-format` for the 2024
+    /// boards); `ssgg` packs the row-major picture with [`column_packed`](super::oled::column_packed).
+    ColumnPacked,
+}
+
+/// `[EXPERIMENTAL]` A keyboard's OLED: the frames it takes and the layout of their picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    pub family: ScreenFamily,
+    pub layout: OledImage,
+}
+
+impl Screen {
+    /// `ssgg oled` sends frames that were replayed on hardware: only the row-major direct-write screen of the Apex
+    /// Pro TKL 2023 `0x1628` (Windows, fw 1.19.7, 2026-11-10). Every other screen is `[EXPERIMENTAL]`.
+    #[must_use]
+    pub fn is_confirmed(self) -> bool {
+        self.family == ScreenFamily::DirectWrite && self.layout == OledImage::RowMajor
+    }
+
+    /// `ssgg oled show --onboard` can store the picture in the keyboard (`00 38 83 00 <640>`). Confirmed on the
+    /// Apex Pro TKL 2023 `0x1628` (Windows, fw 1.19.7, 2026-11-10); the frame is not known for any other screen.
+    #[must_use]
+    pub fn can_store_image_onboard(self) -> bool {
+        self.is_confirmed()
+    }
+}
+
 /// One keyboard product ID.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyboardModel {
@@ -115,6 +167,9 @@ pub struct KeyboardModel {
     /// Where it is `false`, the layout can be queried or is not checked; a non-US layout is confirmed only on the
     /// Apex Pro (2024) `0x1640` ISO-DE (Linux, 2026-11-02).
     pub us_key_table_without_layout_query: bool,
+    /// The OLED that `ssgg oled` draws on, or `None` where the keyboard has none or its frames are unknown. Source
+    /// and test status are on [`ScreenFamily`]; only the Apex Pro TKL 2023 `0x1628` screen is confirmed.
+    pub screen: Option<Screen>,
 }
 
 const fn model(
@@ -135,6 +190,7 @@ const fn model(
         can_set_all_zones_at_once: true,
         us_key_table_without_layout_query: false,
         zone_count: 1,
+        screen: None,
     }
 }
 
@@ -163,6 +219,11 @@ impl KeyboardModel {
         self.us_key_table_without_layout_query = true;
         self
     }
+
+    const fn screen(mut self, family: ScreenFamily, layout: OledImage) -> Self {
+        self.screen = Some(Screen { family, layout });
+        self
+    }
 }
 
 const GEN1: Option<DirectLighting> = Some(DirectLighting::Fixed(GEN1_FRAME));
@@ -180,16 +241,22 @@ const APEX_9: Option<DirectLighting> = Some(DirectLighting::ByFirmware {
 });
 
 use KeyboardClass as C;
+use OledImage::{ColumnPacked, RowMajor};
+use ScreenFamily::{DirectWrite, GameSense};
+const RECEIVER: ScreenFamily = ScreenFamily::Wireless { through_receiver: true };
+const CABLE: ScreenFamily = ScreenFamily::Wireless {
+    through_receiver: false,
+};
 
 /// Every keyboard product ID ssgg knows. A PID missing here is not a keyboard to discovery.
 pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
-    model(APEX_PRO, "Apex Pro", C::ApexProTkl2023, false, GEN1),
-    model(APEX_7, "Apex 7", C::Apex7, false, None),
-    model(APEX_PRO_TKL, "Apex Pro TKL", C::ApexProTkl2023, false, GEN1_OR_GEN3),
+    model(APEX_PRO, "Apex Pro", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
+    model(APEX_7, "Apex 7", C::Apex7, false, None).screen(GameSense, RowMajor),
+    model(APEX_PRO_TKL, "Apex Pro TKL", C::ApexProTkl2023, false, GEN1_OR_GEN3).screen(GameSense, RowMajor),
     model(APEX_150, "Apex 150", C::Generic, false, None),
-    model(APEX_7_TKL, "Apex 7 TKL", C::ApexProTkl2023, false, GEN1),
+    model(APEX_7_TKL, "Apex 7 TKL", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
     model(APEX_3, "Apex 3", C::Apex3, false, None).zones(10),
-    model(APEX_5, "Apex 5", C::ApexProTkl2023, false, GEN1),
+    model(APEX_5, "Apex 5", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
     model(APEX_PRO_MINI, "Apex Pro Mini", C::ApexProTkl2023, false, MINI).us_key_table_without_layout_query(),
     model(APEX_9_MINI, "Apex 9 Mini", C::ApexProTkl2023, false, MINI).us_key_table_without_layout_query(),
     model(APEX_3_TKL, "Apex 3 TKL", C::Apex3Tkl, false, None).zones(8),
@@ -214,7 +281,8 @@ pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
         false,
         WIRED_2023,
     )
-    .zones(9),
+    .zones(9)
+    .screen(DirectWrite, RowMajor),
     model(
         APEX_PRO_TKL_2023_WIRELESS_2,
         "Apex Pro TKL (2023) Wireless",
@@ -224,7 +292,8 @@ pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
     )
     .fallback_control_interface(3)
     .zones_one_by_one()
-    .zones(9),
+    .zones(9)
+    .screen(RECEIVER, RowMajor),
     model(
         APEX_PRO_TKL_2023_WIRELESS,
         "Apex Pro TKL (2023) Wireless",
@@ -234,24 +303,27 @@ pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
     )
     .fallback_control_interface(3)
     .zones_one_by_one()
-    .zones(9),
+    .zones(9)
+    .screen(CABLE, RowMajor),
     model(APEX_9_TKL, "Apex 9 TKL", C::ApexProTkl2023, false, APEX_9),
-    model(APEX_PRO_2024, "Apex Pro (2024)", C::ApexProTkl2023, false, GEN1),
-    model(APEX_PRO_TKL_2024, "Apex Pro TKL (2024)", C::ApexProTkl2023, false, GEN3),
+    model(APEX_PRO_2024, "Apex Pro (2024)", C::ApexProTkl2023, false, GEN1).screen(GameSense, ColumnPacked),
+    model(APEX_PRO_TKL_2024, "Apex Pro TKL (2024)", C::ApexProTkl2023, false, GEN3).screen(DirectWrite, ColumnPacked),
     model(
         APEX_PRO_TKL_WIRELESS_2024_DONGLE,
         "Apex Pro TKL Wireless (2024) (Dongle)",
         C::ApexProTkl2023,
         true,
         WIRELESS,
-    ),
+    )
+    .screen(RECEIVER, ColumnPacked),
     model(
         APEX_PRO_TKL_WIRELESS_2024,
         "Apex Pro TKL Wireless (2024)",
         C::ApexProTkl2023,
         true,
         WIRELESS,
-    ),
+    )
+    .screen(CABLE, ColumnPacked),
     model(
         APEX_PRO_MINI_2024,
         "Apex Pro Mini (2024)",
@@ -266,16 +338,18 @@ pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
         C::ApexProTkl2023,
         false,
         GEN3,
-    ),
+    )
+    .screen(DirectWrite, ColumnPacked),
     model(
         APEX_PRO_TKL_2024_STEEL,
         "Apex Pro TKL (2024) Steel",
         C::ApexProTkl2023,
         false,
         GEN3,
-    ),
-    model(APEX_5_2024, "Apex 5 (2024)", C::ApexProTkl2023, false, GEN1),
-    model(APEX_7_2024, "Apex 7 (2024)", C::Generic, false, None),
+    )
+    .screen(DirectWrite, ColumnPacked),
+    model(APEX_5_2024, "Apex 5 (2024)", C::ApexProTkl2023, false, GEN1).screen(GameSense, ColumnPacked),
+    model(APEX_7_2024, "Apex 7 (2024)", C::Generic, false, None).screen(GameSense, ColumnPacked),
     model(APEX_M750, "Apex M750", C::ApexM750, false, None).only_control_interface(APEX_M750_CONTROL_INTERFACE),
 ];
 
@@ -319,6 +393,42 @@ mod tests {
             keyboard_model(APEX_3_TKL).map(|m| m.zone_count),
             Some(Apex3Tkl::ZONE_COUNT)
         );
+    }
+
+    /// Which screen each row has (OpenGG fork d31ce99d, 2026-12-11; `0x1628` from GG's spec). A new screen row adds
+    /// itself here.
+    #[test]
+    fn the_screen_family_and_layout_of_every_row() {
+        let receiver = ScreenFamily::Wireless { through_receiver: true };
+        let cable = ScreenFamily::Wireless {
+            through_receiver: false,
+        };
+        for m in KEYBOARD_MODELS {
+            let pid = m.product_id;
+            let expected = match pid {
+                APEX_PRO_2024 | APEX_5_2024 | APEX_7_2024 => Some((ScreenFamily::GameSense, OledImage::ColumnPacked)),
+                APEX_PRO | APEX_7 | APEX_PRO_TKL | APEX_7_TKL | APEX_5 => {
+                    Some((ScreenFamily::GameSense, OledImage::RowMajor))
+                }
+                APEX_PRO_TKL_2023 => Some((ScreenFamily::DirectWrite, OledImage::RowMajor)),
+                APEX_PRO_TKL_2024 | APEX_PRO_TKL_2024_CYBER | APEX_PRO_TKL_2024_STEEL => {
+                    Some((ScreenFamily::DirectWrite, OledImage::ColumnPacked))
+                }
+                APEX_PRO_TKL_2023_WIRELESS_2 => Some((receiver, OledImage::RowMajor)),
+                APEX_PRO_TKL_2023_WIRELESS => Some((cable, OledImage::RowMajor)),
+                APEX_PRO_TKL_WIRELESS_2024_DONGLE => Some((receiver, OledImage::ColumnPacked)),
+                APEX_PRO_TKL_WIRELESS_2024 => Some((cable, OledImage::ColumnPacked)),
+                _ => None,
+            };
+            assert_eq!(m.screen.map(|s| (s.family, s.layout)), expected, "{pid:#06x}");
+            let confirmed = pid == APEX_PRO_TKL_2023;
+            assert_eq!(m.screen.is_some_and(Screen::is_confirmed), confirmed, "{pid:#06x}");
+            assert_eq!(
+                m.screen.is_some_and(Screen::can_store_image_onboard),
+                confirmed,
+                "{pid:#06x}"
+            );
+        }
     }
 
     #[test]

@@ -5,14 +5,15 @@ use super::key_action::{
     MAPPING_KEYS, MappingLayer, default_key_mappings, key_mapping_read_request, key_mapping_reports, macro_data,
     macro_read_requests, merge_key_mappings, parse_device_query, parse_key_mapping_reply, verify_key_mappings,
 };
-use super::model_caps::{MINI_LIGHTING_KEYS, ModelCaps, OledImage, model_caps};
-use super::models::{DirectFrame, keyboard_model};
+use super::model_caps::{MINI_LIGHTING_KEYS, ModelCaps, model_caps};
+use super::models::{DirectFrame, OledImage, Screen, ScreenFamily, keyboard_model};
 use super::{GenericKeyboard, Keyboard};
 use crate::devices::hid_reports::{
     AnalogKeyCommand, Apex2022DisplayCommand, CommandCode, DeviceQueryCommand, DirectFrameCommand, DirectInitCommand,
-    Gen3ProfileReadCommand, HallLayer, HidCommand, HidDeviceType, HidReportBuilder, KEYBOARD_REPORT_SIZE, KeyBinding,
-    LoadProfileCommand, MacroReadCommand, MetaToggleCommand, OnboardFirmwareVersionCommand, PROFILE_CHUNK_REPORT_SIZE,
-    ProfileCommitCommand, ProfileEraseCommand, RapidTapPair, RegionWriteCommand, SetProfileVolatileCommand,
+    GameSenseOledCommand, Gen3ProfileReadCommand, HallLayer, HidCommand, HidDeviceType, HidReportBuilder,
+    KEYBOARD_REPORT_SIZE, KeyBinding, LoadProfileCommand, MacroReadCommand, MetaToggleCommand,
+    OnboardFirmwareVersionCommand, PROFILE_CHUNK_REPORT_SIZE, ProfileCommitCommand, ProfileEraseCommand, RapidTapPair,
+    RegionWriteCommand, ScreenReleaseCommand, SetProfileVolatileCommand, WirelessOledCommand,
 };
 use crate::devices::key_mapping::{KeyAddress, KeyId, KeyMapping};
 use crate::devices::product_ids;
@@ -912,24 +913,71 @@ impl ApexProTkl2023 {
         None
     }
 
-    /// [EXPERIMENTAL] Send one display command (leave direct mode, OLED write or reset). Wired board only.
+    /// [EXPERIMENTAL] Send one display command (leave direct mode, OLED write or reset). The OLED commands go out in
+    /// the frames of the keyboard's [`Screen`](super::models::Screen) row, the picture in its layout; only the
+    /// `0x1628` screen is confirmed.
     pub fn send_display_command(&mut self, command: Apex2022DisplayCommand<'_>) -> Result<()> {
-        if matches!(command, Apex2022DisplayCommand::ClearDirect) {
-            self.require_caps(
-                "the direct-mode release",
-                |caps| caps.can_restore_onboard_lighting,
-                "its `clear_direct_write` output report has not been confirmed on hardware",
-            )?;
-        } else {
-            self.require_caps(
-                "this OLED command",
-                |caps| caps.oled == OledImage::RowMajor,
-                "it has no OLED, or the spec packs its image in a layout other than the 0x1628's",
-            )?;
+        let product_id = self.inner.info().product_id;
+        let screen = keyboard_model(product_id).and_then(|model| model.screen);
+        let refused = |why: &str| {
+            Err(crate::Error::DeviceCommunication(format!(
+                "this OLED command is not supported on {product_id:#06x}: {why} [EXPERIMENTAL]"
+            )))
+        };
+        match (command, screen) {
+            (Apex2022DisplayCommand::ClearDirect, _) => {
+                self.require_caps(
+                    "the direct-mode release",
+                    |caps| caps.can_restore_onboard_lighting,
+                    "its `clear_direct_write` output report has not been confirmed on hardware",
+                )?;
+                self.send_display_frame(command, command.is_feature())
+            }
+            (_, None) => refused("it has no OLED, or its OLED frames are unknown"),
+            (Apex2022DisplayCommand::OnboardImage(_), Some(screen)) => {
+                if !screen.can_store_image_onboard() {
+                    return refused("its on-board OLED image frame is unknown");
+                }
+                self.send_display_frame(command, command.is_feature())
+            }
+            (Apex2022DisplayCommand::OledReset, Some(screen)) => match screen.family {
+                ScreenFamily::DirectWrite => self.send_display_frame(command, command.is_feature()),
+                ScreenFamily::GameSense => self.send_display_frame(ScreenReleaseCommand, false),
+                ScreenFamily::Wireless { through_receiver } => {
+                    self.send_display_frame(WirelessOledCommand::Release { through_receiver }, true)
+                }
+            },
+            (Apex2022DisplayCommand::Oled(image), Some(screen)) => self.send_screen_image(screen, image),
         }
+    }
+
+    /// The picture in the frame and layout of `screen`.
+    fn send_screen_image(&mut self, screen: Screen, image: &[u8; 640]) -> Result<()> {
+        let packed;
+        let image = match screen.layout {
+            OledImage::RowMajor => image,
+            OledImage::ColumnPacked => {
+                packed = super::oled::column_packed(image);
+                &packed
+            }
+        };
+        match screen.family {
+            ScreenFamily::DirectWrite => self.send_display_frame(Apex2022DisplayCommand::Oled(image), true),
+            ScreenFamily::GameSense => self.send_display_frame(GameSenseOledCommand(image), true),
+            ScreenFamily::Wireless { through_receiver } => self.send_display_frame(
+                WirelessOledCommand::Image {
+                    through_receiver,
+                    image,
+                },
+                true,
+            ),
+        }
+    }
+
+    fn send_display_frame(&mut self, command: impl HidCommand, feature: bool) -> Result<()> {
         let mut buf = vec![0u8; PROFILE_CHUNK_REPORT_SIZE];
         let size = HidReportBuilder::new(HidDeviceType::Keyboard).build_report(command, &mut buf)?;
-        self.send_report(&buf[..size], command.is_feature())
+        self.send_report(&buf[..size], feature)
     }
 
     /// Read one on-board profile slot (0-4) with the spec's `83 01` chunk read. Read only: nothing here writes
@@ -1891,7 +1939,7 @@ mod tests {
     }
 
     #[test]
-    fn the_2024_pro_tkl_boards_get_mappings_and_macros_but_not_live_analog_or_oled() {
+    fn the_2024_pro_tkl_boards_get_mappings_and_macros_but_not_live_analog() {
         for pid in [
             product_ids::APEX_PRO_TKL_2024,
             product_ids::APEX_PRO_TKL_2024_CYBER,
@@ -1904,16 +1952,43 @@ mod tests {
             keyboard.require_645_byte_commands("query").unwrap();
             let live = refusal(keyboard.require_caps("analog", |c| c.can_set_actuation_live, "table"));
             assert!(live.contains("not supported on"), "{pid:#06x}: {live}");
-            let oled = refusal(keyboard.require_caps("oled", |c| c.oled == OledImage::RowMajor, "layout"));
-            assert!(oled.contains("[EXPERIMENTAL]"), "{pid:#06x}: {oled}");
         }
         let wired = keyboard_for(product_ids::APEX_PRO_TKL_2023);
         wired
             .require_caps("analog", |c| c.can_set_actuation_live, "table")
             .unwrap();
-        wired
-            .require_caps("oled", |c| c.oled == OledImage::RowMajor, "layout")
-            .unwrap();
+    }
+
+    /// The OLED commands pass the gate exactly where the model row has a screen, and the on-board image only on the
+    /// confirmed `0x1628` screen. A passing command fails later here only because the test keyboard has no device.
+    #[test]
+    fn oled_commands_follow_the_screen_row() {
+        use super::super::models::{KEYBOARD_MODELS, KeyboardClass};
+        let image = [0u8; 640];
+        for model in KEYBOARD_MODELS
+            .iter()
+            .filter(|m| m.class == KeyboardClass::ApexProTkl2023)
+        {
+            let pid = model.product_id;
+            let mut keyboard = keyboard_for(pid);
+            let gated = |result: Result<()>| result.is_err_and(|e| e.to_string().contains("not supported on"));
+            let has_screen = model.screen.is_some();
+            assert_eq!(
+                gated(keyboard.send_display_command(Apex2022DisplayCommand::Oled(&image))),
+                !has_screen,
+                "{pid:#06x}"
+            );
+            assert_eq!(
+                gated(keyboard.send_display_command(Apex2022DisplayCommand::OledReset)),
+                !has_screen,
+                "{pid:#06x}"
+            );
+            assert_eq!(
+                gated(keyboard.send_display_command(Apex2022DisplayCommand::OnboardImage(&image))),
+                pid != product_ids::APEX_PRO_TKL_2023,
+                "{pid:#06x}"
+            );
+        }
     }
 
     #[test]

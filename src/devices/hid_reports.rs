@@ -232,6 +232,18 @@ pub enum CommandCode {
     /// [EXPERIMENTAL] `00 34 <0|1>` after a profile load, see [`SetProfileVolatileCommand`]. Captured from GG
     /// (2026-11-10), not yet replayed from `ssgg` on hardware.
     SetProfileVolatile = 0x34,
+    /// [EXPERIMENTAL] GameSense-family OLED picture, see [`GameSenseOledCommand`]. A tag, never a wire byte: the
+    /// wire opcode 0x61 belongs to [`CommandCode::Apex2023DirectWireless`]. From the OpenGG fork (d31ce99d), shown
+    /// there on the Apex Pro (2024) `0x1640` (2026-11-15); not yet sent from `ssgg` on hardware.
+    GameSenseOled = 0xF0,
+    /// [EXPERIMENTAL] Hand a GameSense-family OLED back to the firmware (`00 69`), see [`ScreenReleaseCommand`].
+    /// From the OpenGG fork (d31ce99d), shown there on the Apex Pro (2024) `0x1640` (2026-12-08); not yet sent
+    /// from `ssgg` on hardware.
+    ScreenRelease = 0x69,
+    /// [EXPERIMENTAL] Wireless-family OLED picture and release, see [`WirelessOledCommand`]. A tag, never a wire
+    /// byte: the wire opcodes are `0x0A`/`0x0B` over the cable and `0x4A`/`0x4B` through the receiver, and 0x4B
+    /// belongs to [`CommandCode::Apex2023Init`]. From the OpenGG fork (d31ce99d), untested.
+    WirelessOled = 0xF1,
 }
 
 impl fmt::Display for CommandCode {
@@ -292,6 +304,9 @@ impl fmt::Display for CommandCode {
             CommandCode::ProfileCommit => write!(f, "PROFILE_COMMIT_EXPERIMENTAL"),
             CommandCode::LoadProfile => write!(f, "LOAD_PROFILE_EXPERIMENTAL"),
             CommandCode::SetProfileVolatile => write!(f, "SET_PROFILE_VOLATILE_EXPERIMENTAL"),
+            CommandCode::GameSenseOled => write!(f, "GAMESENSE_OLED_EXPERIMENTAL"),
+            CommandCode::ScreenRelease => write!(f, "SCREEN_RELEASE_EXPERIMENTAL"),
+            CommandCode::WirelessOled => write!(f, "WIRELESS_OLED_EXPERIMENTAL"),
         }
     }
 }
@@ -342,6 +357,7 @@ impl CommandCode {
             0xB6 => Some(CommandCode::KeyMappingRead),
             0x35 => Some(CommandCode::MetaToggle),
             0x75 => Some(CommandCode::RegionWrite),
+            0x69 => Some(CommandCode::ScreenRelease),
             // Wire opcodes of the layout/region queries. Their `CommandCode` values are tags (0xFB/0xFC)
             // because 0xF2/0xF5 already name other commands, so the report byte is mapped here explicitly.
             0xF2 => Some(CommandCode::DeviceLayout),
@@ -1553,6 +1569,126 @@ impl HidCommand for Apex2022DisplayCommand<'_> {
             Self::Oled(_) => "OLED direct write, 640 bytes".to_string(),
             Self::OledReset => "OLED reset to firmware".to_string(),
             Self::OnboardImage(_) => "OLED on-board image, 640 bytes".to_string(),
+        }
+    }
+}
+
+/// [EXPERIMENTAL] OLED picture of the GameSense screen family: `00 61 <640 bytes> 00`, a 643-byte feature report.
+/// The picture comes in the layout of the keyboard's screen row. From the OpenGG fork (d31ce99d, ported
+/// 2026-12-11), where it was shown on the Apex Pro (2024) `0x1640` (fw 4.16.8, Windows, 2026-11-15); not yet sent
+/// from `ssgg` on hardware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameSenseOledCommand<'a>(pub &'a [u8; 640]);
+
+impl GameSenseOledCommand<'_> {
+    pub const REPORT_SIZE: usize = ONBOARD_FEATURE_REPORT_SIZE;
+    const WIRE_OPCODE: u8 = 0x61;
+}
+
+impl HidCommand for GameSenseOledCommand<'_> {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::GameSenseOled
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        check_report_buffer(buffer, Self::REPORT_SIZE)?;
+        let report = &mut buffer[..Self::REPORT_SIZE];
+        report.fill(0);
+        report[1] = Self::WIRE_OPCODE;
+        report[2..2 + self.0.len()].copy_from_slice(self.0);
+        Ok(Self::REPORT_SIZE)
+    }
+
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        "GameSense OLED picture, 640 bytes [EXPERIMENTAL]".to_string()
+    }
+}
+
+/// [EXPERIMENTAL] Hand a GameSense-family OLED back to the firmware: `00 69`, a 65-byte output report. From the
+/// OpenGG fork (d31ce99d, ported 2026-12-11), where it was shown on the Apex Pro (2024) `0x1640` (fw 4.16.8,
+/// Windows, 2026-12-08); not yet sent from `ssgg` on hardware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenReleaseCommand;
+
+impl HidCommand for ScreenReleaseCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::ScreenRelease
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        check_report_buffer(buffer, KEYBOARD_REPORT_SIZE)?;
+        let report = &mut buffer[..KEYBOARD_REPORT_SIZE];
+        report.fill(0);
+        report[1] = self.command_code() as u8;
+        Ok(KEYBOARD_REPORT_SIZE)
+    }
+
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        "GameSense OLED release to firmware [EXPERIMENTAL]".to_string()
+    }
+}
+
+/// [EXPERIMENTAL] OLED frames of the wireless screen family, 642-byte feature reports: `00 <0A | mask> <640 bytes>`
+/// for a picture, `00 <0B | mask>` to hand the screen back to the firmware. The mask is `0x40` through the 2.4 GHz
+/// receiver and `0x00` over the cable (through the receiver the release is `00 4B`, the bytes of
+/// [`DirectInitCommand`]). From the OpenGG fork (d31ce99d, ported 2026-12-11), untested.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WirelessOledCommand<'a> {
+    Image {
+        through_receiver: bool,
+        image: &'a [u8; 640],
+    },
+    Release {
+        through_receiver: bool,
+    },
+}
+
+impl WirelessOledCommand<'_> {
+    pub const REPORT_SIZE: usize = 642;
+    const RECEIVER_MASK: u8 = 0x40;
+    const IMAGE: u8 = 0x0A;
+    const RELEASE: u8 = 0x0B;
+}
+
+impl HidCommand for WirelessOledCommand<'_> {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::WirelessOled
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        check_report_buffer(buffer, Self::REPORT_SIZE)?;
+        let report = &mut buffer[..Self::REPORT_SIZE];
+        report.fill(0);
+        let (through_receiver, opcode) = match self {
+            Self::Image {
+                through_receiver,
+                image,
+            } => {
+                report[2..2 + image.len()].copy_from_slice(&image[..]);
+                (*through_receiver, Self::IMAGE)
+            }
+            Self::Release { through_receiver } => (*through_receiver, Self::RELEASE),
+        };
+        report[1] = opcode | if through_receiver { Self::RECEIVER_MASK } else { 0 };
+        Ok(Self::REPORT_SIZE)
+    }
+
+    fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        match self {
+            Self::Image { .. } => "Wireless OLED picture, 640 bytes [EXPERIMENTAL]".to_string(),
+            Self::Release { .. } => "Wireless OLED release to firmware [EXPERIMENTAL]".to_string(),
         }
     }
 }
@@ -5424,6 +5560,56 @@ mod tests {
         assert_eq!(onboard[644], 0);
         assert!(Apex2022DisplayCommand::OnboardImage(&bitmap).is_feature());
         assert!(!Apex2022DisplayCommand::OledReset.is_feature());
+    }
+
+    // Vectors from the OpenGG fork (d31ce99d): `GameSenseOledDisplayCommand`, `ScreenCommitCommand`, `WirelessOled`.
+    #[test]
+    fn gamesense_and_wireless_screen_frames_are_byte_exact() {
+        let mut bitmap = [0u8; 640];
+        bitmap[0] = 0xAB;
+        bitmap[639] = 0xCD;
+        let image = keyboard_report(GameSenseOledCommand(&bitmap));
+        assert_eq!(image.len(), 643);
+        assert_eq!(&image[..3], &[0x00, 0x61, 0xAB]);
+        assert_eq!(&image[641..], &[0xCD, 0x00]);
+        assert!(image[3..641].iter().all(|&b| b == 0));
+
+        let release = keyboard_report(ScreenReleaseCommand);
+        assert_eq!(release.len(), 65);
+        assert_eq!(&release[..2], &[0x00, 0x69]);
+        assert!(release[2..].iter().all(|&b| b == 0));
+
+        for (through_receiver, image_op, release_op) in [(false, 0x0A, 0x0B), (true, 0x4A, 0x4B)] {
+            let image = keyboard_report(WirelessOledCommand::Image {
+                through_receiver,
+                image: &bitmap,
+            });
+            assert_eq!(image.len(), 642);
+            assert_eq!(&image[..3], &[0x00, image_op, 0xAB]);
+            assert_eq!(image[641], 0xCD);
+            assert!(image[3..641].iter().all(|&b| b == 0));
+            let release = keyboard_report(WirelessOledCommand::Release { through_receiver });
+            assert_eq!(release.len(), 642);
+            assert_eq!(&release[..2], &[0x00, release_op]);
+            assert!(release[2..].iter().all(|&b| b == 0));
+        }
+
+        let mut small = [0u8; 641];
+        assert!(
+            GameSenseOledCommand(&bitmap)
+                .serialize(&mut small, HidDeviceType::Keyboard)
+                .is_err()
+        );
+        assert!(
+            WirelessOledCommand::Release {
+                through_receiver: false
+            }
+            .serialize(&mut small, HidDeviceType::Keyboard)
+            .is_err()
+        );
+        assert_eq!(CommandCode::from_report_byte(0x69), Some(CommandCode::ScreenRelease));
+        assert_eq!(CommandCode::from_report_byte(0xF0), None);
+        assert_eq!(CommandCode::from_report_byte(0xF1), None);
     }
 
     // Vectors from GG's `apex_3` spec: `set_led_colors` and `global_brightness`, 33-byte output reports.

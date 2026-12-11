@@ -1,11 +1,13 @@
 //! `[EXPERIMENTAL]` Apex Pro TKL 2023 (`0x1628`) commands read from GG's device spec: live analog-key
 //! settings and the OLED. Nothing here is confirmed on hardware.
 
+use colored::Colorize;
 use steelseries_gg::devices::hid_reports::{
     Apex2022DisplayCommand, HallLayer, HidReportBuilder, PROFILE_CHUNK_REPORT_SIZE,
 };
 use steelseries_gg::devices::keyboards::apex_pro_tkl_2023::{AnalogSetting, analog_report, key_actuation_setting};
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
+use steelseries_gg::devices::keyboards::models::keyboard_model;
 use steelseries_gg::devices::keyboards::oled;
 use steelseries_gg::devices::{DeviceManager, DeviceType, HidDeviceType, KeyMappingDatabase, product_ids};
 use steelseries_gg::{Error, Result};
@@ -178,6 +180,17 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
     let keyboard_info = manager
         .first_device_of_type(DeviceType::Keyboard)
         .ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
+    if keyboard_model(keyboard_info.product_id)
+        .and_then(|model| model.screen)
+        .is_some_and(|screen| !screen.is_confirmed())
+    {
+        eprintln!(
+            "{}",
+            "[EXPERIMENTAL] OLED frames are confirmed on the Apex Pro TKL 2023 (0x1628) only; on this model they come \
+             from the OpenGG fork or GG specs and were not sent from ssgg on hardware."
+                .yellow()
+        );
+    }
     let mut keyboard = manager.open_keyboard(keyboard_info)?;
     crate::warn_if_gg_engine_running();
     keyboard.send_display_command(command)?;

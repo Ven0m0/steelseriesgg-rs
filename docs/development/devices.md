@@ -68,7 +68,7 @@ hall switches. "Spec lighting keys" is the layout GG lights, not necessarily the
 | PID | Feature report | Mapping keys | Analog keys | Second layer | OLED | Spec lighting keys |
 |-----|----------------|--------------|-------------|--------------|------|---------------|
 | 0x1628 | 645 | 91 | 68 | yes | yes, row-major | 84 |
-| 0x1642, 0x1660, 0x1662 | 645 | 91 | 68 | yes | yes, column-packed in the spec (refused) | 85 (+ `0xFB`) |
+| 0x1642, 0x1660, 0x1662 | 645 | 91 | 68 | yes | yes, column-packed `[EXPERIMENTAL]` | 85 (+ `0xFB`) |
 | 0x161E, 0x1648 | 513 | 68 | 68 | yes | no | 61 |
 | 0x1634 (Apex 9 TKL) | 513 | 91 | no live table | no | no | 84 |
 | 0x1620 (Apex 9 Mini) | 513 | 68 | no live table | no | no | 61 |
@@ -77,6 +77,14 @@ The typed mapping, macro, query, display and profile commands are sized for the 
 boards get only the direct lighting frame. The `00 41` release is allowed only on the hardware-confirmed
 `0x1628`; its output report shape is unverified on the other boards. The 2024 Pro TKL boards (`0x1642`, `0x1660`, `0x1662`) have their own raw
 hall-threshold tables, so the live `38 6x` frames stay `0x1628`-only.
+
+The OLED column is not taken from this table: each keyboard row in `src/devices/keyboards/models.rs` carries its
+`screen` (family and picture layout, from the OpenGG fork d31ce99d, ported 2026-12-11). `DirectWrite` (`1F 81`/`1F 82`)
+on `0x1628` (row-major, confirmed) and `0x1642`/`0x1660`/`0x1662` (column-packed); `GameSense` (`61` picture,
+`69` release) on `0x1640`/`0x1650`/`0x1652` (column-packed) and `0x1610`/`0x1612`/`0x1614`/`0x1618`/`0x161C`
+(row-major); `Wireless` (`0A`/`0B`, `| 0x40` through the receiver) on `0x1630`/`0x1632` (row-major) and
+`0x1644`/`0x1646` (column-packed). Everything but `0x1628` is `[EXPERIMENTAL]`; the on-board image (`38 83`) stays
+`0x1628`-only.
 
 **Mini lighting supports US layouts only**, including the Apex 9 Mini (`0x1620`) and Pro Mini
 (`0x161E`, `0x1648`). Layout detection is unavailable because the `F2` query is refused on these 513-byte
