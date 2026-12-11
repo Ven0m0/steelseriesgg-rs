@@ -40,7 +40,8 @@ Code: `src/devices/keyboards/apex_pro_2024_profile.rs`.
 | 2657 + i | release mode: `00` off, `02` Rapid Trigger |
 | 0x310C | checksum `u32 LE`: `profile_checksum` (STM32 CRC-32 over little-endian words) of bytes `0..0x310C` |
 
-`slot` is the index in `SLOTS_1610`; the analog index i is `slot - 48` for the 68 keys in slots 48..115. The
+`slot` is the index in `SLOTS_1610`; the analog index i is `slot - 48`. Each analog table has 70 entries, for slots
+48 to 117: 68 keys in slots 48..115, and slots 116 and 117 (indexes 68 and 69) are empty. The
 actuation step table (0.1 to 4.0 mm) is the `0x1640` one from the captures; it differs from the `0x1628` table from
 1.1 mm on. The firmware loads a slot whose schema and checksum match without further checks; on a mismatch it falls
 back to its default config.

@@ -415,6 +415,8 @@ pub fn plan_slot_edit(original: &[u8], changes: &[SlotChange]) -> Result<SlotEdi
                 change.field()
             )));
         }
+        // A META map bit that flips gets its own plan line, so a flip with an unchanged entry is still shown.
+        let mut map_flip = None;
         // Each arm returns the field's offset, its old and new bytes, and the (offset, value) writes it admits.
         let (offset, old, new, writes): FieldEdit = match change {
             SlotChange::Remap { to, .. } => {
@@ -462,7 +464,8 @@ pub fn plan_slot_edit(original: &[u8], changes: &[SlotChange]) -> Result<SlotEdi
                 }
                 if after[2..] != before[2..] {
                     return Err(Error::InvalidConfig(format!(
-                        "key 0x{key:02X} holds the META entry {before:02x?}: GG writes such an entry only when its                          last three bytes are zero"
+                        "key 0x{key:02X} holds the META entry {before:02x?}: GG writes such an entry only when its \
+                         last three bytes are zero"
                     )));
                 }
                 let bit = META_MAP + usize::from(key / 8);
@@ -472,6 +475,15 @@ pub fn plan_slot_edit(original: &[u8], changes: &[SlotChange]) -> Result<SlotEdi
                 } else {
                     image[bit] | mask
                 };
+                if map != image[bit] {
+                    map_flip = Some(PlanEntry {
+                        key,
+                        field: "META map bit",
+                        offset: bit,
+                        old: vec![u8::from(image[bit] & mask != 0)],
+                        new: vec![u8::from(map & mask != 0)],
+                    });
+                }
                 let writes = vec![(offset, after[0]), (offset + 1, after[1]), (bit, map)];
                 (offset, before.to_vec(), after.to_vec(), writes)
             }
@@ -541,6 +553,7 @@ pub fn plan_slot_edit(original: &[u8], changes: &[SlotChange]) -> Result<SlotEdi
                 new,
             });
         }
+        entries.extend(map_flip);
     }
 
     if entries.is_empty() {
@@ -668,6 +681,29 @@ mod tests {
         assert_eq!(changed(&plan.image, &cleared.image), with_crc(vec![70, 1600]));
         assert_eq!(cleared.image[1600..1605], [0, 0xCD, 0, 0, 0]);
         assert_eq!(cleared.image[70] & 0x20, 0);
+    }
+
+    #[test]
+    fn a_meta_bit_flip_with_an_unchanged_entry_is_a_plan_line() {
+        let mut original = region();
+        original[1600..1605].copy_from_slice(&[0x51, 0x46, 0, 0, 0]);
+        seal(&mut original);
+        let set = SlotChange::Meta {
+            key: 0xE5,
+            target: MetaTarget::Key(0x46),
+        };
+        let plan = plan_slot_edit(&original, &[set]).unwrap();
+        assert_eq!(changed(&original, &plan.image), with_crc(vec![70]));
+        assert_eq!(
+            plan.entries,
+            [PlanEntry {
+                key: 0xE5,
+                field: "META map bit",
+                offset: 70,
+                old: vec![0],
+                new: vec![1],
+            }]
+        );
     }
 
     #[test]

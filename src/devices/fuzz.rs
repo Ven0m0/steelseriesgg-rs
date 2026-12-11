@@ -20,13 +20,14 @@ pub struct FuzzParams {
 }
 
 /// Command bytes the fuzzer never sends, because they change what a board stores or runs: profile erase `02`,
-/// buffer write / profile chunk `03`, push `05`, APPLY / save `09`, mouse save `11`, threshold table `31`, meta key
-/// `35`, key-mapping write `36`, live analog keys and on-board OLED image `38`, META mask `3C`, volatile profile /
-/// release `41`, key-binding writes `4D` and `63`, driver mode `6C`, region write `75`, file open `88`, deploy `89`,
-/// commit `B1`, load `B2`, file commit `EB`. Any other unknown byte may still change something.
+/// buffer write / profile chunk `03`, push `05`, APPLY / save `09`, mouse save `11`, threshold table `31`, save RAM
+/// profile to a slot `32`, meta key `35`, key-mapping write `36`, live analog keys and on-board OLED image `38`, META
+/// mask `3C`, volatile profile / release `41`, key-binding writes `4D` and `63`, driver mode `6C`, on-chip flash
+/// writes `71`, `72` and `77`, region write `75`, file open `88`, deploy `89`, commit `B1`, load `B2`, file commit
+/// `EB`. Any other unknown byte may still change something.
 pub const NEVER_FUZZED: &[u8] = &[
-    0x02, 0x03, 0x05, 0x09, 0x11, 0x31, 0x35, 0x36, 0x38, 0x3C, 0x41, 0x4D, 0x63, 0x6C, 0x75, 0x88, 0x89, 0xB1, 0xB2,
-    0xEB,
+    0x02, 0x03, 0x05, 0x09, 0x11, 0x31, 0x32, 0x35, 0x36, 0x38, 0x3C, 0x41, 0x4D, 0x63, 0x6C, 0x71, 0x72, 0x75, 0x77,
+    0x88, 0x89, 0xB1, 0xB2, 0xEB,
 ];
 
 /// The command bytes of `start..=end` the fuzzer sends: the range without [`NEVER_FUZZED`].

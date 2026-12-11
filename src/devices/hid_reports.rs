@@ -1647,8 +1647,8 @@ impl HidCommand for ScreenReleaseCommand {
 
 /// [EXPERIMENTAL] OLED frames of the wireless screen family, 642-byte feature reports: `00 <0A | mask> <640 bytes>`
 /// for a picture, `00 <0B | mask>` to hand the screen back to the firmware. The mask is `0x40` through the 2.4 GHz
-/// receiver and `0x00` over the cable (through the receiver the release is `00 4B`, the bytes of
-/// [`DirectInitCommand`]). From the OpenGG fork (d31ce99d, ported 2026-12-11), untested.
+/// receiver and `0x00` over the cable (through the receiver the release is `00 4B`, the `0x4B` byte of the removed
+/// Gen 3 init report). From the OpenGG fork (d31ce99d, ported 2026-12-11), untested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WirelessOledCommand<'a> {
     Image {

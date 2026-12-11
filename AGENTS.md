@@ -19,14 +19,15 @@ Use `rg --files src/` for the full tree. Non-obvious entry points:
 
 ```
 src/main.rs                    main() and the active cmd_* handlers (rgb, profile, headset, mouse, remap, ...)
-src/commands/                  moved cmd_* families: onboard.rs, gen3_profile.rs, keymap.rs, apex_2023.rs, performance.rs, diagnostics.rs
+src/commands/                  moved cmd_* families: onboard.rs, gen3_profile.rs, slot_edit.rs, keymap.rs, apex_2023.rs, performance.rs, diagnostics.rs
 src/input/                     feature `remap`: key remapper (remapper.rs pure core, linux.rs evdev/uinput)
 src/cli.rs                     clap types (Cli, Commands, *Action) and argument parse helpers
 src/daemon.rs                  daemon loop, hot-plug monitoring, GameSense startup
 src/error.rs                   crate::error::Error (thiserror) + Result alias
 src/devices/hid_reports.rs     HidReportBuilder and typed HID commands - use this, not raw bytes
 src/devices/discovery.rs       DeviceManager: enumeration, hot-plug, fingerprinting
-src/devices/keyboards/         Keyboard impls (apex.rs, apex_7.rs, apex_pro_tkl_2023.rs = mixed, status in the rules file, apex_m750.rs)
+src/devices/keyboards/         Keyboard impls (apex.rs, apex_7.rs, apex_pro_tkl_2023.rs = mixed, status in the rules file, apex_m750.rs,
+                               apex_pro_2024_profile.rs; legacy_transfer.rs = shared legacy on-board transfer, Apex 7 and Apex Pro 2024)
 src/devices/headsets/          generic headset + nova7.rs (Arctis Nova 7 family, experimental)
 src/devices/mice/              rivalcfg Modern family mice (modern.rs, dpi_tables.rs) and Rival 600 (rival600.rs); status in the rules file
 src/gamesense/server.rs        Axum HTTP server (port 27301)

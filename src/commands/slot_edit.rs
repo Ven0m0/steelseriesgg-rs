@@ -1,7 +1,8 @@
 //! `[EXPERIMENTAL]` `ssgg onboard slot-edit` and `slot-restore`: rewrite one on-board profile slot of a keyboard
-//! whose model row sets `can_edit_profile_slot` (the Apex Pro (2024) `0x1640`) with the legacy transfer. The same
-//! edit was confirmed in OpenGG on that board (fw 4.16.8, Windows, 2026-12-05..08); none of it has been replayed
-//! from `ssgg`.
+//! whose model row sets `can_edit_profile_slot` (the Apex Pro (2024) `0x1640`) with the legacy transfer. Base remap,
+//! first actuation point and Rapid Trigger were confirmed in OpenGG on that board (fw 4.16.8, Windows,
+//! 2026-12-05..08); META bindings and the second actuation point come from captures only. None of it has been
+//! replayed from `ssgg`.
 //!
 //! Guards, in order: no SteelSeries process runs, the firmware is the row's, the target is not the running config
 //! (which the user names; it is not detected), the slot reads back twice the same with schema `0x000F` and a
@@ -196,6 +197,32 @@ fn save_backup(product_id: u16, slot: u8, label: &str, region: &[u8]) -> Result<
     Ok(path)
 }
 
+/// The product ID and config number in a backup's file name, when it follows [`save_backup`]'s
+/// `<pid>-slot<config>-...` pattern; a renamed file gives `None`.
+fn backup_origin(path: &Path) -> Option<(u16, u8)> {
+    let name = path.file_name()?.to_str()?;
+    let (pid, rest) = name.split_once("-slot")?;
+    let (config, _) = rest.split_once('-')?;
+    let lower_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    if pid.len() != 4 || !pid.bytes().all(lower_hex) || !config.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((u16::from_str_radix(pid, 16).ok()?, config.parse().ok()?))
+}
+
+/// Refuses a backup whose file name records another keyboard or config than the target.
+fn check_backup_origin(path: &Path, product_id: u16, slot: u8) -> Result<()> {
+    match backup_origin(path) {
+        Some((pid, config)) if pid != product_id || config != slot + 1 => Err(Error::InvalidConfig(format!(
+            "{} was saved from {pid:04x} config {config}, but the target is {product_id:04x} config {}; nothing was \
+             written. Rename the file to restore it there anyway",
+            path.display(),
+            slot + 1
+        ))),
+        _ => Ok(()),
+    }
+}
+
 fn restore_command(slot: u8, active: u8, backup: &Path) -> String {
     format!(
         "ssgg onboard slot-restore --slot {} --active {} --from \"{}\" --yes",
@@ -306,6 +333,7 @@ pub(crate) fn cmd_slot_restore(manager: Option<&mut DeviceManager>, args: &Onboa
         ));
     }
     let (mut keyboard, model) = open_slot_keyboard(manager)?;
+    check_backup_origin(&args.from, model.product_id, slot)?;
     // The slot about to be overwritten is saved as it reads, valid or not.
     let current = keyboard.read_profile_slot(slot)?;
     let saved = save_backup(model.product_id, slot, "-before-restore", &current)?;
@@ -347,6 +375,21 @@ mod tests {
         assert_eq!(parse_hid_for("ESCAPE", pid).ok(), Some(0x29));
         assert_eq!(parse_key("W", pid).ok(), Some(0x1A));
         assert!(parse_key("0xFF", pid).is_err(), "no slot holds 0xFF");
+    }
+
+    #[test]
+    fn a_backup_named_for_another_keyboard_or_config_is_refused() {
+        let named = |name: &str| PathBuf::from("backups").join(name);
+        assert_eq!(backup_origin(&named("1640-slot2-1765400000.bin")), Some((0x1640, 2)));
+        assert!(check_backup_origin(&named("1640-slot2-1765400000.bin"), 0x1640, 1).is_ok());
+        assert!(check_backup_origin(&named("1640-slot2-1765400000-before-restore.bin"), 0x1640, 1).is_ok());
+        assert!(check_backup_origin(&named("1640-slot2-1765400000.bin"), 0x1640, 2).is_err());
+        assert!(check_backup_origin(&named("1628-slot2-1765400000.bin"), 0x1640, 1).is_err());
+        assert!(
+            check_backup_origin(&named("my-backup.bin"), 0x1628, 4).is_ok(),
+            "a renamed file is accepted"
+        );
+        assert_eq!(backup_origin(&named("1640-slot2.bin")), None);
     }
 
     #[test]

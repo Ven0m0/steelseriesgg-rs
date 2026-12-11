@@ -38,7 +38,8 @@ wire offset  0      1      2 + 4*i ...        338 .. 643
   keyboard keeps the last frame. `ssgg rgb` warns about this on Windows.
 - Brightness 0 in GG produced all-zero RGB in these frames (software scaling). A mid-level
   brightness was not distinguishable in this capture.
-- The `0x4B` init report used by the code was not seen: GG's startup precedes the capture.
+- The `0x4B` init report the code used then was not seen: GG's startup precedes the capture. (Since 2026-12-11
+  no code sends `0x4B`.)
 - `ssgg rgb color` and `ssgg rgb perkey` both build this frame as a feature report. Per-key sends all 84
   entries; unlisted keys keep the colour of the last frame `ssgg` saved (`direct-frame-1628.bin` in the config
   directory) and are black only when none is saved, since no read-back of the current colours is known. The old
@@ -150,9 +151,9 @@ Over about one minute, including the owner opening the keyboard's actuation sett
   every few seconds. Opening the actuation page triggered none of these, and no new command.
 - **Superseded 2026-11-10: profile read-back exists (`83 01`, all five slots), lighting read-back still none.**
   Original conclusion of this trace: this firmware/GG version has no actuation (or lighting) read-back at all. GG's actuation
-  UI is backed entirely by its own cached config, not a hardware query. This matches what `ssgg actuation`
-  already showed indirectly (`0x2D` has no effect on `0x1628`, confirmed by the owner 2026-10-21) and
-  explains it: GG does not read it; firmware 1.19.7 has a `B8 61` read handler (static, 2026-11-14, untested), so "nothing to read" is not established.
+  UI is backed entirely by its own cached config, not a hardware query. The owner's 2026-10-21 test of
+  `ssgg actuation` (no effect on `0x1628`) went out through the legacy path before its 2026-10-25 fix, as the
+  shifted frame `00 00 2D`, so it says nothing about `0x2D` (see its row in the rules file). GG does not read it; firmware 1.19.7 has a `B8 61` read handler (static, 2026-11-14, untested), so "nothing to read" is not established.
 - The engine's heap held the exact live JSON settings object GG keeps for this device (device id 242,
   profile name `Config 5`), decoded whole via `ReadProcessMemory` + JSON parsing of the heap bytes
   (no decryption of anything was needed or attempted; this is the engine's live, already-decoded state).
@@ -382,8 +383,8 @@ buffer format" under the 2026-12-10 capture.
    keyboard turned solid red (user-confirmed). Per-key tested 2026-10-21: `ssgg rgb perkey set-key W red`
    lit W red and turned every other key off (by design: a per-key frame replaces all 84 keys and unlisted
    ones send black; `ssgg` now merges onto the last frame it sent, see `apex_pro_tkl_2023.rs`). Other
-   colours and Linux hidraw were still not tested. The 0x4B init is skipped for this model and was not
-   needed in either test.
+   colours and Linux hidraw were still not tested. The 0x4B init was skipped for this model and was not
+   needed in either test (since 2026-12-11 no code sends it).
 4. The init sequence at GG startup (needs a capture that begins before GG launches).
 5. ~~What `38 66` toggles globally and what `38 67` configures.~~ Per GG's decrypted device spec
    (`apex_pro_tkl_2022`, 2026-10-24): `38 66 <0|1>` is `rapid_tap_enable`, `38 67` is `rapid_tap_pairs`

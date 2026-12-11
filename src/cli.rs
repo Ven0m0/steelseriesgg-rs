@@ -293,7 +293,8 @@ pub(crate) enum OnboardAction {
     /// [EXPERIMENTAL] Edit one on-board profile slot of the Apex Pro (2024) (0x1640, firmware 4.16.8): base key
     /// bindings, META bindings, first and second actuation points, Rapid Trigger. Reads the slot twice, saves it,
     /// prints the plan; with `--yes` it rewrites the slot and reads it back. **Replaces the slot's stored profile.**
-    /// The same edit was confirmed in OpenGG on that board, not yet replayed from `ssgg`.
+    /// Base remap, first actuation point and Rapid Trigger were confirmed in OpenGG on that board, not yet replayed
+    /// from `ssgg`; META bindings and the second actuation point come from captures only.
     SlotEdit(OnboardSlotEditArgs),
 
     /// [EXPERIMENTAL] Write a slot backup saved by `slot-edit` back to the Apex Pro (2024) (0x1640), under the same
