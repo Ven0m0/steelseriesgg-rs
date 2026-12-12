@@ -2,7 +2,9 @@
 
 Reverse-engineering aid for the on-board profile (schema 0x000F): it rebuilds every profile file GG sends
 (open 88 / buffer 03 / push 05 / commit EB), checks its CRC, and names each byte that changed using GG's own
-schema F layout (`src/devices/keyboards/apex_pro_2024_profile.rs`: the offsets below match its constants).
+schema F layout (OpenGG's `schema_f.rs`). The binding tables, actuation arrays, META map, payload length and
+checksum offset match the constants of `src/devices/keyboards/apex_pro_2024_profile.rs`; the other spans (name, colours,
+rapid tap, protection, macros, guid) have no constant there and are as OpenGG has them.
 Read-only: it never talks to a keyboard.
 
 Ported from OpenGG (Lampadina17/OpenGG, branch `opengg`, `tools/gg-capture/gg_capture.py`, MIT).
