@@ -73,12 +73,31 @@ pub(crate) const GEN1_FRAME: DirectFrame = DirectFrame {
     length: APEX_2023_PACKET_LENGTH,
     keys: TKL_KEYS,
 };
+/// The ISO-only keys `#'` (`0x32`) and `<>|` (`0x64`), which the spec's US layout leaves out.
+const ISO_KEYS: [u8; 2] = [0x32, 0x64];
+
+/// The 2024 TKL spec layout plus `ISO_KEYS`. A frame names keys by HID usage and the board ignores usages it lacks
+/// (an ISO-DE `0x1642` with `0x31` in the frame, 2026-12-12), so one table covers US and ISO boards.
+const TKL_2024_DIRECT_KEYS: [u8; 87] = {
+    let mut keys = [0u8; 87];
+    let mut i = 0;
+    while i < TKL_2024_LIGHTING_KEYS.len() {
+        keys[i] = TKL_2024_LIGHTING_KEYS[i];
+        i += 1;
+    }
+    keys[85] = ISO_KEYS[0];
+    keys[86] = ISO_KEYS[1];
+    keys
+};
+
 /// [EXPERIMENTAL] Wired Apex Pro TKL (2024) `0x1642` and its Cyber / Steel siblings: `0x40` in 645 bytes with the
-/// spec's 85-key layout, no init (GG 125 spec via OpenGG ffa4ae08, 2026-12-09). Untested.
+/// spec's 85-key layout plus the ISO keys, no init (GG 125 spec via OpenGG ffa4ae08, 2026-12-09). Solid colour
+/// confirmed on an ISO-DE `0x1642` (Linux, 2026-12-12), every key lit; the US layout without `ISO_KEYS` left `#'`
+/// and `<>|` dark.
 pub(crate) const GEN3_FRAME: DirectFrame = DirectFrame {
     packet_id: CommandCode::Apex2023Direct,
     length: WIRED_2023_PACKET_LENGTH,
-    keys: &TKL_2024_LIGHTING_KEYS,
+    keys: &TKL_2024_DIRECT_KEYS,
 };
 
 /// [EXPERIMENTAL] The wireless boards' frame: `0x61` through the 2.4 GHz receiver, `0x21` over the cable, 642 bytes
@@ -1499,7 +1518,7 @@ mod tests {
     }
 
     #[test]
-    fn tkl_key_grid_holds_exactly_the_wired_2023_keys() {
+    fn tkl_key_grid_holds_exactly_the_wired_2023_keys_the_iso_keys_and_0xfb() {
         let mut grid: Vec<u8> = crate::devices::key_mapping::TKL_KEY_GRID
             .iter()
             .flatten()
@@ -1507,9 +1526,21 @@ mod tests {
             .filter(|&u| u != 0)
             .collect();
         let mut keys = WIRED_2023_KEYS.to_vec();
+        keys.extend(ISO_KEYS);
+        keys.push(0xFB);
         grid.sort_unstable();
         keys.sort_unstable();
         assert_eq!(grid, keys);
+    }
+
+    /// A wave reaches the ISO keys with their neighbours, not at the board's centre (ISO-DE `0x1642`, 2026-12-12).
+    #[test]
+    fn the_iso_keys_have_their_own_grid_positions() {
+        use crate::devices::key_mapping::tkl_key_position;
+        assert_eq!(tkl_key_position(0x32), Some((12.0 / 17.0, 3.0 / 5.0)));
+        assert_eq!(tkl_key_position(0x64), Some((1.0 / 17.0, 4.0 / 5.0)));
+        // Play/pause on the 2024 TKLs, right above Page Up (0x1642, 2026-12-12).
+        assert_eq!(tkl_key_position(0xFB), Some((1.0, 0.0)));
     }
 
     #[test]
@@ -1994,26 +2025,20 @@ mod tests {
         }
     }
 
-    /// Every capability row's frame lights exactly the keys of its `spec_lighting_keys` column, and its count byte
-    /// says so (GG 125 spec via OpenGG ffa4ae08).
+    /// Every capability row's frame lights exactly the keys of its `spec_lighting_keys` column (on the 2024 TKLs
+    /// followed by `ISO_KEYS`), and its count byte says so (GG 125 spec via OpenGG ffa4ae08).
     #[test]
     fn the_frame_sent_is_the_spec_layout_on_every_capability_row() {
         use crate::devices::keyboards::model_caps::MODEL_CAPS;
         for caps in MODEL_CAPS {
             let keyboard = keyboard_for(caps.product_id);
-            assert_eq!(
-                keyboard.direct_keys(),
-                caps.spec_lighting_keys,
-                "{:#06x}",
-                caps.product_id
-            );
+            let mut expected = caps.spec_lighting_keys.to_vec();
+            if keyboard.frame().keys == TKL_2024_DIRECT_KEYS.as_slice() {
+                expected.extend(ISO_KEYS);
+            }
+            assert_eq!(keyboard.direct_keys(), expected, "{:#06x}", caps.product_id);
             let frame = keyboard.frame_for(&keyboard.direct_entries(|_| Color::RED)).unwrap();
-            assert_eq!(
-                usize::from(frame[2]),
-                caps.spec_lighting_keys.len(),
-                "{:#06x}",
-                caps.product_id
-            );
+            assert_eq!(usize::from(frame[2]), expected.len(), "{:#06x}", caps.product_id);
         }
     }
 
@@ -2243,11 +2268,12 @@ mod tests {
             product_ids::APEX_PRO_TKL_2024_STEEL,
         ] {
             let keyboard = keyboard_for(pid);
-            assert_eq!(keyboard.direct_keys(), TKL_2024_LIGHTING_KEYS, "{pid:#06x}");
+            assert_eq!(keyboard.direct_keys()[..85], TKL_2024_LIGHTING_KEYS, "{pid:#06x}");
+            assert_eq!(keyboard.direct_keys()[85..], ISO_KEYS, "{pid:#06x}");
             let frame = keyboard.frame_for(&keyboard.direct_entries(|_| Color::RED)).unwrap();
             assert_eq!(frame.len(), 645, "{pid:#06x}");
-            assert_eq!(&frame[..7], &[0x00, 0x40, 85, 0x29, 0xFF, 0x00, 0x00], "{pid:#06x}");
-            assert!(frame[3 + 85 * 4..].iter().all(|&b| b == 0));
+            assert_eq!(&frame[..7], &[0x00, 0x40, 87, 0x29, 0xFF, 0x00, 0x00], "{pid:#06x}");
+            assert!(frame[3 + 87 * 4..].iter().all(|&b| b == 0));
         }
     }
 
@@ -2332,7 +2358,7 @@ mod tests {
 
         type Frame = Option<(CommandCode, usize, usize)>;
         const GEN1: Frame = Some((D3A, 643, 112));
-        const GEN3: Frame = Some((D40, 645, 85));
+        const GEN3: Frame = Some((D40, 645, 87));
         const APEX_9: Frame = Some((D40, 513, 84));
         const WIRED_2023: Frame = Some((D40, 645, 84));
         const MINI: Frame = Some((D40, 513, 61));
