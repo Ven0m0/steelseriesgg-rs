@@ -68,3 +68,22 @@ guard (the boot slot is also unknown). The slot is read twice; both reads must m
 `--yes`; after it ssgg waits 1000 ms (OpenGG saw a torn read straight after the commit) and reads back up to 6 times,
 250 ms apart, until two reads in a row equal the written image. On failure it prints the exact `slot-restore`
 command.
+
+## Diff a GG capture
+
+`scripts/gg_capture.py` (ported from OpenGG's `tools/gg-capture`) reads a USBPcap capture of GG writing to a `0x1640`,
+rebuilds every profile file GG sends (`88` open, `03` buffer, `05` push, `EB` commit), checks its checksum and names each
+changed byte by its schema `0x000F` field and key. It never talks to a keyboard and needs `tshark`.
+
+```
+python -I scripts/gg_capture.py CAPTURE.pcapng [--backup SLOTn.bin] [--all-frames]
+python -I scripts/gg_capture.py --self-test
+```
+
+Make a capture with one change, made and undone, so the two profile writes differ by exactly that change:
+
+1. Quit `ssgg` and the GG tray; either would talk to the keyboard.
+2. Start USBPcap on the keyboard's hub, wait 3 s, make one change in GG, wait 10 s.
+3. Undo it in GG, wait 10 s, stop and save the capture.
+
+`--self-test` checks the key table and the checksum only; the tshark path has not run on a capture from this repo.
