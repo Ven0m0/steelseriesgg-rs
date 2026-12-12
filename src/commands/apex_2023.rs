@@ -53,7 +53,7 @@ fn key_change(pair: &str) -> Result<(u8, u8)> {
     Ok((hid, (mm * 10.0).round() as u8))
 }
 
-fn setting_for(action: &ActuationAction, table: &HallTable) -> Result<(AnalogSetting, bool)> {
+fn setting_for(action: &ActuationAction, product_id: u16, table: &HallTable) -> Result<(AnalogSetting, bool)> {
     let layer = |second: bool| if second { HallLayer::Second } else { HallLayer::Primary };
     Ok(match action {
         ActuationAction::Set { mm, second, dry_run } => {
@@ -88,7 +88,10 @@ fn setting_for(action: &ActuationAction, table: &HallTable) -> Result<(AnalogSet
         }
         ActuationAction::SetKey { keys, second, dry_run } => {
             let changes = keys.iter().map(|pair| key_change(pair)).collect::<Result<Vec<_>>>()?;
-            (key_actuation_setting(layer(*second), &changes, table)?, *dry_run)
+            (
+                key_actuation_setting(product_id, layer(*second), &changes, table)?,
+                *dry_run,
+            )
         }
         ActuationAction::ClearSecond { dry_run } => (
             AnalogSetting::Actuation {
@@ -124,10 +127,10 @@ pub(crate) async fn cmd_actuation(manager: &DeviceManager, action: ActuationActi
             "Apex Pro TKL 2023 (0x1628)".to_string(),
         ),
     };
-    let table = frame_caps
-        .and_then(|caps| caps.actuation_points)
+    let (product_id, table) = frame_caps
+        .and_then(|caps| Some((caps.product_id, caps.actuation_points?)))
         .ok_or_else(|| Error::Other("no hall-threshold table for the actuation frame".to_string()))?;
-    let (setting, dry_run) = setting_for(&action, table)?;
+    let (setting, dry_run) = setting_for(&action, product_id, table)?;
     if dry_run {
         let (report, feature) = analog_report(&setting, table)?;
         let kind = if feature { "feature" } else { "output" };

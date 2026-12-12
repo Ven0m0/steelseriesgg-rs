@@ -16,7 +16,6 @@ use crate::devices::hid_reports::{
     RegionWriteCommand, ScreenReleaseCommand, SetProfileVolatileCommand, WirelessOledCommand,
 };
 use crate::devices::key_mapping::{KeyAddress, KeyId, KeyMapping};
-use crate::devices::product_ids;
 use crate::devices::zone_mapping::{ZoneEffect, ZoneMapping};
 use crate::devices::{Device, DeviceInfo, DeviceType};
 use crate::rgb::{Color, PerKeyEffect};
@@ -302,17 +301,17 @@ impl SentFrames {
         self.save(&Self::colours_name(product_id), &bytes);
     }
 
-    /// The last `(hid, h, l)` threshold frame sent for `layer` of the wired board; `None` unless it holds
-    /// exactly the 68 analog keys.
-    fn thresholds(&self, layer: HallLayer) -> Option<Vec<(u8, u8, u8)>> {
-        let bytes = self.load(&Self::thresholds_name(layer))?;
+    /// The last `(hid, h, l)` threshold frame sent for `layer` of `product_id`; `None` unless it holds exactly the
+    /// 68 analog keys. Per board: the raw values follow each board's hall table.
+    fn thresholds(&self, product_id: u16, layer: HallLayer) -> Option<Vec<(u8, u8, u8)>> {
+        let bytes = self.load(&Self::thresholds_name(product_id, layer))?;
         let frame: Vec<_> = bytes.as_chunks::<3>().0.iter().map(|e| (e[0], e[1], e[2])).collect();
         (frame.len() == analog_keys().len()).then_some(frame)
     }
 
-    fn save_thresholds(&self, layer: HallLayer, frame: &[(u8, u8, u8)]) {
+    fn save_thresholds(&self, product_id: u16, layer: HallLayer, frame: &[(u8, u8, u8)]) {
         let bytes: Vec<u8> = frame.iter().flat_map(|&(hid, h, l)| [hid, h, l]).collect();
-        self.save(&Self::thresholds_name(layer), &bytes);
+        self.save(&Self::thresholds_name(product_id, layer), &bytes);
     }
 
     /// The software brightness (0-100) last set for `product_id`; 100 when none was saved.
@@ -334,12 +333,8 @@ impl SentFrames {
         format!("direct-brightness-{product_id:04x}.bin")
     }
 
-    fn thresholds_name(layer: HallLayer) -> String {
-        format!(
-            "actuation-{:04x}-layer{:02x}.bin",
-            product_ids::APEX_PRO_TKL_2023,
-            layer as u8
-        )
+    fn thresholds_name(product_id: u16, layer: HallLayer) -> String {
+        format!("actuation-{product_id:04x}-layer{:02x}.bin", layer as u8)
     }
 
     fn load(&self, name: &str) -> Option<Vec<u8>> {
@@ -386,8 +381,13 @@ fn merge_actuation(
 /// # Errors
 ///
 /// Returns an error when no frame was saved, a key has no analog switch, or a distance is outside 0.1-4.0 mm.
-pub fn key_actuation_setting(layer: HallLayer, changes: &[(u8, u8)], table: &HallTable) -> Result<AnalogSetting> {
-    key_actuation_setting_in(SentFrames::in_config().as_ref(), layer, changes, table)
+pub fn key_actuation_setting(
+    product_id: u16,
+    layer: HallLayer,
+    changes: &[(u8, u8)],
+    table: &HallTable,
+) -> Result<AnalogSetting> {
+    key_actuation_setting_in(SentFrames::in_config().as_ref(), product_id, layer, changes, table)
 }
 
 /// [EXPERIMENTAL] A per-key actuation frame for the wired board built from `changes` alone, which must name every
@@ -411,17 +411,20 @@ pub fn full_actuation_setting(layer: HallLayer, changes: &[(u8, u8)], table: &Ha
 /// [`key_actuation_setting`] against a given store, so tests need not touch the user's config directory.
 fn key_actuation_setting_in(
     sent: Option<&SentFrames>,
+    product_id: u16,
     layer: HallLayer,
     changes: &[(u8, u8)],
     table: &HallTable,
 ) -> Result<AnalogSetting> {
-    let base = sent.and_then(|sent| sent.thresholds(layer)).ok_or_else(|| {
-        crate::Error::InvalidConfig(format!(
-            "no saved {layer:?}-layer actuation frame: set every key once with `ssgg actuation set <mm>{}` \
+    let base = sent
+        .and_then(|sent| sent.thresholds(product_id, layer))
+        .ok_or_else(|| {
+            crate::Error::InvalidConfig(format!(
+                "no saved {layer:?}-layer actuation frame: set every key once with `ssgg actuation set <mm>{}` \
                  so ssgg knows the other keys' values",
-            if layer == HallLayer::Second { " --second" } else { "" }
-        ))
-    })?;
+                if layer == HallLayer::Second { " --second" } else { "" }
+            ))
+        })?;
     merge_actuation(&base, layer, changes, table)
 }
 
@@ -848,7 +851,7 @@ impl ApexProTkl2023 {
         let (report, feature) = analog_report(setting, table)?;
         self.send_report(&report, feature)?;
         if let (Some((layer, frame)), Some(sent)) = (hall_frame(setting, table)?, &self.sent) {
-            sent.save_thresholds(layer, &frame);
+            sent.save_thresholds(caps.product_id, layer, &frame);
         }
         Ok(self.analog_reply())
     }
@@ -1456,6 +1459,7 @@ mod tests {
     use crate::devices::keyboards::apex_pro_tkl_2023_profile::{
         ACTUATION_POINTS, TKL_2024_ACTUATION_POINTS, actuation_raw,
     };
+    use crate::devices::product_ids;
 
     /// GG's `38 61` frame for every key of the `0x1642` at 3.0 mm, as captured (2026-12-12): ssgg's frame for the
     /// same setting matches it on every key the ISO-DE board has (GG left the six it lacks at its default).
@@ -1710,18 +1714,43 @@ mod tests {
     fn key_actuation_merges_onto_the_last_sent_layer_only() {
         let dir = tempfile::tempdir().unwrap();
         let sent = SentFrames(dir.path().join("ssgg"));
-        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)], &ACTUATION_POINTS).is_err());
+        assert!(
+            key_actuation_setting_in(
+                Some(&sent),
+                product_ids::APEX_PRO_TKL_2023,
+                HallLayer::Primary,
+                &[(0x1A, 10)],
+                &ACTUATION_POINTS
+            )
+            .is_err()
+        );
 
         let all = AnalogSetting::Actuation {
             layer: HallLayer::Primary,
             tenths_mm: Some(40),
         };
         let (layer, frame) = hall_frame(&all, &ACTUATION_POINTS).unwrap().unwrap();
-        sent.save_thresholds(layer, &frame);
+        sent.save_thresholds(product_ids::APEX_PRO_TKL_2023, layer, &frame);
+        // Raw values follow each board's table, so another board never merges onto this frame.
+        assert!(
+            key_actuation_setting_in(
+                Some(&sent),
+                product_ids::APEX_PRO_TKL_2024,
+                HallLayer::Primary,
+                &[(0x1A, 10)],
+                &TKL_2024_ACTUATION_POINTS
+            )
+            .is_err()
+        );
 
-        let AnalogSetting::Thresholds { keys, .. } =
-            key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)], &ACTUATION_POINTS).unwrap()
-        else {
+        let AnalogSetting::Thresholds { keys, .. } = key_actuation_setting_in(
+            Some(&sent),
+            product_ids::APEX_PRO_TKL_2023,
+            HallLayer::Primary,
+            &[(0x1A, 10)],
+            &ACTUATION_POINTS,
+        )
+        .unwrap() else {
             panic!("a per-key change is a threshold frame");
         };
         let (h1, l1) = actuation_raw(10).unwrap();
@@ -1732,7 +1761,16 @@ mod tests {
         } else {
             (h, l) == (h40, l40)
         }));
-        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Second, &[(0x1A, 10)], &ACTUATION_POINTS).is_err());
+        assert!(
+            key_actuation_setting_in(
+                Some(&sent),
+                product_ids::APEX_PRO_TKL_2023,
+                HallLayer::Second,
+                &[(0x1A, 10)],
+                &ACTUATION_POINTS
+            )
+            .is_err()
+        );
     }
 
     #[test]
