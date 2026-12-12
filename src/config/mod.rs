@@ -144,6 +144,11 @@ pub struct Config {
     /// Key remapper settings (`ssgg remap`, needs the `remap` feature to run)
     #[serde(default)]
     pub remap: RemapConfig,
+
+    /// `[EXPERIMENTAL]` Show CPU load, CPU temperature and memory on the OLED of every keyboard with a screen while
+    /// the daemon runs (`ssgg oled monitor` does the same for one run). Off by default; untested on hardware.
+    #[serde(default)]
+    pub oled_monitor: bool,
 }
 
 /// GameSense server configuration.

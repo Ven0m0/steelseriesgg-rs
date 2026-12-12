@@ -28,6 +28,6 @@ SSGG_GUI_DIR="$out_dir" node tools/profile-gui/selftest.mjs
 
 ## Notes
 
-- Step 2 compiles the `desktop` feature. On Linux it needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`. If cargo hits bogus E0463/ICE errors on Windows, that is memory exhaustion: retry with `-j 1`.
+- Step 2 compiles the `desktop` feature. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libayatana-appindicator3-dev`. If cargo hits bogus E0463/ICE errors on Windows, that is memory exhaustion: retry with `-j 1`.
 - Minification wraps internals in IIFEs and keeps only the `globalThis.Ssgg*` exports, so check exports, not top-level function names.
 - Report which step ran, pass/fail and the failing check names. Do not claim the minified run passed unless step 2 actually executed.

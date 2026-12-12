@@ -31,7 +31,7 @@ cargo run --release --features desktop --bin ssgg-gui
 
 The same editor and live lighting panel in a native window, no browser: WebView2 on Windows (ships with
 Windows 11 and current Windows 10), WebKitGTK on Linux, where GTK runs natively on Wayland. Linux build and run
-dependencies: `libwebkit2gtk-4.1-dev` and `libgtk-3-dev` (Debian/Ubuntu), `webkit2gtk-4.1` and `gtk3` (Arch).
+dependencies: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libayatana-appindicator3-dev` (Debian/Ubuntu), `webkit2gtk-4.1`, `gtk3` and `libayatana-appindicator` (Arch). Closing the window hides it to a tray icon ("Quit" in its menu ends the program; a running effect keeps going while it is hidden); without a tray icon, closing quits. Only one `ssgg-gui` runs at a time: starting a second one shows the first one's window and exits.
 The window talks to the server below on a random loopback port; it only navigates to that page. "Save a copy"
 saves into the Downloads folder (the webview's default; there is no save dialog). A blank window on NVIDIA under
 Wayland is a known WebKitGTK renderer problem: start with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.

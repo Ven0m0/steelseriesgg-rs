@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The editor is a remote page that talks to the loopback HTTP server only: no Tauri IPC permission.",
+  "windows": ["main"],
+  "permissions": []
+}

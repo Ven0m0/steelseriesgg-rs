@@ -27,6 +27,7 @@ pub mod performance;
 pub mod pollrate;
 pub mod profiles;
 pub mod rgb;
+pub mod stats;
 pub mod validation;
 
 #[cfg(any(feature = "audio", feature = "sonar"))]

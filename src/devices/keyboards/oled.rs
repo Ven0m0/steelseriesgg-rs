@@ -5,6 +5,7 @@
 //! 2026-11-10 (firmware 1.19.7) with the test pattern (a one-pixel line across the top), a border-and-diagonal
 //! image and the image GG itself had sent.
 
+use super::oled_font::{GLYPH_WIDTH, glyph};
 use crate::{Error, Result};
 
 pub const OLED_WIDTH: usize = 128;
@@ -26,6 +27,43 @@ pub fn frame_from_file(bytes: &[u8]) -> Result<[u8; OLED_FRAME_LEN]> {
         return Ok(raw);
     }
     parse_pbm(bytes)
+}
+
+/// Draw `text` into a row-major frame with its top-left corner at pixel (`x`, `y`), in the 8x16 Unifont glyphs of
+/// [`oled_font`](super::oled_font). Pixels are set, never cleared. Anything past the 128x40 frame is clipped and a
+/// character outside space..tilde is drawn as `?`.
+pub fn draw_text(frame: &mut [u8; OLED_FRAME_LEN], text: &str, x: usize, y: usize) {
+    const ROW_BYTES: usize = OLED_WIDTH / 8;
+    let fallback = glyph('?');
+    for (n, character) in text.chars().enumerate() {
+        let Some(rows) = glyph(character).or(fallback) else {
+            continue;
+        };
+        let left = x + n * GLYPH_WIDTH;
+        let (byte, shift) = (left / 8, left % 8);
+        for (row, &bits) in rows.iter().enumerate().take_while(|(row, _)| y + row < OLED_HEIGHT) {
+            let line = (y + row) * ROW_BYTES;
+            // `shift` is 0 when `x` is a multiple of 8; a glyph then lies in one byte, otherwise in two.
+            if byte < ROW_BYTES {
+                frame[line + byte] |= bits >> shift;
+            }
+            if shift != 0 && byte + 1 < ROW_BYTES {
+                frame[line + byte + 1] |= bits << (8 - shift);
+            }
+        }
+    }
+}
+
+/// A row-major frame as text, one string per pixel row (`#` lit, `.` dark), for `--dry-run` output.
+pub fn render_rows_ascii(frame: &[u8; OLED_FRAME_LEN]) -> Vec<String> {
+    frame
+        .chunks(OLED_WIDTH / 8)
+        .map(|row| {
+            (0..OLED_WIDTH)
+                .map(|x| if row[x / 8] & (0x80 >> (x % 8)) != 0 { '#' } else { '.' })
+                .collect()
+        })
+        .collect()
 }
 
 /// `[EXPERIMENTAL]` A row-major frame (16 bytes per row, MSB = leftmost pixel) in the column-packed layout: byte
@@ -106,6 +144,42 @@ mod tests {
         raster[1] = 0x40; // (9,0)
         raster[39 * 16 + 15] = 0x01; // (127,39)
         raster
+    }
+
+    #[test]
+    fn a_glyph_lands_at_its_row_and_column() {
+        let mut frame = [0u8; OLED_FRAME_LEN];
+        draw_text(&mut frame, "A", 8, 2);
+        let rows = glyph('A').unwrap();
+        for (row, &bits) in rows.iter().enumerate() {
+            assert_eq!(frame[(2 + row) * 16 + 1], bits, "row {row}");
+        }
+        assert!(frame[..2 * 16].iter().all(|&b| b == 0), "nothing above y = 2");
+        assert!(
+            frame[(2 + 16) * 16..].iter().all(|&b| b == 0),
+            "nothing below the glyph"
+        );
+    }
+
+    #[test]
+    fn an_unaligned_glyph_spans_two_bytes() {
+        let mut frame = [0u8; OLED_FRAME_LEN];
+        draw_text(&mut frame, "A", 4, 0);
+        let rows = glyph('A').unwrap();
+        assert_eq!(frame[4 * 16], rows[4] >> 4);
+        assert_eq!(frame[4 * 16 + 1], rows[4] << 4);
+    }
+
+    #[test]
+    fn text_off_the_frame_is_clipped_and_unknown_characters_are_question_marks() {
+        let mut clipped = [0u8; OLED_FRAME_LEN];
+        draw_text(&mut clipped, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 5, 30);
+        assert!(clipped.iter().any(|&b| b != 0));
+        let mut unknown = [0u8; OLED_FRAME_LEN];
+        draw_text(&mut unknown, "\u{e9}", 0, 0);
+        let mut question = [0u8; OLED_FRAME_LEN];
+        draw_text(&mut question, "?", 0, 0);
+        assert_eq!(unknown, question);
     }
 
     fn pbm(header: &str, raster: &[u8]) -> Vec<u8> {

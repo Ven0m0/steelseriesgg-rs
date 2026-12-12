@@ -121,7 +121,7 @@ jobs:
           mv ssgg-[0-9]*-x86_64.pkg.tar.zst "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst"
       - name: Extract standalone binaries
         # Same names as the Windows assets so ssgg-gui finds its sibling CLI (see release_cli_stem in src/gui.rs).
-        # They link the Arch libwebkit2gtk-4.1 / gtk3 the package depends on.
+        # They link the Arch libwebkit2gtk-4.1 / gtk3 the package depends on and load libayatana-appindicator at run time.
         run: |
           bsdtar -xf "ssgg-linux-x86_64${{ matrix.suffix }}.pkg.tar.zst" usr/bin/ssgg usr/bin/ssgg-gui
           mv usr/bin/ssgg "ssgg-linux-x86_64${{ matrix.suffix }}"

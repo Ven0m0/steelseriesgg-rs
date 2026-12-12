@@ -20,6 +20,8 @@ const GUI_FILES: &[&str] = &[
 ];
 
 fn main() {
+    #[cfg(feature = "desktop")]
+    tauri_build::build();
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     for name in GUI_FILES {
         let path = Path::new(GUI_DIR).join(name);

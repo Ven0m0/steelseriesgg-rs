@@ -39,10 +39,11 @@ audio = ["dep:libpulse-binding"]
 sonar = ["dep:reqwest"]
 # Linux-only evdev key remapper (grab + uinput); independent of audio and sonar
 remap = ["dep:evdev", "rustix/event"]
-# Native window around the profile editor (`ssgg-gui`): WebView2 on Windows, WebKitGTK (Wayland via GTK) on Linux
+# Tauri shell around the profile editor (`ssgg-gui`): WebView2 on Windows, WebKitGTK (Wayland via GTK) on Linux, tray icon
 desktop = [
-    "dep:wry",
-    "dep:tao",
+    "dep:tauri",
+    "dep:tauri-build",
+    "dep:tauri-plugin-single-instance",
     "dep:minify-html",
     "dep:lightningcss",
     "dep:oxc_allocator",
@@ -88,8 +89,6 @@ serde_json = "1.0.157"
 # System information for diagnostics
 sysinfo = "0.40.5"
 tabled = "0.22.0"
-# Native window and event loop for ssgg-gui (feature `desktop`); owns the GTK main loop on Linux
-tao = { version = "0.38.0", optional = true }
 
 # Error handling
 thiserror = "2.0.21"
@@ -101,9 +100,13 @@ tower-http = { version = "0.7.1", default-features = false, features = ["cors"] 
 # Logging
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-# Webview for ssgg-gui (feature `desktop`): WebView2 / WebKitGTK. Pulls the gtk-rs 0.18 stack on Linux
-# (RUSTSEC-2024-0370 proc-macro-error, RUSTSEC-2024-0429 glib: unfixable here, desktop builds only)
-wry = { version = "0.58.2", optional = true }
+# Window, webview (WebView2 / WebKitGTK) and tray of ssgg-gui (feature `desktop`). Pulls the gtk-rs 0.18 stack on Linux
+# (RUSTSEC-2024-0370 proc-macro-error, RUSTSEC-2024-0429 glib: unfixable here, desktop builds only). Tauri 2.13 sits
+# on the wry 0.58 / tao 0.38 this crate used directly before.
+tauri = { version = "2.13", default-features = false, features = ["wry", "x11", "tray-icon", "common-controls-v6"], optional = true }
+# One ssgg-gui at a time: closing the window only hides it, so a second launch would otherwise run a second server
+# and tray on the same HID devices (feature `desktop`). Linux needs D-Bus (zbus), no system library.
+tauri-plugin-single-instance = { version = "2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 hidapi = { version = "=2.6.7", default-features = false, features = ["linux-native-basic-udev"] }
@@ -135,6 +138,7 @@ tempfile = "3.27.0"
 # so desktop builds compile two oxc copies. Renovate bumps them together in one PR that never automerges
 # (renovate.json); fix build.rs on that PR until the CI desktop build is green.
 [build-dependencies]
+tauri-build = { version = "2", default-features = false, optional = true }
 lightningcss = { version = "=1.0.0-alpha.72", optional = true }
 minify-html = { version = "=0.18.1", optional = true }
 oxc_allocator = { version = "=0.158.0", optional = true }

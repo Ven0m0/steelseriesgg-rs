@@ -10,6 +10,7 @@ use steelseries_gg::devices::headsets::Headset;
 use steelseries_gg::devices::hid_reports::Apex2022DisplayCommand;
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
+use steelseries_gg::devices::keyboards::models::keyboard_model;
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType,
     discovery::{DeviceFingerprint, HotPlugEvent, print_device_summary},
@@ -17,6 +18,7 @@ use steelseries_gg::devices::{
 use steelseries_gg::gamesense::GameSenseServer;
 use steelseries_gg::profiles::ProfileManager;
 use steelseries_gg::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController};
+use steelseries_gg::stats::{self, StatsCollector};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -260,6 +262,9 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     let daemon_state_anim = daemon_state.clone();
     let animation_task = tokio::spawn(run_animation_loop(daemon_state_anim));
     let headset_task = tokio::spawn(run_headset_watch(daemon_state.clone()));
+    let oled_task = config
+        .oled_monitor
+        .then(|| tokio::spawn(run_oled_monitor(daemon_state.clone())));
 
     // Set up graceful shutdown on SIGTERM (systemd stop) and SIGINT (Ctrl+C)
     wait_for_shutdown().await?;
@@ -274,6 +279,16 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     // Abort animation task, and wait for it so no frame follows the release below
     animation_task.abort();
     headset_task.abort();
+    if let Some(task) = oled_task {
+        task.abort();
+        // Wait for it so no frame follows the reset below.
+        if let Err(e) = task.await
+            && !e.is_cancelled()
+        {
+            warn!("OLED monitor ended with an error: {e}");
+        }
+        reset_oled(&daemon_state).await;
+    }
     if let Err(e) = animation_task.await
         && !e.is_cancelled()
     {
@@ -935,6 +950,60 @@ async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
         match keyboard.send_display_command(Apex2022DisplayCommand::ClearDirect) {
             Ok(()) => info!("Released direct-mode lighting on {}", info.name),
             Err(e) => warn!("Could not release direct-mode lighting on {}: {}", info.name, e),
+        }
+    }
+}
+
+/// How often `oled_monitor` redraws the screen.
+const OLED_MONITOR_INTERVAL: Duration = Duration::from_secs(1);
+
+/// `[EXPERIMENTAL]` Show CPU load, CPU temperature and memory on the OLED of every keyboard that has a screen
+/// (`oled_monitor = true` in the config). A failed write is logged once per keyboard and tried again next tick.
+/// Untested on hardware.
+async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>) {
+    let mut collector = match StatsCollector::new() {
+        Ok(collector) => collector,
+        Err(e) => {
+            warn!("OLED monitor not started: {e}");
+            return;
+        }
+    };
+    // GG redraws the OLED at start-up and on every profile switch, so it fights the monitor.
+    crate::warn_if_gg_engine_running();
+    let mut interval = tokio::time::interval(OLED_MONITOR_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    loop {
+        interval.tick().await;
+        let frame = stats::render(&collector.snapshot());
+        let mut state = daemon_state.write().await;
+        for (serial, (keyboard, _, info)) in state.keyboards.iter_mut() {
+            if keyboard_model(info.product_id).and_then(|model| model.screen).is_none() {
+                continue;
+            }
+            match keyboard.send_display_command(Apex2022DisplayCommand::Oled(&frame)) {
+                Ok(()) => {
+                    failed.remove(serial);
+                }
+                Err(e) => {
+                    if failed.insert(serial.clone()) {
+                        warn!("OLED monitor: could not write to {}: {}", info.name, e);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Hand the OLED of every keyboard with a screen back to its firmware, after `run_oled_monitor` stopped.
+async fn reset_oled(daemon_state: &RwLock<DaemonState>) {
+    let mut state = daemon_state.write().await;
+    for (keyboard, _, info) in state.keyboards.values_mut() {
+        if keyboard_model(info.product_id).and_then(|model| model.screen).is_none() {
+            continue;
+        }
+        if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::OledReset) {
+            warn!("Could not hand the OLED of {} back: {}", info.name, e);
         }
     }
 }
