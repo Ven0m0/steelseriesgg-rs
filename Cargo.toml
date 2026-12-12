@@ -43,6 +43,7 @@ remap = ["dep:evdev", "rustix/event"]
 desktop = [
     "dep:tauri",
     "dep:tauri-build",
+    "dep:tauri-plugin-single-instance",
     "dep:minify-html",
     "dep:lightningcss",
     "dep:oxc_allocator",
@@ -103,6 +104,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # (RUSTSEC-2024-0370 proc-macro-error, RUSTSEC-2024-0429 glib: unfixable here, desktop builds only). Tauri 2.13 sits
 # on the wry 0.58 / tao 0.38 this crate used directly before.
 tauri = { version = "2.13", default-features = false, features = ["wry", "x11", "tray-icon", "common-controls-v6"], optional = true }
+# One ssgg-gui at a time: closing the window only hides it, so a second launch would otherwise run a second server
+# and tray on the same HID devices (feature `desktop`). Linux needs D-Bus (zbus), no system library.
+tauri-plugin-single-instance = { version = "2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 hidapi = { version = "=2.6.7", default-features = false, features = ["linux-native-basic-udev"] }

@@ -7,8 +7,8 @@
 // A console window would sit next to the app when launched from a shortcut.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -29,6 +29,9 @@ fn is_own_origin(uri: &str, origin: &str) -> bool {
     uri.strip_prefix(origin)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
+
+/// The editor server: the sender that stops it and its task.
+type RunningServer = (tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>);
 
 /// How long closing the window waits for the server to stop a running effect and close its connections.
 const SERVER_STOP: Duration = Duration::from_secs(3);
@@ -93,22 +96,15 @@ fn main() -> Result<()> {
     if let Ok(config) = Config::load() {
         manager.set_device_override(config.device);
     }
-    let keyboard = open_first_keyboard(&manager);
-    let headset = open_first_headset(&manager);
-    let mouse = open_first_mouse(&manager);
 
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
         .context("could not bind a loopback port")?;
     let port = listener.local_addr()?.port();
-    let (close, closed) = tokio::sync::oneshot::channel::<()>();
-    let server = runtime.spawn(async move {
-        // A dropped sender also means the window is gone.
-        let shutdown = async move { closed.await.unwrap_or_default() };
-        if let Err(e) = serve_until(listener, keyboard, headset, mouse, shutdown).await {
-            error!("editor server stopped: {e}");
-        }
-    });
+    // The stop signal and the server task, set once `setup` has started the server (first instance only).
+    let running: Arc<Mutex<Option<RunningServer>>> = Arc::new(Mutex::new(None));
+    let running_setup = running.clone();
+    let handle = runtime.handle().clone();
     let origin = format!("http://127.0.0.1:{port}");
     info!("editor at {origin}");
 
@@ -116,7 +112,24 @@ fn main() -> Result<()> {
     let tray_ready_close = tray_ready.clone();
     let page = origin.parse().context("the editor address is not a URL")?;
     let app = tauri::Builder::default()
+        // Registered first, as the plugin requires: a second launch ends here, before `setup` opens any device, and
+        // brings the first instance's window back.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .setup(move |app| {
+            // The devices are opened here, not before the builder: `open_first_keyboard` writes to the keyboard, and a
+            // second instance must not get that far.
+            let keyboard = open_first_keyboard(&manager);
+            let headset = open_first_headset(&manager);
+            let mouse = open_first_mouse(&manager);
+            let (close, closed) = tokio::sync::oneshot::channel::<()>();
+            let server = handle.spawn(async move {
+                // A dropped sender also means the window is gone.
+                let shutdown = async move { closed.await.unwrap_or_default() };
+                if let Err(e) = serve_until(listener, keyboard, headset, mouse, shutdown).await {
+                    error!("editor server stopped: {e}");
+                }
+            });
+            *running_setup.lock().unwrap_or_else(PoisonError::into_inner) = Some((close, server));
             // The page gets no Tauri IPC (see `capabilities/default.json`); it talks to the server over HTTP.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
                 .title("ssgg")
@@ -153,13 +166,16 @@ fn main() -> Result<()> {
 
     // Stop the server: it stops a running effect and saves its last frame. Then drop the keyboard handle with the
     // remaining tasks; the HID writes in flight are short.
-    if close.send(()).is_err() {
-        error!("the editor server had already stopped");
-    }
-    match runtime.block_on(tokio::time::timeout(SERVER_STOP, server)) {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => error!("the editor server task failed: {e}"),
-        Err(_) => error!("the editor server did not stop within {SERVER_STOP:?}"),
+    let started = running.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some((close, server)) = started {
+        if close.send(()).is_err() {
+            error!("the editor server had already stopped");
+        }
+        match runtime.block_on(tokio::time::timeout(SERVER_STOP, server)) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => error!("the editor server task failed: {e}"),
+            Err(_) => error!("the editor server did not stop within {SERVER_STOP:?}"),
+        }
     }
     runtime.shutdown_timeout(Duration::from_secs(2));
     Ok(())
