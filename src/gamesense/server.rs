@@ -47,7 +47,56 @@ struct ServerState {
     key_callback: Option<KeyCallback>,
 
     /// File the registered games and bindings are kept in, so they outlive a server restart.
-    store: Option<std::path::PathBuf>,
+    store: Option<Arc<Store>>,
+}
+
+/// The store file, and what serialises writes to it.
+struct Store {
+    path: std::path::PathBuf,
+    /// A save is queued and has not taken its snapshot yet, so further changes ride along with it.
+    pending: std::sync::atomic::AtomicBool,
+    write_lock: parking_lot::Mutex<()>,
+}
+
+impl Store {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            path,
+            pending: std::sync::atomic::AtomicBool::new(false),
+            write_lock: parking_lot::Mutex::new(()),
+        }
+    }
+
+    /// Replace the file atomically: write a sibling temp file, sync it, rename it over the target, so a daemon
+    /// killed mid-save leaves the previous file intact.
+    fn write(&self, stored: &Stored) -> Result<()> {
+        let tmp = self.path.with_extension("json.tmp");
+        GameSenseServer::write_secure_json(&tmp, &serde_json::to_value(stored)?)?;
+        std::fs::File::open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
+    }
+}
+
+/// Save the games and bindings off the request path: the snapshot is taken on a blocking thread under the store's
+/// write lock, so the state lock is never held across disk IO and the newest snapshot is always written last.
+fn schedule_save(state: &AppState) {
+    use std::sync::atomic::Ordering;
+    let Some(store) = state.read().store.clone() else {
+        return;
+    };
+    if store.pending.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || {
+        let _guard = store.write_lock.lock();
+        store.pending.store(false, Ordering::SeqCst);
+        let stored = state.read().snapshot();
+        if let Err(e) = store.write(&stored) {
+            tracing::warn!("Failed to save GameSense bindings to {:?}: {}", store.path, e);
+        }
+    });
 }
 
 /// What the store file holds. Games send their bindings once at startup, so losing them on a restart would leave
@@ -82,22 +131,15 @@ impl ServerState {
         }
     }
 
-    /// Write the games and bindings to the store file, if there is one.
-    fn save(&self) {
-        let Some(path) = &self.store else { return };
-        let stored = Stored {
+    /// The games and bindings, as the store file holds them.
+    fn snapshot(&self) -> Stored {
+        Stored {
             games: self.games.values().cloned().collect(),
             bindings: self
                 .bindings
                 .values()
                 .flat_map(|events| events.values().cloned())
                 .collect(),
-        };
-        let result = serde_json::to_value(&stored)
-            .map_err(Error::from)
-            .and_then(|json| GameSenseServer::write_secure_json(path, &json));
-        if let Err(e) = result {
-            tracing::warn!("Failed to save GameSense bindings to {:?}: {}", path, e);
         }
     }
 }
@@ -139,7 +181,7 @@ impl GameSenseServer {
         {
             let mut state = self.state.write();
             state.load(&path);
-            state.store = Some(path);
+            state.store = Some(Arc::new(Store::new(path)));
         }
         self
     }
@@ -368,12 +410,14 @@ async fn register_game(
     State(state): State<AppState>,
     Json(metadata): Json<GameMetadata>,
 ) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     info!("Registering game: {} ({})", metadata.game_display_name, metadata.game);
 
     state.games.insert(Arc::new(metadata.game.clone()), metadata);
-    state.save();
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -383,6 +427,7 @@ async fn bind_event(
     State(state): State<AppState>,
     Json(binding): Json<EventBinding>,
 ) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     debug!("Binding event: {}:{}", binding.game, binding.event);
@@ -403,7 +448,8 @@ async fn bind_event(
         .unwrap_or_else(|| Arc::new(binding.event.clone()));
 
     game_bindings.insert(event_key, binding);
-    state.save();
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -498,48 +544,60 @@ fn key_colors(
         return Vec::new();
     };
     match mode.as_str() {
-        "context-color" => {
-            let Some(color) = context_frame_key.as_ref().and_then(|key| frame.get(key)) else {
-                return Vec::new();
+        "context-color" => context_color_keys(custom_zone_keys, context_frame_key.as_deref(), frame),
+        "bitmap" => bitmap_frame_keys(frame, &[]),
+        "partial-bitmap" => {
+            // The frame's own `excluded-events` overrides the handler's.
+            let excluded: Vec<&str> = match frame.get("excluded-events").and_then(serde_json::Value::as_array) {
+                Some(events) => events.iter().filter_map(serde_json::Value::as_str).collect(),
+                None => excluded_events.iter().map(String::as_str).collect(),
             };
-            let channel = |name: &str| {
-                color
-                    .get(name)
-                    .and_then(serde_json::Value::as_u64)
-                    .map(|v| v.min(255) as u8)
-            };
-            match (channel("red"), channel("green"), channel("blue")) {
-                (Some(r), Some(g), Some(b)) => custom_zone_keys.iter().map(|&hid| (hid, r, g, b)).collect(),
-                _ => Vec::new(),
-            }
-        }
-        "bitmap" | "partial-bitmap" => {
-            let Some(bitmap) = frame.get("bitmap").and_then(serde_json::Value::as_array) else {
-                return Vec::new();
-            };
-            // The frame's own `excluded-events` overrides the handler's; plain `bitmap` excludes nothing.
-            let frame_excluded: Option<Vec<&str>> = frame
-                .get("excluded-events")
-                .and_then(serde_json::Value::as_array)
-                .map(|events| events.iter().filter_map(serde_json::Value::as_str).collect());
-            let excluded: Vec<&str> = match (mode.as_str(), frame_excluded) {
-                ("bitmap", _) => Vec::new(),
-                (_, Some(events)) => events,
-                (_, None) => excluded_events.iter().map(String::as_str).collect(),
-            };
-            let skipped: Vec<u8> = excluded
-                .iter()
-                .filter_map(|event| game_bindings.get(&event.to_string()))
-                .flat_map(|binding| &binding.handlers)
-                .flat_map(|handler| match handler {
-                    Handler::RgbPerKeyZones { custom_zone_keys, .. } => custom_zone_keys.as_slice(),
-                    _ => &[],
-                })
-                .copied()
-                .collect();
-            bitmap_keys(bitmap, &skipped)
+            bitmap_frame_keys(frame, &bound_keys(&excluded, game_bindings))
         }
         _ => Vec::new(),
+    }
+}
+
+/// `keys` in the `{red, green, blue}` colour the frame holds under `frame_key`.
+fn context_color_keys(
+    keys: &[u8],
+    frame_key: Option<&str>,
+    frame: &HashMap<String, serde_json::Value>,
+) -> Vec<(u8, u8, u8, u8)> {
+    let Some(color) = frame_key.and_then(|key| frame.get(key)) else {
+        return Vec::new();
+    };
+    let channel = |name: &str| {
+        color
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .map(|v| v.min(255) as u8)
+    };
+    match (channel("red"), channel("green"), channel("blue")) {
+        (Some(r), Some(g), Some(b)) => keys.iter().map(|&hid| (hid, r, g, b)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The `custom-zone-keys` bound to `events`.
+fn bound_keys(events: &[&str], game_bindings: &HashMap<Arc<String>, EventBinding>) -> Vec<u8> {
+    events
+        .iter()
+        .filter_map(|event| game_bindings.get(&event.to_string()))
+        .flat_map(|binding| &binding.handlers)
+        .flat_map(|handler| match handler {
+            Handler::RgbPerKeyZones { custom_zone_keys, .. } => custom_zone_keys.as_slice(),
+            _ => &[],
+        })
+        .copied()
+        .collect()
+}
+
+/// The frame's `bitmap` mapped onto keys, leaving out `skipped`.
+fn bitmap_frame_keys(frame: &HashMap<String, serde_json::Value>, skipped: &[u8]) -> Vec<(u8, u8, u8, u8)> {
+    match frame.get("bitmap").and_then(serde_json::Value::as_array) {
+        Some(bitmap) => bitmap_keys(bitmap, skipped),
+        None => Vec::new(),
     }
 }
 
@@ -603,6 +661,7 @@ async fn heartbeat(State(_state): State<AppState>, Json(hb): Json<Heartbeat>) ->
 
 /// Remove a game.
 async fn remove_game(State(state): State<AppState>, Json(req): Json<RemoveGame>) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     info!("Removing game: {}", req.game);
@@ -610,13 +669,15 @@ async fn remove_game(State(state): State<AppState>, Json(req): Json<RemoveGame>)
     state.games.remove(&req.game);
     state.bindings.remove(&req.game);
     state.event_values.remove(&req.game);
-    state.save();
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
 
 /// Remove an event.
 async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent>) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     debug!("Removing event: {}:{}", req.game, req.event);
@@ -624,7 +685,8 @@ async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent
     if let Some(game_bindings) = state.bindings.get_mut(&req.game) {
         game_bindings.remove(&req.event);
     }
-    state.save();
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -654,10 +716,7 @@ mod tests {
     fn bindings_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gamesense.json");
-        let mut first = ServerState {
-            store: Some(path.clone()),
-            ..ServerState::default()
-        };
+        let mut first = ServerState::default();
         for (event, binding) in terraria_bindings() {
             first
                 .bindings
@@ -665,7 +724,8 @@ mod tests {
                 .or_default()
                 .insert(event, binding);
         }
-        first.save();
+        Store::new(path.clone()).write(&first.snapshot()).unwrap();
+        assert!(!path.with_extension("json.tmp").exists());
 
         let mut second = ServerState::default();
         second.load(&path);
@@ -675,6 +735,45 @@ mod tests {
             &events[&"KEY_UP".to_string()].handlers[0],
             Handler::RgbPerKeyZones { custom_zone_keys, .. } if custom_zone_keys == &[0x1A]
         ));
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_save_writes_the_latest_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gamesense.json");
+        let server = GameSenseServer::new("127.0.0.1", 0).unwrap().with_store(path.clone());
+        for (event, binding) in terraria_bindings() {
+            server
+                .state
+                .write()
+                .bindings
+                .entry(Arc::new("TERRARIA".to_string()))
+                .or_default()
+                .insert(event, binding);
+            schedule_save(&server.state);
+        }
+        // Wait for the queued save; the write lock is free once it has finished.
+        for _ in 0..100 {
+            if path.exists()
+                && !server
+                    .state
+                    .read()
+                    .store
+                    .as_ref()
+                    .unwrap()
+                    .pending
+                    .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // A save still writing holds the write lock; wait it out.
+        let store = server.state.read().store.clone().unwrap();
+        drop(store.write_lock.lock());
+        let mut reloaded = ServerState::default();
+        reloaded.load(&path);
+        assert_eq!(reloaded.bindings[&"TERRARIA".to_string()].len(), 2);
     }
 
     #[test]
