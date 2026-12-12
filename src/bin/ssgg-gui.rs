@@ -1,21 +1,22 @@
 //! `ssgg-gui`: the profile editor in a native window (feature `desktop`).
 //!
 //! The editor and its lighting API come from `steelseries_gg::gui`; this binary runs that server on an ephemeral
-//! loopback port and points a webview at it: WebView2 on Windows, WebKitGTK on Linux (GTK picks Wayland itself).
+//! loopback port and points a Tauri window at it: WebView2 on Windows, WebKitGTK on Linux (GTK picks Wayland
+//! itself). Closing the window hides it to the tray icon; "Quit" in the tray menu ends the program.
 
 // A console window would sit next to the app when launched from a shortcut.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
-use tao::platform::run_return::EventLoopExtRunReturn;
-use tao::window::WindowBuilder;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{error, info};
-use wry::{NewWindowResponse, WebViewBuilder};
 
 use steelseries_gg::config::Config;
 use steelseries_gg::devices::DeviceManager;
@@ -32,13 +33,57 @@ fn is_own_origin(uri: &str, origin: &str) -> bool {
 /// How long closing the window waits for the server to stop a running effect and close its connections.
 const SERVER_STOP: Duration = Duration::from_secs(3);
 
+/// Show the editor window again and give it focus; a window that is already open just gets focus.
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window
+            .show()
+            .and_then(|()| window.unminimize())
+            .and_then(|()| window.set_focus())
+        {
+            error!("could not show the editor window: {e}");
+        }
+    }
+}
+
+/// The tray icon: a left click or "Open window" shows the editor again, "Quit" ends the program. Closing the window
+/// only hides it, so a running lighting effect keeps going until "Quit".
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open window", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("ssgg (effects keep running while the window is hidden)")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // shortcut: a windowed Windows build has no console, so start-up failures reach only this subscriber's
     // output, which nobody sees; add a native error dialog if that proves a problem.
     tracing::subscriber::set_global_default(tracing_subscriber::FmtSubscriber::new())
         .context("could not install the log subscriber")?;
 
-    // The event loop must own the main thread (GTK requires it), so no `#[tokio::main]`.
+    // Tauri owns the main thread (GTK requires it), so no `#[tokio::main]`.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -67,41 +112,44 @@ fn main() -> Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
     info!("editor at {origin}");
 
-    let mut event_loop = EventLoop::new();
-    let window = WindowBuilder::new()
-        .with_title("ssgg")
-        .with_inner_size(LogicalSize::new(1400.0, 900.0))
-        .build(&event_loop)
-        .context("could not create the window")?;
+    let tray_ready = Arc::new(AtomicBool::new(false));
+    let tray_ready_close = tray_ready.clone();
+    let page = origin.parse().context("the editor address is not a URL")?;
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            // The page gets no Tauri IPC (see `capabilities/default.json`); it talks to the server over HTTP.
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
+                .title("ssgg")
+                .inner_size(1400.0, 900.0)
+                .on_navigation(move |url| is_own_origin(url.as_str(), &origin))
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                // Devtools are on in debug builds; they would show the token.
+                .devtools(false)
+                .build()?;
 
-    let builder = WebViewBuilder::new()
-        .with_url(format!("{origin}/"))
-        .with_navigation_handler(move |uri| is_own_origin(&uri, &origin))
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        // wry turns devtools on in debug builds; they would show the token.
-        .with_devtools(false);
-    // `build(&window)` is X11-only on Linux; the GTK container works on Wayland and X11.
-    #[cfg(target_os = "linux")]
-    let _webview = {
-        use tao::platform::unix::WindowExtUnix;
-        use wry::WebViewBuilderExtUnix;
-        let vbox = window.default_vbox().context("the window has no GTK container")?;
-        builder.build_gtk(vbox)
-    }
-    .context("could not create the webview")?;
-    #[cfg(not(target_os = "linux"))]
-    let _webview = builder.build(&window).context("could not create the webview")?;
+            // A missing tray (the appindicator library panics inside its loader; a desktop without a tray area shows
+            // nothing) must not leave a window that cannot be reopened, so then closing the window quits.
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(app))) {
+                Ok(Ok(())) => tray_ready.store(true, Ordering::SeqCst),
+                Ok(Err(e)) => error!("no tray icon, closing the window will quit: {e}"),
+                Err(_) => error!("no tray icon (the appindicator library did not load), closing the window will quit"),
+            }
+            Ok(())
+        })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && tray_ready_close.load(Ordering::SeqCst)
+            {
+                api.prevent_close();
+                if let Err(e) = window.hide() {
+                    error!("could not hide the editor window: {e}");
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .context("could not start the window toolkit")?;
 
-    event_loop.run_return(|event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            *control_flow = ControlFlow::Exit;
-        }
-    });
+    app.run_return(|_, _| {});
 
     // Stop the server: it stops a running effect and saves its last frame. Then drop the keyboard handle with the
     // remaining tasks; the HID writes in flight are short.

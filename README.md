@@ -89,7 +89,7 @@ sudo pacman -U ssgg-*.pkg.tar.zst
 
 What you get: `/usr/bin/ssgg`, systemd user unit, udev rules, docs.
 
-The AUR package `ssgg-git` is maintained outside this repository and can lag behind it. The `PKGBUILD` in this repository is the reference: it installs the udev file as `70-steelseries.rules`, builds `ssgg-gui` with `--features desktop` (needs `gtk3` and `webkit2gtk-4.1`) and ships `ssgg.install`. If the AUR package differs, build from this `PKGBUILD` and report the difference to the AUR maintainer.
+The AUR package `ssgg-git` is maintained outside this repository and can lag behind it. The `PKGBUILD` in this repository is the reference: it installs the udev file as `70-steelseries.rules`, builds `ssgg-gui` with `--features desktop` (needs `gtk3`, `webkit2gtk-4.1` and `libayatana-appindicator`) and ships `ssgg.install`. If the AUR package differs, build from this `PKGBUILD` and report the difference to the AUR maintainer.
 
 After install:
 ```bash
@@ -293,7 +293,8 @@ temperature needs a CPU sensor (Linux `coretemp`, `k10temp`, ...); without one i
 ssgg oled monitor --dry-run     # print one frame as text and the readings, send nothing
 ssgg oled monitor --interval 2  # until Ctrl-C, then the OLED goes back to the firmware
 ```
-The daemon does the same for every keyboard with a screen when `config.toml` has `oled_monitor = true`.
+The daemon does the same for every keyboard with a screen when `config.toml` has `oled_monitor = true`. The labels stay
+lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
 
 ### Audio mixer (feature `audio`)
 

@@ -208,7 +208,7 @@ Still open:
   added from GG's specs (`headsets::nova7`); `GenericHeadset` stopped sending its guessed `06 xx` bytes.
 - Nova 7 Gen 2 (`0x227e`) Save `0x09` (Jaime `nova7_gen2.rs`): Save persists to the headset; not taken.
 - Remapper gaps: no hot-plug (an unplugged keyboard ends the session), no LED capability on the virtual device.
-- Desktop window: `ssgg-gui` (feature `desktop`, wry + tao) wraps the profile editor (`ssgg gui` was removed). Built and started on Windows
+- Desktop window: `ssgg-gui` (feature `desktop`, Tauri 2 shell with tray icon and hide-on-close; our editor and axum API unchanged) wraps the profile editor (`ssgg gui` was removed). Built and started on Windows
   only; the Linux/Wayland run, in-window save and the live panel against hardware are untested.
 - OLED system monitor (2026-12-12, from OpenGG `src/stats`, `src/screen/font.rs`): `ssgg oled monitor` and the
   daemon's `oled_monitor = true` draw `CPU nn% nnC` / `RAM nn%` with the Unifont 8x16 glyphs over the existing
