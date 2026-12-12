@@ -316,10 +316,12 @@ impl fmt::Display for KeyAddress {
 /// Source: `hidcode-matrix-layout-nonvariant` in GG's decrypted device spec `base_apex_2022_tkl_layout_lighting`
 /// (2026-11-10), its trailing empty columns dropped. It holds the 84 usages of the `0x1628` direct frame plus the ISO
 /// keys `#'` (`0x32`, left of Enter) and `<>|` (`0x64`, right of left Shift) in the cells the US layout leaves empty,
-/// so effects place them on ISO boards. Grid cells, not millimetres: a wide key takes one cell.
+/// so effects place them on ISO boards, and `0xFB` above Page Up: the play/pause button of the 2024 TKLs (the
+/// last key of the F-row in their spec layout), the logo LED on the Gen 1 boards. Grid cells, not millimetres: a
+/// wide key takes one cell.
 pub const TKL_KEY_GRID: [[u8; 18]; 6] = [
     [
-        0x29, 0x00, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x00, 0x00, 0x00, 0x00,
+        0x29, 0x00, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x00, 0x00, 0x00, 0xFB,
     ],
     [
         0x35, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2A, 0x00, 0x49, 0x4A, 0x4B,

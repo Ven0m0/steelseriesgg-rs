@@ -1518,7 +1518,7 @@ mod tests {
     }
 
     #[test]
-    fn tkl_key_grid_holds_exactly_the_wired_2023_keys_and_the_iso_keys() {
+    fn tkl_key_grid_holds_exactly_the_wired_2023_keys_the_iso_keys_and_0xfb() {
         let mut grid: Vec<u8> = crate::devices::key_mapping::TKL_KEY_GRID
             .iter()
             .flatten()
@@ -1527,6 +1527,7 @@ mod tests {
             .collect();
         let mut keys = WIRED_2023_KEYS.to_vec();
         keys.extend(ISO_KEYS);
+        keys.push(0xFB);
         grid.sort_unstable();
         keys.sort_unstable();
         assert_eq!(grid, keys);
@@ -1538,6 +1539,8 @@ mod tests {
         use crate::devices::key_mapping::tkl_key_position;
         assert_eq!(tkl_key_position(0x32), Some((12.0 / 17.0, 3.0 / 5.0)));
         assert_eq!(tkl_key_position(0x64), Some((1.0 / 17.0, 4.0 / 5.0)));
+        // Play/pause on the 2024 TKLs, right above Page Up (0x1642, 2026-12-12).
+        assert_eq!(tkl_key_position(0xFB), Some((1.0, 0.0)));
     }
 
     #[test]
