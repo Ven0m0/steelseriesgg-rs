@@ -285,6 +285,16 @@ ssgg onboard slot-edit --slot 5 --active 1 --remap CAPSLOCK=ESCAPE --actuation A
 ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
 ```
 
+### OLED system monitor (EXPERIMENTAL)
+
+Show CPU load, CPU temperature and memory on the OLED of a keyboard with a screen. Untested on hardware. The
+temperature needs a CPU sensor (Linux `coretemp`, `k10temp`, ...); without one it shows `--C`.
+```bash
+ssgg oled monitor --dry-run     # print one frame as text and the readings, send nothing
+ssgg oled monitor --interval 2  # until Ctrl-C, then the OLED goes back to the firmware
+```
+The daemon does the same for every keyboard with a screen when `config.toml` has `oled_monitor = true`.
+
 ### Audio mixer (feature `audio`)
 
 View audio status:

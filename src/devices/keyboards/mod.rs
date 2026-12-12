@@ -13,6 +13,7 @@ pub mod legacy_transfer;
 pub mod model_caps;
 pub mod models;
 pub mod oled;
+pub mod oled_font;
 pub mod onboard;
 
 use super::diagnostics::{HidOperation, with_global_diagnostics};

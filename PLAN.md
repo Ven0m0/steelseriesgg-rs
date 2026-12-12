@@ -210,6 +210,12 @@ Still open:
 - Remapper gaps: no hot-plug (an unplugged keyboard ends the session), no LED capability on the virtual device.
 - Desktop window: `ssgg-gui` (feature `desktop`, wry + tao) wraps the profile editor (`ssgg gui` was removed). Built and started on Windows
   only; the Linux/Wayland run, in-window save and the live panel against hardware are untested.
+- OLED system monitor (2026-12-12, from OpenGG `src/stats`, `src/screen/font.rs`): `ssgg oled monitor` and the
+  daemon's `oled_monitor = true` draw `CPU nn% nnC` / `RAM nn%` with the Unifont 8x16 glyphs over the existing
+  `1F 81` / `00 61` OLED frames. Untested on hardware: it needs one run on the `0x1628` (confirmed OLED write) and one
+  on a `0x1640`. `sysinfo` read CPU load as 0 on the Windows 11 dev machine (its performance counters are broken
+  there), so the load needs a Linux check too; the Windows CPU temperature is usually absent. Not ported: OpenGG's
+  Windows helper (.NET hosting of LibreHardwareMonitor, PawnIO driver, UAC).
 - Skipped on purpose: Sarhan engine/control API (`src/engine`, good token and Host-check design to copy), PipeWire
   mixer, rebranding; Jaime Electron app, native PipeWire RPC service (unconditional `pipewire`/`libspa`
   deps), Snap/.deb, `apex_gen3.rs` (duplicates `0x1642`), branding.

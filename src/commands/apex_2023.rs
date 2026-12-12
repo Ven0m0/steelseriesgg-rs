@@ -5,11 +5,13 @@ use colored::Colorize;
 use steelseries_gg::devices::hid_reports::{
     Apex2022DisplayCommand, HallLayer, HidReportBuilder, PROFILE_CHUNK_REPORT_SIZE,
 };
+use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::keyboards::apex_pro_tkl_2023::{AnalogSetting, analog_report, key_actuation_setting};
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
 use steelseries_gg::devices::keyboards::models::keyboard_model;
 use steelseries_gg::devices::keyboards::oled;
 use steelseries_gg::devices::{DeviceManager, DeviceType, HidDeviceType, KeyMappingDatabase, product_ids};
+use steelseries_gg::stats::{self, StatsCollector};
 use steelseries_gg::{Error, Result};
 
 use crate::cli::{ActuationAction, OledAction, parse_key_name};
@@ -160,14 +162,17 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
             Some(oled::test_pattern())
         }
         OledAction::Reset { .. } => None,
+        OledAction::Monitor { interval, dry_run } => return cmd_oled_monitor(manager, *interval, *dry_run).await,
     };
     let command = match (&bitmap, &action) {
         (Some(frame), OledAction::Show { onboard: true, .. }) => Apex2022DisplayCommand::OnboardImage(frame),
         (Some(frame), _) => Apex2022DisplayCommand::Oled(frame),
         (None, _) => Apex2022DisplayCommand::OledReset,
     };
-    let (OledAction::Show { dry_run, .. } | OledAction::TestPattern { dry_run, .. } | OledAction::Reset { dry_run }) =
-        action;
+    let (OledAction::Show { dry_run, .. }
+    | OledAction::TestPattern { dry_run, .. }
+    | OledAction::Reset { dry_run }
+    | OledAction::Monitor { dry_run, .. }) = action;
 
     if dry_run {
         let mut buf = vec![0u8; PROFILE_CHUNK_REPORT_SIZE];
@@ -177,23 +182,69 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
         return Ok(());
     }
 
-    let keyboard_info = manager
-        .first_device_of_type(DeviceType::Keyboard)
-        .ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
-    if keyboard_model(keyboard_info.product_id)
-        .and_then(|model| model.screen)
-        .is_some_and(|screen| !screen.is_confirmed())
-    {
-        eprintln!(
-            "{}",
-            "[EXPERIMENTAL] OLED frames are confirmed on the Apex Pro TKL 2023 (0x1628) only; on this model they come \
-             from the OpenGG fork or GG specs and were not sent from ssgg on hardware."
-                .yellow()
-        );
-    }
-    let mut keyboard = manager.open_keyboard(keyboard_info)?;
-    crate::warn_if_gg_engine_running();
+    let mut keyboard = open_oled_keyboard(manager, false)?;
     keyboard.send_display_command(command)?;
     println!("Sent");
     Ok(())
+}
+
+/// The first keyboard, opened for OLED frames: warns when its screen is not confirmed, and with `require_screen`
+/// refuses a model that has none.
+fn open_oled_keyboard(manager: &DeviceManager, require_screen: bool) -> Result<Box<dyn Keyboard>> {
+    let keyboard_info = manager
+        .first_device_of_type(DeviceType::Keyboard)
+        .ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
+    let screen = keyboard_model(keyboard_info.product_id).and_then(|model| model.screen);
+    if require_screen && screen.is_none() {
+        return Err(Error::InvalidConfig(format!(
+            "{} has no OLED screen in ssgg; nothing was sent",
+            keyboard_info.name
+        )));
+    }
+    if screen.is_some_and(|screen| !screen.is_confirmed()) {
+        eprintln!(
+            "{}",
+            "[EXPERIMENTAL] OLED frames are confirmed on the Apex Pro TKL 2023 (0x1628) only; on this model they come              from the OpenGG fork or GG specs and were not sent from ssgg on hardware."
+                .yellow()
+        );
+    }
+    let keyboard = manager.open_keyboard(keyboard_info)?;
+    crate::warn_if_gg_engine_running();
+    Ok(keyboard)
+}
+
+/// `[EXPERIMENTAL]` `ssgg oled monitor`: CPU load, temperature and memory on the OLED, one frame per `interval`
+/// seconds, until Ctrl-C; then the OLED goes back to the firmware. Untested on hardware.
+async fn cmd_oled_monitor(manager: &DeviceManager, interval: u64, dry_run: bool) -> Result<()> {
+    let mut collector = StatsCollector::new()?;
+    if dry_run {
+        // CPU load is the change between two readings; a longer gap than sysinfo's minimum gives a steadier number.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let snapshot = collector.snapshot();
+        println!("dry run, nothing sent: {snapshot:?}");
+        for row in oled::render_rows_ascii(&stats::render(&snapshot)) {
+            println!("{row}");
+        }
+        return Ok(());
+    }
+
+    let mut keyboard = open_oled_keyboard(manager, true)?;
+    println!("Showing system stats on the OLED every {interval} s; Ctrl-C to stop");
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut ticks = tokio::time::interval(std::time::Duration::from_secs(interval));
+    let result = loop {
+        tokio::select! {
+            stopped = &mut ctrl_c => break stopped.map_err(Error::from),
+            _ = ticks.tick() => {
+                let frame = stats::render(&collector.snapshot());
+                if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::Oled(&frame)) {
+                    break Err(e);
+                }
+            }
+        }
+    };
+    // Hand the screen back even when a frame failed.
+    keyboard.send_display_command(Apex2022DisplayCommand::OledReset)?;
+    result
 }
