@@ -78,7 +78,9 @@ only).
 The typed mapping, macro, query, display and profile commands are sized for the 645-byte report, so the 513-byte
 boards get only the direct lighting frame. The `00 41` release is allowed only on the hardware-confirmed
 `0x1628`; its output report shape is unverified on the other boards. The 2024 Pro TKL boards (`0x1642`, `0x1660`, `0x1662`) have their own raw
-hall-threshold tables, so the live `38 6x` frames stay `0x1628`-only.
+hall-threshold tables. Each capability row carries its table (`actuation_points`): the live `38 6x` frames run on
+`0x1628` and on `0x1642` (table captured from GG 2026-12-12, confirmed on hardware), and stay off on `0x1660` and
+`0x1662` until their tables are known.
 
 The OLED column is not taken from this table: each keyboard row in `src/devices/keyboards/models.rs` carries its
 `screen` (family and picture layout, from the OpenGG fork d31ce99d, ported 2026-12-11). `DirectWrite` (`1F 81`/`1F 82`)

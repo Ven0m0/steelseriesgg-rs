@@ -7,6 +7,7 @@ use steelseries_gg::devices::hid_reports::{
 };
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::keyboards::apex_pro_tkl_2023::{AnalogSetting, analog_report, key_actuation_setting};
+use steelseries_gg::devices::keyboards::apex_pro_tkl_2023_profile::HallTable;
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
 use steelseries_gg::devices::keyboards::models::keyboard_model;
 use steelseries_gg::devices::keyboards::oled;
@@ -52,7 +53,7 @@ fn key_change(pair: &str) -> Result<(u8, u8)> {
     Ok((hid, (mm * 10.0).round() as u8))
 }
 
-fn setting_for(action: &ActuationAction) -> Result<(AnalogSetting, bool)> {
+fn setting_for(action: &ActuationAction, table: &HallTable) -> Result<(AnalogSetting, bool)> {
     let layer = |second: bool| if second { HallLayer::Second } else { HallLayer::Primary };
     Ok(match action {
         ActuationAction::Set { mm, second, dry_run } => {
@@ -87,7 +88,7 @@ fn setting_for(action: &ActuationAction) -> Result<(AnalogSetting, bool)> {
         }
         ActuationAction::SetKey { keys, second, dry_run } => {
             let changes = keys.iter().map(|pair| key_change(pair)).collect::<Result<Vec<_>>>()?;
-            (key_actuation_setting(layer(*second), &changes)?, *dry_run)
+            (key_actuation_setting(layer(*second), &changes, table)?, *dry_run)
         }
         ActuationAction::ClearSecond { dry_run } => (
             AnalogSetting::Actuation {
@@ -111,20 +112,33 @@ fn setting_for(action: &ActuationAction) -> Result<(AnalogSetting, bool)> {
 }
 
 pub(crate) async fn cmd_actuation(manager: &DeviceManager, action: ActuationAction) -> Result<()> {
-    let (setting, dry_run) = setting_for(&action)?;
+    let keyboard_info = manager.first_device_of_type(DeviceType::Keyboard);
+    let live_caps = keyboard_info
+        .and_then(|info| model_caps(info.product_id))
+        .filter(|caps| caps.can_set_actuation_live);
+    // A dry run needs no keyboard: it shows the connected board's frame, or the 0x1628's when none can take one.
+    let (frame_caps, frame_name) = match (live_caps, keyboard_info) {
+        (Some(caps), Some(info)) => (Some(caps), format!("{} ({:#06x})", info.name, info.product_id)),
+        _ => (
+            model_caps(product_ids::APEX_PRO_TKL_2023),
+            "Apex Pro TKL 2023 (0x1628)".to_string(),
+        ),
+    };
+    let table = frame_caps
+        .and_then(|caps| caps.actuation_points)
+        .ok_or_else(|| Error::Other("no hall-threshold table for the actuation frame".to_string()))?;
+    let (setting, dry_run) = setting_for(&action, table)?;
     if dry_run {
-        let (report, feature) = analog_report(&setting)?;
+        let (report, feature) = analog_report(&setting, table)?;
         let kind = if feature { "feature" } else { "output" };
-        println!("dry run, nothing sent: Apex Pro TKL 2023 (0x1628) {kind} report [EXPERIMENTAL]");
+        println!("dry run, nothing sent: {frame_name} {kind} report [EXPERIMENTAL]");
         print_report(&report);
         return Ok(());
     }
 
-    let keyboard_info = manager
-        .first_device_of_type(DeviceType::Keyboard)
-        .ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
+    let keyboard_info = keyboard_info.ok_or_else(|| Error::Other("No keyboard found".to_string()))?;
     println!("Using keyboard: {}", keyboard_info.name);
-    if !model_caps(keyboard_info.product_id).is_some_and(|caps| caps.can_set_actuation_live) {
+    if live_caps.is_none() {
         return Err(Error::InvalidConfig(format!(
             "{} has no live actuation command in ssgg; nothing was sent",
             keyboard_info.name

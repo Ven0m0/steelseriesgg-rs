@@ -10,6 +10,7 @@
 //! on the hardware-confirmed `0x1628`.
 
 use super::apex_pro_tkl_2023::WIRED_2023_KEYS;
+use super::apex_pro_tkl_2023_profile::{ACTUATION_POINTS, HallTable, TKL_2024_ACTUATION_POINTS};
 use super::key_action::MAPPING_KEYS;
 use crate::devices::hid_reports::PROFILE_CHUNK_REPORT_SIZE;
 use crate::devices::product_ids::*;
@@ -41,11 +42,15 @@ pub struct ModelCaps {
     pub spec_lighting_keys: &'static [u8],
     /// `ssgg actuation` can change the actuation point of the keys while the keyboard runs, without writing a
     /// profile (`38 61`). It also gates release mode, rapid trigger and rapid tap (`38 62`, `65`, `66`, `67`) and
-    /// layer `02`. Needs the `0x1628` hall-threshold table (`ACTUATION_POINTS`). Confirmed on the Apex Pro TKL 2023
-    /// `0x1628` for one distance on layer 0 (`set 0.1`, Windows, fw 1.19.7, 2026-10-25); other distances, layer
-    /// `02`, `set-key`, the `38 62`-`67` frames and Linux are `[EXPERIMENTAL]`. `false` on the 2024 boards, which
-    /// have their own tables.
+    /// layer `02`. Needs the board's hall-threshold table in [`Self::actuation_points`]. Confirmed on the Apex Pro
+    /// TKL 2023 `0x1628` for one distance on layer 0 (`set 0.1`, Windows, fw 1.19.7, 2026-10-25) and on the Apex Pro
+    /// TKL (2024) `0x1642` for 1.0, 1.8 and 3.0 mm on layer 0 (GG's own frames, Linux, fw 1.19.7, 2026-12-12); other
+    /// distances, layer `02`, `set-key`, the `38 62`-`67` frames are `[EXPERIMENTAL]`. `false` on the Cyber and
+    /// Steel boards, whose tables are unknown.
     pub can_set_actuation_live: bool,
+    /// The `(actuation, reset)` raw hall pair of each 0.1 mm step that the live `38 61` frame carries; `None` where
+    /// the table is unknown.
+    pub actuation_points: Option<&'static HallTable>,
     /// The library can read the profiles stored in the keyboard (`83 01`, 12,500 bytes per slot). Confirmed on the
     /// Apex Pro TKL 2023 `0x1628` (Windows, fw 1.19.7, 2026-11-10). On the 2024 TKLs the read is allowed in the
     /// library only (`ssgg onboard gen3-read` also needs `can_run_gen3_commands`); it is `[EXPERIMENTAL]`, and its
@@ -137,7 +142,13 @@ const fn pro_tkl_2024(product_id: u16) -> ModelCaps {
         can_use_second_actuation_layer: true,
         macro_data_size: 9600,
         spec_lighting_keys: &TKL_2024_LIGHTING_KEYS,
-        can_set_actuation_live: false,
+        // The table was captured on the 0x1642 only; the Cyber and Steel may differ.
+        can_set_actuation_live: product_id == APEX_PRO_TKL_2024,
+        actuation_points: if product_id == APEX_PRO_TKL_2024 {
+            Some(&TKL_2024_ACTUATION_POINTS)
+        } else {
+            None
+        },
         can_read_profile: true,
         can_restore_onboard_lighting: false,
         can_write_key_mappings: false,
@@ -159,6 +170,7 @@ const fn pro_mini(product_id: u16) -> ModelCaps {
         macro_data_size: 9600,
         spec_lighting_keys: &MINI_LIGHTING_KEYS,
         can_set_actuation_live: false,
+        actuation_points: None,
         can_read_profile: false,
         can_restore_onboard_lighting: false,
         can_write_key_mappings: false,
@@ -184,6 +196,7 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         macro_data_size: 9600,
         spec_lighting_keys: WIRED_2023_KEYS,
         can_set_actuation_live: true,
+        actuation_points: Some(&ACTUATION_POINTS),
         can_read_profile: true,
         can_restore_onboard_lighting: true,
         can_write_key_mappings: true,
@@ -209,6 +222,7 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         macro_data_size: 9600,
         spec_lighting_keys: WIRED_2023_KEYS,
         can_set_actuation_live: false,
+        actuation_points: None,
         can_read_profile: false,
         can_restore_onboard_lighting: false,
         can_write_key_mappings: false,
@@ -227,6 +241,7 @@ pub const MODEL_CAPS: &[ModelCaps] = &[
         macro_data_size: 9600,
         spec_lighting_keys: &MINI_LIGHTING_KEYS,
         can_set_actuation_live: false,
+        actuation_points: None,
         can_read_profile: false,
         can_restore_onboard_lighting: false,
         can_write_key_mappings: false,
@@ -256,7 +271,6 @@ mod tests {
         for caps in MODEL_CAPS {
             let wired_2023 = caps.product_id == APEX_PRO_TKL_2023;
             for (name, value) in [
-                ("can_set_actuation_live", caps.can_set_actuation_live),
                 ("can_restore_onboard_lighting", caps.can_restore_onboard_lighting),
                 ("can_write_key_mappings", caps.can_write_key_mappings),
                 ("can_write_profile", caps.can_write_profile),
@@ -386,11 +400,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_0x1628_has_the_live_analog_table_and_only_the_645_boards_read_profiles() {
+    fn only_the_0x1628_and_0x1642_have_the_live_analog_table_and_only_the_645_boards_read_profiles() {
         for row in MODEL_CAPS {
             assert_eq!(
                 row.can_set_actuation_live,
-                row.product_id == APEX_PRO_TKL_2023,
+                row.actuation_points.is_some(),
+                "{:#06x}",
+                row.product_id
+            );
+            assert_eq!(
+                row.can_set_actuation_live,
+                [APEX_PRO_TKL_2023, APEX_PRO_TKL_2024].contains(&row.product_id),
                 "{:#06x}",
                 row.product_id
             );

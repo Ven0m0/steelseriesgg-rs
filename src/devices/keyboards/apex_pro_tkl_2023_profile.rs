@@ -20,7 +20,7 @@ pub const PROFILE_CHECKSUM_OFFSET: usize = 12_320;
 /// spec's `hall-thresholds-to-actuation-alist` (`apex_pro_tkl_2022`) and the identical `mm -> "l:h"` map in
 /// GG's UI bundle (`app.asar`), read 2026-10-25. The scale is non-linear. `(47, 42)` is 1.8 mm, the board's
 /// default; the 2026-10-21 note that GG showed it as 1.0 mm was wrong.
-pub(crate) const ACTUATION_POINTS: [(u8, u8); 40] = [
+pub(crate) const ACTUATION_POINTS: HallTable = [
     (5, 5),
     (5, 4),
     (6, 5),
@@ -63,6 +63,56 @@ pub(crate) const ACTUATION_POINTS: [(u8, u8); 40] = [
     (224, 219),
 ];
 
+/// `(actuation raw, reset raw)` per 0.1 mm of the wired Apex Pro TKL (2024) `0x1642`, index = tenths of a mm - 1.
+/// Read from GG 125's `38 61` frames while stepping every key through 0.1-4.0 mm (ISO-DE board, firmware 1.19.7,
+/// 2026-12-12); firmware 1.17.7 sent the same frames at 1.0, 1.8, 2.5 and 3.0 mm. The reset is the previous step's
+/// actuation except at 0.2, 3.9 and 4.0 mm, and the actuation stops at 219 from 3.8 mm.
+pub(crate) const TKL_2024_ACTUATION_POINTS: HallTable = [
+    (4, 4),
+    (4, 3),
+    (5, 4),
+    (7, 5),
+    (8, 7),
+    (10, 8),
+    (11, 10),
+    (13, 11),
+    (15, 13),
+    (17, 15),
+    (19, 17),
+    (22, 19),
+    (24, 22),
+    (27, 24),
+    (30, 27),
+    (34, 30),
+    (37, 34),
+    (40, 37),
+    (44, 40),
+    (49, 44),
+    (54, 49),
+    (59, 54),
+    (65, 59),
+    (72, 65),
+    (79, 72),
+    (86, 79),
+    (94, 86),
+    (103, 94),
+    (113, 103),
+    (124, 113),
+    (136, 124),
+    (148, 136),
+    (164, 148),
+    (180, 164),
+    (189, 180),
+    (199, 189),
+    (209, 199),
+    (219, 209),
+    (219, 211),
+    (219, 213),
+];
+
+/// A 40-step `(actuation raw, reset raw)` table, index = tenths of a mm - 1.
+pub type HallTable = [(u8, u8); 40];
+
 /// Profile checksum: the STM32 hardware CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, no reflection,
 /// no final XOR) over the data read as little-endian 32-bit words, MSB first.
 ///
@@ -97,11 +147,16 @@ pub fn seal_profile(blob: &mut [u8; PROFILE_LEN]) {
     blob[PROFILE_CHECKSUM_OFFSET..PROFILE_CHECKSUM_OFFSET + 4].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// Raw `(h, l)` hall pair (actuation, reset) of a distance in tenths of a mm (1..=40).
+/// Raw `(h, l)` hall pair (actuation, reset) of a distance in tenths of a mm (1..=40), on the `0x1628` table.
 pub fn actuation_raw(tenths_mm: u8) -> Result<(u8, u8)> {
+    actuation_raw_in(&ACTUATION_POINTS, tenths_mm)
+}
+
+/// Raw `(h, l)` hall pair (actuation, reset) of a distance in tenths of a mm (1..=40), on `table`.
+pub fn actuation_raw_in(table: &HallTable, tenths_mm: u8) -> Result<(u8, u8)> {
     usize::from(tenths_mm)
         .checked_sub(1)
-        .and_then(|i| ACTUATION_POINTS.get(i).copied())
+        .and_then(|i| table.get(i).copied())
         .ok_or_else(|| {
             Error::Profile(format!(
                 "Actuation {}.{} mm is outside 0.1-4.0 mm",

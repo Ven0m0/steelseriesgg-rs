@@ -1,6 +1,6 @@
 //! Apex Pro TKL 2023 specific implementations.
 
-use super::apex_pro_tkl_2023_profile::{PROFILE_LEN, actuation_raw, checksum_matches, profile_chunks};
+use super::apex_pro_tkl_2023_profile::{HallTable, PROFILE_LEN, actuation_raw_in, checksum_matches, profile_chunks};
 use super::key_action::{
     MAPPING_KEYS, MappingLayer, default_key_mappings, key_mapping_read_request, key_mapping_reports, macro_data,
     macro_read_requests, merge_key_mappings, parse_device_query, parse_key_mapping_reply, verify_key_mappings,
@@ -202,18 +202,19 @@ fn analog_keys() -> [u8; 68] {
 }
 
 /// [EXPERIMENTAL] The report an [`AnalogSetting`] puts on the wire for the wired board, report-ID byte first,
-/// and whether it is a feature report.
+/// and whether it is a feature report. `table` turns distances into raw hall pairs: the board's
+/// [`ModelCaps::actuation_points`].
 ///
 /// # Errors
 ///
 /// Returns an error for a distance outside 0.1-4.0 mm, a bad mode, or a rapid-tap key without an analog switch.
-pub fn analog_report(setting: &AnalogSetting) -> Result<(Vec<u8>, bool)> {
+pub fn analog_report(setting: &AnalogSetting, table: &HallTable) -> Result<(Vec<u8>, bool)> {
     let keys = analog_keys();
     let frame: Option<HallFrame>;
     let pairs: Vec<(u8, u8)>;
     let command = match setting {
         AnalogSetting::Actuation { .. } | AnalogSetting::Thresholds { .. } => {
-            frame = hall_frame(setting)?;
+            frame = hall_frame(setting, table)?;
             let (layer, triples) = frame.as_ref().ok_or_else(|| {
                 crate::Error::InvalidConfig("an actuation setting without a threshold frame".to_string())
             })?;
@@ -254,10 +255,10 @@ pub fn analog_report(setting: &AnalogSetting) -> Result<(Vec<u8>, bool)> {
 type HallFrame = (HallLayer, Vec<(u8, u8, u8)>);
 
 /// The full `(hid, h, l)` frame an actuation setting sends, in GG's key order; `None` for other settings.
-fn hall_frame(setting: &AnalogSetting) -> Result<Option<HallFrame>> {
+fn hall_frame(setting: &AnalogSetting, table: &HallTable) -> Result<Option<HallFrame>> {
     match setting {
         AnalogSetting::Actuation { layer, tenths_mm } => {
-            let (h, l) = tenths_mm.map_or(Ok((0, 0)), actuation_raw)?;
+            let (h, l) = tenths_mm.map_or(Ok((0, 0)), |tenths| actuation_raw_in(table, tenths))?;
             Ok(Some((*layer, analog_keys().iter().map(|&hid| (hid, h, l)).collect())))
         }
         AnalogSetting::Thresholds { layer, keys } => {
@@ -359,17 +360,22 @@ impl SentFrames {
 }
 
 /// Apply per-key changes `(hid, tenths of a mm)` to a saved frame, keeping every other key as it was.
-fn merge_actuation(base: &[(u8, u8, u8)], layer: HallLayer, changes: &[(u8, u8)]) -> Result<AnalogSetting> {
+fn merge_actuation(
+    base: &[(u8, u8, u8)],
+    layer: HallLayer,
+    changes: &[(u8, u8)],
+    table: &HallTable,
+) -> Result<AnalogSetting> {
     let mut keys = base.to_vec();
     for &(hid, tenths_mm) in changes {
-        let (h, l) = actuation_raw(tenths_mm)?;
+        let (h, l) = actuation_raw_in(table, tenths_mm)?;
         let entry = keys.iter_mut().find(|k| k.0 == hid).ok_or_else(|| {
             crate::Error::InvalidConfig(format!("HID usage {hid:#04x} has no analog switch on this board"))
         })?;
         *entry = (hid, h, l);
     }
     let setting = AnalogSetting::Thresholds { layer, keys };
-    hall_frame(&setting)?;
+    hall_frame(&setting, table)?;
     Ok(setting)
 }
 
@@ -380,8 +386,8 @@ fn merge_actuation(base: &[(u8, u8, u8)], layer: HallLayer, changes: &[(u8, u8)]
 /// # Errors
 ///
 /// Returns an error when no frame was saved, a key has no analog switch, or a distance is outside 0.1-4.0 mm.
-pub fn key_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<AnalogSetting> {
-    key_actuation_setting_in(SentFrames::in_config().as_ref(), layer, changes)
+pub fn key_actuation_setting(layer: HallLayer, changes: &[(u8, u8)], table: &HallTable) -> Result<AnalogSetting> {
+    key_actuation_setting_in(SentFrames::in_config().as_ref(), layer, changes, table)
 }
 
 /// [EXPERIMENTAL] A per-key actuation frame for the wired board built from `changes` alone, which must name every
@@ -390,7 +396,7 @@ pub fn key_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<A
 /// # Errors
 ///
 /// Returns an error when `changes` do not name each analog key once, or a distance is outside 0.1-4.0 mm.
-pub fn full_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<AnalogSetting> {
+pub fn full_actuation_setting(layer: HallLayer, changes: &[(u8, u8)], table: &HallTable) -> Result<AnalogSetting> {
     let mut hids: Vec<u8> = changes.iter().map(|c| c.0).collect();
     hids.sort_unstable();
     if hids != analog_keys() {
@@ -399,7 +405,7 @@ pub fn full_actuation_setting(layer: HallLayer, changes: &[(u8, u8)]) -> Result<
         ));
     }
     let blank: Vec<(u8, u8, u8)> = analog_keys().iter().map(|&hid| (hid, 0, 0)).collect();
-    merge_actuation(&blank, layer, changes)
+    merge_actuation(&blank, layer, changes, table)
 }
 
 /// [`key_actuation_setting`] against a given store, so tests need not touch the user's config directory.
@@ -407,6 +413,7 @@ fn key_actuation_setting_in(
     sent: Option<&SentFrames>,
     layer: HallLayer,
     changes: &[(u8, u8)],
+    table: &HallTable,
 ) -> Result<AnalogSetting> {
     let base = sent.and_then(|sent| sent.thresholds(layer)).ok_or_else(|| {
         crate::Error::InvalidConfig(format!(
@@ -415,7 +422,7 @@ fn key_actuation_setting_in(
             if layer == HallLayer::Second { " --second" } else { "" }
         ))
     })?;
-    merge_actuation(&base, layer, changes)
+    merge_actuation(&base, layer, changes, table)
 }
 
 /// How long GG waits for the input report behind a Gen3 erase, commit or load frame (the spec's read-chunk HIDIO).
@@ -830,14 +837,17 @@ impl ApexProTkl2023 {
     /// board's `38 ...` answer if one arrives (rapid tap was captured answering `38 00 66`); what other
     /// answers mean is unknown, so it is only reported.
     pub fn send_analog_setting(&mut self, setting: &AnalogSetting) -> Result<Option<Vec<u8>>> {
-        self.require_caps(
+        let caps = self.require_caps(
             "a live analog-key setting",
-            |caps| caps.can_set_actuation_live,
-            "its raw hall-threshold table or report size is not the wired 0x1628's, or it has no analog keys",
+            |caps| caps.can_set_actuation_live && caps.actuation_points.is_some(),
+            "its raw hall-threshold table is unknown, or it has no analog keys",
         )?;
-        let (report, feature) = analog_report(setting)?;
+        let table = caps
+            .actuation_points
+            .ok_or_else(|| crate::Error::DeviceCommunication("no hall-threshold table for this board".to_string()))?;
+        let (report, feature) = analog_report(setting, table)?;
         self.send_report(&report, feature)?;
-        if let (Some((layer, frame)), Some(sent)) = (hall_frame(setting)?, &self.sent) {
+        if let (Some((layer, frame)), Some(sent)) = (hall_frame(setting, table)?, &self.sent) {
             sent.save_thresholds(layer, &frame);
         }
         Ok(self.analog_reply())
@@ -1443,6 +1453,36 @@ impl DerefMut for ApexProTkl2023 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::keyboards::apex_pro_tkl_2023_profile::{
+        ACTUATION_POINTS, TKL_2024_ACTUATION_POINTS, actuation_raw,
+    };
+
+    /// GG's `38 61` frame for every key of the `0x1642` at 3.0 mm, as captured (2026-12-12): ssgg's frame for the
+    /// same setting matches it on every key the ISO-DE board has (GG left the six it lacks at its default).
+    #[test]
+    fn the_0x1642_frame_matches_ggs_capture() {
+        let caps = model_caps(product_ids::APEX_PRO_TKL_2024).unwrap();
+        let table = caps.actuation_points.unwrap();
+        let setting = AnalogSetting::Actuation {
+            layer: HallLayer::Primary,
+            tenths_mm: Some(30),
+        };
+        let (report, feature) = analog_report(&setting, table).unwrap();
+        assert!(feature);
+        assert_eq!(report.len(), 645);
+        assert_eq!(&report[..5], &[0x00, 0x38, 0x61, 0x44, 0x00]);
+        let absent = [0x31, 0x87, 0x88, 0x89, 0x8A, 0x8B];
+        for (i, &hid) in analog_keys().iter().enumerate() {
+            assert_eq!(report[5 + 3 * i], hid);
+            if !absent.contains(&hid) {
+                assert_eq!((report[6 + 3 * i], report[7 + 3 * i]), (124, 113), "{hid:#04x}");
+            }
+        }
+        for (tenths, pair) in [(10, (17, 15)), (18, (40, 37)), (25, (79, 72)), (40, (219, 213))] {
+            assert_eq!(TKL_2024_ACTUATION_POINTS[tenths - 1], pair, "{tenths}");
+        }
+        assert_ne!(TKL_2024_ACTUATION_POINTS, ACTUATION_POINTS);
+    }
 
     fn keyboard_for(product_id: u16) -> ApexProTkl2023 {
         let info = DeviceInfo {
@@ -1670,17 +1710,17 @@ mod tests {
     fn key_actuation_merges_onto_the_last_sent_layer_only() {
         let dir = tempfile::tempdir().unwrap();
         let sent = SentFrames(dir.path().join("ssgg"));
-        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)]).is_err());
+        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)], &ACTUATION_POINTS).is_err());
 
         let all = AnalogSetting::Actuation {
             layer: HallLayer::Primary,
             tenths_mm: Some(40),
         };
-        let (layer, frame) = hall_frame(&all).unwrap().unwrap();
+        let (layer, frame) = hall_frame(&all, &ACTUATION_POINTS).unwrap().unwrap();
         sent.save_thresholds(layer, &frame);
 
         let AnalogSetting::Thresholds { keys, .. } =
-            key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)]).unwrap()
+            key_actuation_setting_in(Some(&sent), HallLayer::Primary, &[(0x1A, 10)], &ACTUATION_POINTS).unwrap()
         else {
             panic!("a per-key change is a threshold frame");
         };
@@ -1692,7 +1732,7 @@ mod tests {
         } else {
             (h, l) == (h40, l40)
         }));
-        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Second, &[(0x1A, 10)]).is_err());
+        assert!(key_actuation_setting_in(Some(&sent), HallLayer::Second, &[(0x1A, 10)], &ACTUATION_POINTS).is_err());
     }
 
     #[test]
@@ -1704,7 +1744,7 @@ mod tests {
     #[test]
     fn a_full_actuation_frame_needs_no_saved_frame_and_every_key() {
         let changes: Vec<(u8, u8)> = WIRED_2023_PROFILE_SLOTS.iter().map(|&hid| (hid, 15)).collect();
-        let setting = full_actuation_setting(HallLayer::Primary, &changes).unwrap();
+        let setting = full_actuation_setting(HallLayer::Primary, &changes, &ACTUATION_POINTS).unwrap();
         let (h, l) = actuation_raw(15).unwrap();
         let AnalogSetting::Thresholds { keys, .. } = setting else {
             panic!("a full change is a threshold frame");
@@ -1713,9 +1753,9 @@ mod tests {
         assert!(keys.iter().all(|k| (k.1, k.2) == (h, l)));
         let mut with_stranger = changes.clone();
         with_stranger.push((0xE8, 15));
-        assert!(full_actuation_setting(HallLayer::Primary, &with_stranger).is_err());
+        assert!(full_actuation_setting(HallLayer::Primary, &with_stranger, &ACTUATION_POINTS).is_err());
         assert!(
-            full_actuation_setting(HallLayer::Primary, &changes[1..]).is_err(),
+            full_actuation_setting(HallLayer::Primary, &changes[1..], &ACTUATION_POINTS).is_err(),
             "a partial frame is refused"
         );
     }
@@ -1763,10 +1803,13 @@ mod tests {
 
     #[test]
     fn analog_frames_cover_the_68_keys_in_hid_order() {
-        let (report, feature) = analog_report(&AnalogSetting::Actuation {
-            layer: HallLayer::Primary,
-            tenths_mm: Some(20),
-        })
+        let (report, feature) = analog_report(
+            &AnalogSetting::Actuation {
+                layer: HallLayer::Primary,
+                tenths_mm: Some(20),
+            },
+            &ACTUATION_POINTS,
+        )
         .unwrap();
         assert!(feature);
         assert_eq!(report.len(), 645);
@@ -1779,14 +1822,17 @@ mod tests {
         assert_eq!(hids.last(), Some(&0xF0));
         assert!(report[5 + 68 * 3..].iter().all(|&b| b == 0));
 
-        let (cleared, _) = analog_report(&AnalogSetting::Actuation {
-            layer: HallLayer::Second,
-            tenths_mm: None,
-        })
+        let (cleared, _) = analog_report(
+            &AnalogSetting::Actuation {
+                layer: HallLayer::Second,
+                tenths_mm: None,
+            },
+            &ACTUATION_POINTS,
+        )
         .unwrap();
         assert_eq!(&cleared[..8], &[0x00, 0x38, 0x61, 68, 0x02, 0x04, 0, 0]);
 
-        let (rt, _) = analog_report(&AnalogSetting::RapidTriggerSensitivity(2)).unwrap();
+        let (rt, _) = analog_report(&AnalogSetting::RapidTriggerSensitivity(2), &ACTUATION_POINTS).unwrap();
         assert_eq!(&rt[..6], &[0x00, 0x38, 0x65, 68, 0x04, 2]);
         assert_eq!(rt[4 + 68 * 2 - 1], 2);
     }
@@ -1794,8 +1840,8 @@ mod tests {
     #[test]
     fn per_key_actuation_changes_only_the_named_keys() {
         let base: Vec<(u8, u8, u8)> = analog_keys().iter().map(|&hid| (hid, 0x2F, 0x2A)).collect();
-        let merged = merge_actuation(&base, HallLayer::Primary, &[(0x1A, 20), (0x04, 30)]).unwrap();
-        let (report, _) = analog_report(&merged).unwrap();
+        let merged = merge_actuation(&base, HallLayer::Primary, &[(0x1A, 20), (0x04, 30)], &ACTUATION_POINTS).unwrap();
+        let (report, _) = analog_report(&merged, &ACTUATION_POINTS).unwrap();
         let entries: Vec<&[u8]> = report[5..5 + 68 * 3].chunks(3).collect();
         for entry in &entries {
             let expected: &[u8] = match entry[0] {
@@ -1806,15 +1852,15 @@ mod tests {
             assert_eq!(*entry, expected);
         }
         assert!(
-            merge_actuation(&base, HallLayer::Primary, &[(0x29, 20)]).is_err(),
+            merge_actuation(&base, HallLayer::Primary, &[(0x29, 20)], &ACTUATION_POINTS).is_err(),
             "Esc is not analog"
         );
         assert!(
-            merge_actuation(&base, HallLayer::Primary, &[(0x1A, 41)]).is_err(),
+            merge_actuation(&base, HallLayer::Primary, &[(0x1A, 41)], &ACTUATION_POINTS).is_err(),
             "4.1 mm is past the travel"
         );
         assert!(
-            merge_actuation(&base[..67], HallLayer::Primary, &[(0x1A, 20)]).is_err(),
+            merge_actuation(&base[..67], HallLayer::Primary, &[(0x1A, 20)], &ACTUATION_POINTS).is_err(),
             "base must be complete"
         );
     }
@@ -1825,9 +1871,9 @@ mod tests {
             layer: HallLayer::Primary,
             tenths_mm: Some(tenths),
         };
-        assert!(analog_report(&at(0)).is_err());
-        assert!(analog_report(&at(41)).is_err());
-        assert!(analog_report(&AnalogSetting::ReleaseMode(1)).is_err());
+        assert!(analog_report(&at(0), &ACTUATION_POINTS).is_err());
+        assert!(analog_report(&at(41), &ACTUATION_POINTS).is_err());
+        assert!(analog_report(&AnalogSetting::ReleaseMode(1), &ACTUATION_POINTS).is_err());
         let pair = |hid_2| RapidTapPair {
             hid_1: 0x04,
             hid_2,
@@ -1835,10 +1881,10 @@ mod tests {
             report_both: false,
         };
         assert!(
-            analog_report(&AnalogSetting::RapidTapPairs(vec![pair(0x29)])).is_err(),
+            analog_report(&AnalogSetting::RapidTapPairs(vec![pair(0x29)]), &ACTUATION_POINTS).is_err(),
             "Esc is not analog"
         );
-        assert!(analog_report(&AnalogSetting::RapidTapPairs(vec![pair(0x07)])).is_ok());
+        assert!(analog_report(&AnalogSetting::RapidTapPairs(vec![pair(0x07)]), &ACTUATION_POINTS).is_ok());
     }
 
     #[test]
@@ -1860,7 +1906,7 @@ mod tests {
     }
 
     #[test]
-    fn the_2024_pro_tkl_boards_get_mappings_and_macros_but_not_live_analog() {
+    fn the_2024_pro_tkl_boards_get_mappings_and_macros_and_only_the_0x1642_live_analog() {
         for pid in [
             product_ids::APEX_PRO_TKL_2024,
             product_ids::APEX_PRO_TKL_2024_CYBER,
@@ -1871,8 +1917,13 @@ mod tests {
                 keyboard.require_mapping("mapping", layer).unwrap();
             }
             keyboard.require_645_byte_commands("query").unwrap();
-            let live = refusal(keyboard.require_caps("analog", |c| c.can_set_actuation_live, "table"));
-            assert!(live.contains("not supported on"), "{pid:#06x}: {live}");
+            let live = keyboard.require_caps("analog", |c| c.can_set_actuation_live, "table");
+            if pid == product_ids::APEX_PRO_TKL_2024 {
+                live.unwrap();
+            } else {
+                let live = refusal(live);
+                assert!(live.contains("not supported on"), "{pid:#06x}: {live}");
+            }
         }
         let wired = keyboard_for(product_ids::APEX_PRO_TKL_2023);
         wired

@@ -347,13 +347,16 @@ pub(super) async fn actuation(
     if let Some(reply) = busy(&state) {
         return reply;
     }
-    let analog_keys = match keyboard_caps(&state) {
-        Ok((_, caps)) if caps.can_set_actuation_live && !caps.analog_keys.is_empty() => caps.analog_keys,
+    let (analog_keys, table) = match keyboard_caps(&state) {
+        Ok((_, caps)) if caps.can_set_actuation_live && !caps.analog_keys.is_empty() => match caps.actuation_points {
+            Some(table) => (caps.analog_keys, table),
+            None => return error_response(StatusCode::BAD_REQUEST, NO_LIVE_ACTUATION),
+        },
         Ok(_) => return error_response(StatusCode::BAD_REQUEST, NO_LIVE_ACTUATION),
         Err(reply) => return reply,
     };
     let setting = match actuation_changes(&body, analog_keys)
-        .and_then(|changes| full_actuation_setting(HallLayer::Primary, &changes).map_err(|e| e.to_string()))
+        .and_then(|changes| full_actuation_setting(HallLayer::Primary, &changes, table).map_err(|e| e.to_string()))
     {
         Ok(setting) => setting,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
