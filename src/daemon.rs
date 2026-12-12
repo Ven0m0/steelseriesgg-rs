@@ -968,6 +968,8 @@ async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>) {
             return;
         }
     };
+    // GG redraws the OLED at start-up and on every profile switch, so it fights the monitor.
+    crate::warn_if_gg_engine_running();
     let mut interval = tokio::time::interval(OLED_MONITOR_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();

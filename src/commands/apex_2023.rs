@@ -204,7 +204,7 @@ fn open_oled_keyboard(manager: &DeviceManager, require_screen: bool) -> Result<B
     if screen.is_some_and(|screen| !screen.is_confirmed()) {
         eprintln!(
             "{}",
-            "[EXPERIMENTAL] OLED frames are confirmed on the Apex Pro TKL 2023 (0x1628) only; on this model they come              from the OpenGG fork or GG specs and were not sent from ssgg on hardware."
+            "[EXPERIMENTAL] OLED frames are confirmed on the Apex Pro TKL 2023 (0x1628) only; on this model they come from the OpenGG fork or GG specs and were not sent from ssgg on hardware."
                 .yellow()
         );
     }
@@ -245,6 +245,8 @@ async fn cmd_oled_monitor(manager: &DeviceManager, interval: u64, dry_run: bool)
         }
     };
     // Hand the screen back even when a frame failed.
-    keyboard.send_display_command(Apex2022DisplayCommand::OledReset)?;
+    if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::OledReset) {
+        eprintln!("Could not hand the OLED back: {e}");
+    }
     result
 }
