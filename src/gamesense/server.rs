@@ -45,6 +45,61 @@ struct ServerState {
 
     /// Callback for per-key colours (context colours and bitmaps).
     key_callback: Option<KeyCallback>,
+
+    /// File the registered games and bindings are kept in, so they outlive a server restart.
+    store: Option<std::path::PathBuf>,
+}
+
+/// What the store file holds. Games send their bindings once at startup, so losing them on a restart would leave
+/// a running game's events with nothing to drive.
+#[derive(Default, Deserialize, Serialize)]
+struct Stored {
+    games: Vec<GameMetadata>,
+    bindings: Vec<EventBinding>,
+}
+
+impl ServerState {
+    /// Load a store file written by [`Self::save`]; a missing or unreadable file leaves the state empty.
+    fn load(&mut self, path: &std::path::Path) {
+        let stored: Stored = match std::fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(stored) => stored,
+                Err(e) => {
+                    tracing::warn!("Ignoring unreadable GameSense store {:?}: {}", path, e);
+                    return;
+                }
+            },
+            Err(_) => return,
+        };
+        for game in stored.games {
+            self.games.insert(Arc::new(game.game.clone()), game);
+        }
+        for binding in stored.bindings {
+            self.bindings
+                .entry(Arc::new(binding.game.clone()))
+                .or_default()
+                .insert(Arc::new(binding.event.clone()), binding);
+        }
+    }
+
+    /// Write the games and bindings to the store file, if there is one.
+    fn save(&self) {
+        let Some(path) = &self.store else { return };
+        let stored = Stored {
+            games: self.games.values().cloned().collect(),
+            bindings: self
+                .bindings
+                .values()
+                .flat_map(|events| events.values().cloned())
+                .collect(),
+        };
+        let result = serde_json::to_value(&stored)
+            .map_err(Error::from)
+            .and_then(|json| GameSenseServer::write_secure_json(path, &json));
+        if let Err(e) = result {
+            tracing::warn!("Failed to save GameSense bindings to {:?}: {}", path, e);
+        }
+    }
 }
 
 impl Default for ServerState {
@@ -56,6 +111,7 @@ impl Default for ServerState {
             event_values: HashMap::with_capacity(8),
             rgb_callback: None,
             key_callback: None,
+            store: None,
         }
     }
 }
@@ -76,6 +132,16 @@ impl GameSenseServer {
             state: Arc::new(RwLock::new(ServerState::default())),
             bind_addr: addr,
         })
+    }
+
+    /// Keep registered games and bindings in `path`, loading what an earlier run left there.
+    pub fn with_store(self, path: std::path::PathBuf) -> Self {
+        {
+            let mut state = self.state.write();
+            state.load(&path);
+            state.store = Some(path);
+        }
+        self
     }
 
     /// Set a callback for RGB color changes.
@@ -307,6 +373,7 @@ async fn register_game(
     info!("Registering game: {} ({})", metadata.game_display_name, metadata.game);
 
     state.games.insert(Arc::new(metadata.game.clone()), metadata);
+    state.save();
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -336,6 +403,7 @@ async fn bind_event(
         .unwrap_or_else(|| Arc::new(binding.event.clone()));
 
     game_bindings.insert(event_key, binding);
+    state.save();
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -542,6 +610,7 @@ async fn remove_game(State(state): State<AppState>, Json(req): Json<RemoveGame>)
     state.games.remove(&req.game);
     state.bindings.remove(&req.game);
     state.event_values.remove(&req.game);
+    state.save();
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -555,6 +624,7 @@ async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent
     if let Some(game_bindings) = state.bindings.get_mut(&req.game) {
         game_bindings.remove(&req.event);
     }
+    state.save();
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -578,6 +648,33 @@ mod tests {
             .into_iter()
             .map(|b| (Arc::new(b.event.clone()), b))
             .collect()
+    }
+
+    #[test]
+    fn bindings_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gamesense.json");
+        let mut first = ServerState {
+            store: Some(path.clone()),
+            ..ServerState::default()
+        };
+        for (event, binding) in terraria_bindings() {
+            first
+                .bindings
+                .entry(Arc::new("TERRARIA".to_string()))
+                .or_default()
+                .insert(event, binding);
+        }
+        first.save();
+
+        let mut second = ServerState::default();
+        second.load(&path);
+        let events = &second.bindings[&"TERRARIA".to_string()];
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[&"KEY_UP".to_string()].handlers[0],
+            Handler::RgbPerKeyZones { custom_zone_keys, .. } if custom_zone_keys == &[0x1A]
+        ));
     }
 
     #[test]

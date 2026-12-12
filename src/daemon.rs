@@ -530,6 +530,10 @@ fn start_gamesense_server(config: &Config, daemon_state: Arc<RwLock<DaemonState>
         tokio::spawn(async move {
             match GameSenseServer::new(&gs_bind, gs_port) {
                 Ok(server) => {
+                    let server = match Config::config_dir() {
+                        Some(dir) => server.with_store(dir.join("gamesense.json")),
+                        None => server,
+                    };
                     // Set RGB callback to update overlays with optimized async handling
                     server
                         .set_rgb_callback(move |zone: &str, r: u8, g: u8, b: u8| {
