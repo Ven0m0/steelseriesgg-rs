@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.10](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.9...v0.2.10) (2026-12-12)
+
+
+### Added
+
+* OpenGG round 2 - gg_capture script, OLED system monitor, Tauri shell for ssgg-gui ([#380](https://github.com/Ven0m0/steelseriesgg-rs/issues/380)) ([0324f15](https://github.com/Ven0m0/steelseriesgg-rs/commit/0324f15f0f30e9497b01c325aef8086d08590beb))
+
 ## [0.2.9](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.8...v0.2.9) (2026-12-10)
 
 
