@@ -25,10 +25,10 @@
       cmd('Set all keys (0.1 mm units)', ['actuation', 'set-value'], [num('value', 10, { min: 1, max: 40 }), second(), dry()]),
       cmd('Set single keys', ['actuation', 'set-key'], [text('keys', 'W=1.0', { list: true, hint: KEY_HINT }), second(), dry()]),
       cmd('Clear second layer', ['actuation', 'clear-second'], [dry()]),
-      cmd('Release mode', ['actuation', 'release-mode'], [pick('mode', ['0', '2', '3', '4']), dry()]),
+      cmd('Release mode (2 Rapid Trigger, 3 Key Guard) [EXPERIMENTAL]', ['actuation', 'release-mode'], [pick('mode', ['0', '2', '3', '4']), dry()]),
       cmd('Rapid trigger sensitivity', ['actuation', 'rapid-trigger'], [num('sensitivity', 2, { min: 0, max: 255 }), dry()]),
       cmd('Rapid tap on/off', ['actuation', 'rapid-tap'], [pick('state', ['on', 'off']), dry()]),
-      cmd('Rapid tap pairs', ['actuation', 'rapid-tap-pairs'], [text('pairs', '', { list: true, optional: true, hint: 'hex KEY1:KEY2[:MODE[:both]] separated by spaces, empty clears' }), dry()]),
+      cmd('Rapid tap pairs', ['actuation', 'rapid-tap-pairs'], [text('pairs', '', { list: true, optional: true, hint: 'hex KEY1:KEY2[:MODE[:both]] separated by spaces, empty clears; mode 0 last input, 1 key 1, 2 key 2, 3 neutral [EXPERIMENTAL: names from GG, not read back]' }), dry()]),
     ]],
     ['RGB', [
       cmd('Colour', ['rgb', 'color'], [text('colour (hex or name)', 'FF0000')]),

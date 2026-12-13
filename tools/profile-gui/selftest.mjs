@@ -2276,6 +2276,13 @@ const kbProfile = () => ({
   second_actuation: ['raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0'],
   release_mode: [0, 0, 0, 0, 0],
   adaptive_dist_10: [5, 5, 5, 0, 0],
+  protection_dist_10: [20, 20, 20, 0, 0],
+  protection_dur_ms: 500,
+  rapid_tap_enable: 0,
+  // 10 stored pairs as the codec writes them: pair 1 is GG's default A/D, pairs 6-10 hold marker values.
+  rapid_tap: Array.from({ length: 10 }, (_, i) => (i === 0
+    ? { hid1: 0x04, hid2: 0x07, mode: 0, report_both: false, reserved: [0, 0] }
+    : { hid1: i > 4 ? 0x1a : 0, hid2: i > 4 ? 0x16 : 0, mode: i > 4 ? 5 : 0, report_both: i > 4, reserved: [i, 0] })),
   ma_mappings: KB_HIDS.map((h) => ({ hid: kbHex(h), key: 'unbound' })),
 });
 ok('index.html loads keyboard.js after lighting.js; the Keyboard tab is always there, Profile files is gone', () => {
@@ -2467,6 +2474,59 @@ ok('Rapid Trigger sets the release mode and sensitivity; a mode outside the know
   t.field('kbRt').value = '12';
   t.field('kbRt').dispatch('input');
   return unknown && mixed && t.capText(0x04) === 'RT 12' && t.changes().length === 6;
+});
+ok('the Rapid Tap section shows 5 pairs, lists edits, keeps pairs 6-10 and an unknown mode as stored', async () => {
+  const p = kbProfile();
+  p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x16, mode: 9, report_both: false, reserved: [0, 0] };
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Rapid Tap [EXPERIMENTAL]').click();
+  const rows = [0, 1, 2, 3, 4].every((n) => t.select(`kbTap${n}m`)) && !t.select('kbTap5m');
+  const unknown = t.select('kbTap1m').value === '9' && t.select('kbTap1m').querySelectorAll('option').some((o) => o.textContent === 'mode 9 (unknown)');
+  const labels = t.capText(0x04) === 'T1' && t.capText(0x1a) === 'T2' && t.capText(0x16) === 'T2';
+  t.choose('kbTap0m', '3');
+  t.field('kbTapOn').checked = true;
+  t.field('kbTapOn').dispatch('change');
+  t.field('kbTap0b').checked = true;
+  t.field('kbTap0b').dispatch('change');
+  t.choose('kbTap0k2', String(0x16));
+  const listed = eq(t.changes().sort(), ['Profile: Rapid Tap enabled 0 -> 1', 'Profile: Rapid Tap pair 1 A+D mode 0 -> A+S mode 3 both'].sort());
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  const [body] = t.bodies('/api/keyboard/profile');
+  const kept = eq(body.profile.rapid_tap.slice(1), p.rapid_tap.slice(1)) && body.profile.rapid_tap_enable === 1
+    && eq(body.profile.rapid_tap[0], { hid1: 4, hid2: 0x16, mode: 3, report_both: true, reserved: [0, 0] });
+  return rows && unknown && labels && listed && kept;
+});
+ok('a Rapid Tap pair 6-10 or Key Guard field changed by an opened file is listed in Changes', () => {
+  const before = kbProfile();
+  const after = kbProfile();
+  after.rapid_tap[7].mode = 1;
+  after.protection_dur_ms = 800;
+  after.protection_dist_10[1] = 30;
+  const text = kb.describeChanges(app, before, after, KB_HIDS).map((c) => c.text);
+  return text.length === 3 && text.includes('Profile: Key Guard duration (ms) 500 -> 800') && text.includes('W: protection dist 10 20 -> 30')
+    && text.some((x) => x.startsWith('Profile: Rapid Tap pair 8 '));
+});
+ok('Sensitivity shows for Rapid Trigger and hides for Key Guard; Key Guard keys read KG under the cap', async () => {
+  const p = kbProfile();
+  p.release_mode = [2, 3, 0, 0, 0];
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Rapid Trigger').click();
+  const row = t.field('kbRt').parentNode;
+  t.pick(0x04);
+  const rt = row.hidden === false;
+  t.pick(0x1a);
+  const kg = row.hidden === true && t.capText(0x1a) === 'KG';
+  t.pick(0x04, true);
+  return rt && kg && row.hidden === false;
+});
+ok('a hidden settings row really hides (the stylesheet has a [hidden] rule for .kbe-row), and a malformed rapid_tap pair is refused', () => {
+  const bad = kbProfile();
+  bad.rapid_tap[0] = { mode: 0 };
+  return /\.kbe-row\[hidden\]\s*\{\s*display:\s*none/.test(style) && typeof kb.fileProblem(bad, kbProfile()) === 'string'
+    && !kb.fileProblem(kbProfile(), kbProfile());
 });
 ok('the Profile section edits the name and the lock and META colours', async () => {
   const t = await mountKeyboard();

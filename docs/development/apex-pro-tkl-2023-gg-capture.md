@@ -548,3 +548,23 @@ unaccounted for); a 20-byte call with one `HIDCONFIG` chunk
 `0A 00 00 00 03 00 00 00 F4 01 00 00` (`0x1F4` = 500); another 8-byte call with `cmdType` 2; then `B2 00`, `34 00`
 and `90 00` as single calls. What the `HIDCONFIG` fields set is unknown. Device 0 also received three pairs of
 16-byte calls with `cmdType` 2 (`1A 00 00 00 08 00 ..`) at times unrelated to the steps.
+
+## Rapid Tap, Rapid Trigger and Protection Mode in GG's front end (static, 2026-12-13)
+
+Read from `C:\Program Files\SteelSeries\GG\resources\app.asar` and `localization\en_US.json` (read only; installed GG
+on the owner's Windows machine). This is GG's UI and its mapping to settings, not a slot read: nothing here is
+confirmed on the keyboard, and the owner capture (one GG session, then `ssgg onboard gen3-read` diffs) is still owed.
+
+- **Rapid Tap modes** (`RAPID_TAP_MODE_*`, module 24816, mapped in module 3132): `0` LAST_INPUT ("Last Input
+  Priority"), `1` KEY_1_WINS ("Priority Key 1"), `2` KEY_2_WINS ("Priority Key 2"), `3` NEUTRAL ("Neutral": both keys
+  pressed registers neither). GG shows 5 pairs (`numSupportedPairs = 5`) and writes the settings `hid_1`, `hid_2`,
+  `mode`, `report_both_keys`. A key cannot be in two pairs, and keys with macros, dual bindings or Protection Mode
+  cannot be used. The migration `apex_pro_tkl_2022.migration` creates 10 pairs, the first A/D mode 0.
+- **Rapid Trigger sensitivity**: tenths of a mm, `0.1`-`4.0` mm = `1`-`40`, default `2` (module 26977). The editor's
+  slider (1-40) matches. Rapid Trigger is `release_mode` `2` in the front end of this board.
+- **Key Guard** is "Protection Mode" in GG ("reduces its sensitivity when adjacent keys are pressed"). The front end
+  of this board toggles a per-key `protection_mode` setting (0/1); how that lands in the blob (the `release_mode` `3`
+  of the 2026-10-14 captures, or something else) is not shown by the front end. GG has no control for the guard
+  distance (`protection_dist_10`) or duration (`protection_dur_ms`): no such string is in the front end.
+- Open: whether "report both keys" is bit 7 of the mode byte as the codec has it, and what mode `4` (in the codec
+  test) is. Nothing in the front end uses a mode above 3.

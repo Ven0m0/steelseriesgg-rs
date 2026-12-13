@@ -1,5 +1,5 @@
 // Keyboard page: the on-board profile of one config slot, edited as a whole and written with one Write. Key bindings,
-// META bindings, actuation, dual actuation, Rapid Trigger and the lock/META colours. It reads the slot from the board,
+// META bindings, actuation, dual actuation, Rapid Trigger, Key Guard, Rapid Tap and the lock/META colours. It reads the slot from the board,
 // sets actuation live, and saves the slot through the gated `ssgg onboard gen3-write`; every write is [EXPERIMENTAL].
 // Like lighting.js it appears only when `ssgg-gui` served the page and the keyboard can run the profile commands;
 // otherwise the page keeps the profile file editor (app.js). Plain script (not a module) for the same reason app.js is.
@@ -7,12 +7,17 @@
 
 (function () {
   const RELEASE_MODES = [[0, 'Off'], [2, 'Rapid Trigger'], [3, 'Key Guard [EXPERIMENTAL]']];
+  // GG's Rapid Tap modes and the number its front end sends for each (app.asar RAPID_TAP_MODE_*, read statically
+  // 2026-12-13; not yet confirmed by a slot read). "Report both keys" is the separate checkbox.
+  const RAPID_TAP_MODES = [[0, 'Last Input Priority'], [1, 'Priority Key 1'], [2, 'Priority Key 2'], [3, 'Neutral']];
   const MIXED = 'mixed';
   // All-zero thresholds: the board has no second actuation point for the key.
   const SECOND_OFF = 'raw:0:0';
-  const SUBTABS = [['bindings', 'Key bindings'], ['meta', 'Meta bindings'], ['actuation', 'Actuation'], ['dual', 'Dual actuation'], ['rapid', 'Rapid Trigger'], ['profile', 'Profile']];
+  const SUBTABS = [['bindings', 'Key bindings'], ['meta', 'Meta bindings'], ['actuation', 'Actuation'], ['dual', 'Dual actuation'], ['rapid', 'Rapid Trigger'], ['tap', 'Rapid Tap [EXPERIMENTAL]'], ['profile', 'Profile']];
   const BIND_SUBS = { bindings: 'button_mappings', meta: 'button_meta_mappings' };
-  const ANALOG_FIELDS = ['actuation', 'second_actuation', 'release_mode', 'adaptive_dist_10'];
+  // protection_dist_10 (Key Guard distance) has no control here: GG's front end has none either. It is listed so an
+  // opened file that changes it shows in Changes.
+  const ANALOG_FIELDS = ['actuation', 'second_actuation', 'release_mode', 'adaptive_dist_10', 'protection_dist_10'];
   // Actions a binding cannot be edited into: shown as they are and kept.
   const READ_ONLY = /^(raw|macro|external|cpi)/;
   // GG "Keyboard Functions" (function 0x62 plus a code byte): [text, label, short label]. From GG's UI table for
@@ -107,6 +112,15 @@
       const to = (edited.lighting || {})[field];
       if (!same(from, to)) push(null, field === 'lock_keys_color' ? 'lock key colour' : 'META key colour', rgbText(from), rgbText(to));
     }
+    for (const [field, what] of [['protection_dur_ms', 'Key Guard duration (ms)'], ['rapid_tap_enable', 'Rapid Tap enabled']]) {
+      if (!same(original[field], edited[field])) push(null, what, original[field], edited[field]);
+    }
+    // All stored pairs, so a pair 6-10 changed by an opened file is listed too.
+    const pairText = (p) => (p ? `${p.hid1 ? app.keyName(p.hid1) : '-'}+${p.hid2 ? app.keyName(p.hid2) : '-'} mode ${p.mode}${p.report_both ? ' both' : ''}` : '-');
+    (edited.rapid_tap || []).forEach((pair, i) => {
+      const before = (original.rapid_tap || [])[i];
+      if (!same(before, pair)) push(null, `Rapid Tap pair ${i + 1}`, pairText(before), pairText(pair));
+    });
     for (const [table, what] of [['button_mappings', 'binding'], ['button_meta_mappings', 'META binding']]) {
       (edited[table] || []).forEach((entry, i) => {
         const before = (original[table] || [])[i];
@@ -117,8 +131,8 @@
       if (!hid) return;
       const fields = [...ANALOG_FIELDS.map((f) => [f, f]), ['ma_mappings', 'second action']];
       for (const [field, what] of fields) {
-        const from = field === 'ma_mappings' ? ((original[field] || [])[i] || {}).key : original[field][i];
-        const to = field === 'ma_mappings' ? ((edited[field] || [])[i] || {}).key : edited[field][i];
+        const from = field === 'ma_mappings' ? ((original[field] || [])[i] || {}).key : (original[field] || [])[i];
+        const to = field === 'ma_mappings' ? ((edited[field] || [])[i] || {}).key : (edited[field] || [])[i];
         if (!same(from, to)) push(hid, what.replace(/_/g, ' '), from, to);
       }
     });
@@ -146,6 +160,8 @@
     for (const table of ['button_mappings', 'button_meta_mappings', 'ma_mappings']) {
       if (doc[table].some((b, i) => !b || String(b.hid).toLowerCase() !== String(original[table][i].hid).toLowerCase() || typeof b.key !== 'string')) return `${table} lists other keys than the keyboard's table`;
     }
+    if (Array.isArray(original.rapid_tap) && (!Array.isArray(doc.rapid_tap) || doc.rapid_tap.length !== original.rapid_tap.length)) return `rapid_tap does not have ${original.rapid_tap.length} pairs`;
+    if (Array.isArray(doc.rapid_tap) && doc.rapid_tap.some((p) => !p || !Number.isInteger(p.hid1) || !Number.isInteger(p.hid2) || !Number.isInteger(p.mode))) return 'a rapid_tap pair lacks hid1, hid2 or mode';
     const colours = doc.lighting;
     if (!colours || ![colours.lock_keys_color, colours.meta_keys_color].every((c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255))) return 'lighting has no lock and META colours';
     if (typeof doc.name !== 'string') return 'name is missing';
@@ -282,7 +298,11 @@
         const mm = secondOff(second) ? '' : `${second}`;
         return action && action !== 'unbound' ? `${mm}>${actionLabel(app, action)}`.slice(0, 8) : mm;
       }
-      if (sub === 'rapid') return profile.release_mode[i] === 2 ? `RT ${profile.adaptive_dist_10[i]}` : '';
+      if (sub === 'rapid') return profile.release_mode[i] === 2 ? `RT ${profile.adaptive_dist_10[i]}` : profile.release_mode[i] === 3 ? 'KG' : '';
+      if (sub === 'tap') {
+        const n = (profile.rapid_tap || []).slice(0, app.RAPID_TAP_MAX_PAIRS).findIndex((p) => p.hid1 === hid || p.hid2 === hid);
+        return n < 0 ? '' : `T${n + 1}`;
+      }
       return '';
     }
 
@@ -320,6 +340,21 @@
     ]));
     const rt = input({ type: 'range', id: 'kbRt', min: 1, max: 40, step: 1 });
     const rtText = el('span', { class: 'mono' });
+    const sensitivityRow = row('Sensitivity', 'kbRt', rt, rtText);
+    // Rapid Tap: the first RAPID_TAP_MAX_PAIRS pairs; any further stored pair is never shown or touched.
+    const tapEnable = input({ type: 'checkbox', id: 'kbTapOn' });
+    const tapKeys = analogHids.filter(Boolean);
+    const tapOption = (value, text) => el('option', { value: String(value), text });
+    const tapRows = Array.from({ length: app.RAPID_TAP_MAX_PAIRS }, (_, n) => {
+      const keySelect = (which) => track(el('select', { id: `kbTap${n}k${which}`, 'aria-label': `Pair ${n + 1} key ${which}` }, [
+        tapOption(0, '-'), ...tapKeys.map((hid) => tapOption(hid, app.keyName(hid))),
+      ]));
+      const mode = track(el('select', { id: `kbTap${n}m`, 'aria-label': `Pair ${n + 1} mode` }, RAPID_TAP_MODES.map(([v, label]) => tapOption(v, label))));
+      const both = input({ type: 'checkbox', id: `kbTap${n}b`, 'aria-label': `Pair ${n + 1} report both keys` });
+      const node = { k1: keySelect(1), k2: keySelect(2), mode, both };
+      node.row = el('div', { class: 'kbe-row kbe-pair' }, [el('span', { text: `Pair ${n + 1}` }), node.k1, node.k2, mode, el('label', {}, [both, el('span', { text: 'Report both keys' })])]);
+      return node;
+    });
     const nameField = input({ type: 'text', id: 'kbName', maxlength: 24, spellcheck: 'false' });
     const lockColor = input({ type: 'color', id: 'kbLock' });
     const metaColor = input({ type: 'color', id: 'kbMeta' });
@@ -350,12 +385,18 @@
       ]),
       rapid: el('div', {}, [
         row('Release', 'kbRelease', release),
-        row('Sensitivity', 'kbRt', rt, rtText),
+        sensitivityRow,
         el('div', { class: 'btnrow' }, [
           button('Rapid Trigger on, all keys', () => setAll('release_mode', 2), 'btn', { id: 'kbRtAllOn' }),
           button('Rapid Trigger off, all keys', () => setAll('release_mode', 0), 'btn', { id: 'kbRtAllOff' }),
           button('Undo key', () => undo('rapid'), 'btn', { id: 'kbUndoRt' }),
         ]),
+      ]),
+      tap: el('div', {}, [
+        row('Enabled', 'kbTapOn', tapEnable),
+        ...tapRows.map((r) => r.row),
+        el('p', { class: 'hint', text: `Up to ${app.RAPID_TAP_MAX_PAIRS} key pairs; GG allows a key in one pair only and ssgg does not check it. Further pairs stored in the config are kept as they are.` }),
+        el('p', { class: 'hint dev', text: 'Mode numbers (0 last input, 1 key 1, 2 key 2, 3 neutral) are from GG\'s front end, read statically 2026-12-13; "report both keys" is bit 7 of the mode byte. Not yet confirmed by a slot read [EXPERIMENTAL].' }),
       ]),
       profile: el('div', {}, [
         row('Name', 'kbName', nameField),
@@ -428,6 +469,14 @@
       show();
     });
     rt.addEventListener('input', () => setField('adaptive_dist_10', Number(rt.value)));
+    tapEnable.addEventListener('change', () => { if (profile) { profile.rapid_tap_enable = tapEnable.checked ? 1 : 0; show(); } });
+    tapRows.forEach((r, n) => {
+      const edit = (change) => () => { if (profile && profile.rapid_tap[n]) { Object.assign(profile.rapid_tap[n], change()); show(); } };
+      r.k1.addEventListener('change', edit(() => ({ hid1: Number(r.k1.value) })));
+      r.k2.addEventListener('change', edit(() => ({ hid2: Number(r.k2.value) })));
+      r.mode.addEventListener('change', edit(() => ({ mode: Number(r.mode.value) })));
+      r.both.addEventListener('change', edit(() => ({ report_both: r.both.checked })));
+    });
     nameField.addEventListener('input', () => { if (profile) { profile.name = nameField.value; show(); } });
     lockColor.addEventListener('input', () => { if (profile) { profile.lighting.lock_keys_color = rgbOf(lockColor.value); show(); } });
     metaColor.addEventListener('input', () => { if (profile) { profile.lighting.meta_keys_color = rgbOf(metaColor.value); show(); } });
@@ -482,10 +531,29 @@
           release.append(el('option', { value: String(r), text: `mode ${r} (unknown)` }));
         }
         release.value = r === null || r === MIXED ? '' : String(r);
+        // Sensitivity belongs to Rapid Trigger only; Key Guard and Off keys do not use it.
+        sensitivityRow.hidden = r !== null && r !== MIXED && r !== 2;
         const d = none ? null : common(values('adaptive_dist_10'));
         rt.value = d === null || d === MIXED ? String(rt.value || 5) : String(d);
         rtText.textContent = d === null ? '-' : d === MIXED ? MIXED : `${(d / 10).toFixed(1)} mm`;
       }
+      if (have && profile.rapid_tap) {
+        tapEnable.checked = profile.rapid_tap_enable === 1;
+        // A stored value outside the table gets its own entry, so it is shown and kept rather than reset.
+        const ensure = (select, value, text) => {
+          if (![...select.querySelectorAll('option')].some((o) => o.getAttribute('value') === String(value))) select.append(tapOption(value, text));
+          select.value = String(value);
+        };
+        tapRows.forEach((r, n) => {
+          const p = profile.rapid_tap[n];
+          if (!p) return;
+          ensure(r.k1, p.hid1, `0x${hexByte(p.hid1)} (not an analog key)`);
+          ensure(r.k2, p.hid2, `0x${hexByte(p.hid2)} (not an analog key)`);
+          ensure(r.mode, p.mode, `mode ${p.mode} (unknown)`);
+          r.both.checked = Boolean(p.report_both);
+        });
+      }
+      for (const c of [tapEnable, ...tapRows.flatMap((r) => [r.k1, r.k2, r.mode, r.both])]) c.disabled = !have || !profile.rapid_tap;
       for (const c of [nameField, lockColor, metaColor]) c.disabled = !have;
       if (have) {
         nameField.value = profile.name;

@@ -704,6 +704,8 @@ main.with-left { grid-template-columns: minmax(240px, 0.8fr) minmax(560px, 1.9fr
 .lt-key.lt-fixed { cursor: default; opacity: 0.35; }
 .lt-key.edited .cap { stroke: var(--warn); stroke-dasharray: 4 3; }
 .kbe-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 8px 0; }
+.kbe-row[hidden] { display: none; }
+.kbe-pair { grid-template-columns: 60px repeat(3, minmax(0, 1fr)) auto; }
 .kbe-row > label { color: var(--ink-soft); font-size: var(--fs-sm); }
 .kbe-row input[type="range"] { width: 100%; }
 .kbe-row select { width: 100%; min-width: 0; }

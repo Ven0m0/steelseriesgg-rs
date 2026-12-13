@@ -46,8 +46,12 @@ one card per device the server opened; a file opened from disk starts on Keyboar
 
 **Keyboard** merges the old "Profile files" tab. With a keyboard that can read its on-board profile (`keyboard.js`) it
 shows five config radios (selecting one reads that slot at once), the sections Key bindings, Meta bindings, Actuation,
-Dual actuation, Rapid Trigger and Profile, the board with the bound target, distance or `RT` under each cap, and a
-Changes list. **Write to keyboard** opens a confirm popup (changes, "close SteelSeries GG first", all five slots backed
+Dual actuation, Rapid Trigger, Rapid Tap and Profile, the board with the bound target, distance, `RT`, `KG` (Key
+Guard) or `T<n>` (Rapid Tap pair) under each cap, and a
+Changes list. The Rapid Trigger section sets the release mode (Off, Rapid Trigger, Key Guard) and shows Sensitivity
+only for Rapid Trigger keys. The Rapid Tap section has an Enabled switch and the first 5 pairs (two keys, a mode and
+"Report both keys"); pairs 6-10 stay stored and untouched. GG has no control for the Key Guard distance or duration,
+so neither does this page; both are listed in Changes when an opened file differs. **Write to keyboard** opens a confirm popup (changes, "close SteelSeries GG first", all five slots backed
 up, `[EXPERIMENTAL]`); only its confirm button sends `confirm: true` to `POST /api/keyboard/profile`, which runs the
 gated `ssgg onboard gen3-write`. The write has not been replayed on hardware. Open file takes a Gen3 profile JSON (it
 becomes the pending config) or a legacy profile JSON (it opens the file editor of `app.js`, which writes no keyboard);

@@ -2707,7 +2707,7 @@ const SsggProfileApp = {
   MACRO_MARKER, MACRO_MODE_NAMES, macroRecords, macroIndex, macroOrdinal, macroKeystrokes, macroBoundKeys, macroLine, macroDetailRows, renderMacrosPanel,
   META_TOGGLE_FUNCTION, META_LOCK_WIN_ACTION, computeMetaMask, metaMaskDiffers, META_KEY_HID, META_KEY_GG_CODE, META_KEY_SLOT, hidSlot, boardHid, metaToggleByte, toggleByteFor, isLockWinEntry, lockWinBinding, lockWinMarkers,
   PAYLOAD_LEN_A, PAYLOAD_LEN_B, PROFILE_REGION_BYTES, payloadLenForSchema, payloadSplit,
-  FACTORY_WHEEL_BASE, FACTORY_WHEEL_META,
+  FACTORY_WHEEL_BASE, FACTORY_WHEEL_META, RAPID_TAP_MAX_PAIRS,
   fnv1a64, setOledBitmap, OLED_BYTES, SELECT_OLED, oledBytes, oledPixels, oledDataUrl, renderLightingPanel, renderRapidTapPanel, renderChangesPanel, legendRows, render, loadFiles, init, handleKeyClick,
 };
 
