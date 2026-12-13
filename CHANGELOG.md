@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.12](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.11...v0.2.12) (2026-12-13)
+
+
+### Added
+
+* **gui:** block a Rapid Tap Write on a half pair, a repeated key, Key Guard, a second point or a macro ([a37e398](https://github.com/Ven0m0/steelseriesgg-rs/commit/a37e3980c49647cbe7126850e9cea7c71cb8a1c1))
+* **gui:** Rapid Tap tab and Key Guard captions in the Gen3 keyboard editor (GG modes 0-3 from a static read, EXPERIMENTAL) ([0a8bf71](https://github.com/Ven0m0/steelseriesgg-rs/commit/0a8bf71c854c362b05e6b2a8f256873423eb569e))
+
+
+### Fixed
+
+* **actuation:** refuse a rapid-trigger sensitivity outside 1-40 tenths of a mm (felt on 0x1628, 2026-12-13) ([1e8d7f6](https://github.com/Ven0m0/steelseriesgg-rs/commit/1e8d7f651ad6c0478303b4223f9c7f52dbfe5b6f))
+
+
+### Documentation
+
+* **gg:** Rapid Tap modes, Protection Mode and Rapid Trigger encodings seen in a GG-written slot ([24d7c06](https://github.com/Ven0m0/steelseriesgg-rs/commit/24d7c06a9081074020a4cb710b3a5a3c6c42b468))
+* P9 hardware results (Rapid Trigger unit, slot 4 write replay) and open items ([fe71a7b](https://github.com/Ven0m0/steelseriesgg-rs/commit/fe71a7b584370a892b44159064a9b3cc599784d9))
+
 ## [0.2.11](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.10...v0.2.11) (2026-12-13)
 
 
