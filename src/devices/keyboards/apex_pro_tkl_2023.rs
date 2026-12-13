@@ -204,7 +204,7 @@ pub enum AnalogSetting {
     Thresholds { layer: HallLayer, keys: Vec<(u8, u8, u8)> },
     /// Release mode (0, 2, 3 or 4) of every analog key.
     ReleaseMode(u8),
-    /// Rapid-trigger sensitivity of every analog key, in the spec's raw unit.
+    /// Rapid-trigger sensitivity of every analog key in tenths of a mm, 1 to 40.
     RapidTriggerSensitivity(u8),
     /// Rapid tap on or off.
     RapidTap(bool),

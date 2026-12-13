@@ -970,7 +970,9 @@ pub enum AnalogKeyCommand<'a> {
     HallThresholds { layer: HallLayer, keys: &'a [(u8, u8, u8)] },
     /// `62 n {hid, mode}*n`, a feature report; mode is one of 0, 2, 3, 4.
     ReleaseMode(&'a [(u8, u8)]),
-    /// `65 n {hid, sensitivity}*n`, a feature report; the unit of the sensitivity is unknown.
+    /// `65 n {hid, sensitivity}*n`, a feature report; the sensitivity is in tenths of a mm, 1 to 40 (felt as a hair
+    /// trigger at 1 and about 4 mm of travel at 40 on the `0x1628`, Windows, fw 1.19.7, 2026-12-13; values between
+    /// were not felt).
     RapidTriggerSensitivity(&'a [(u8, u8)]),
     /// `66 <0|1>`, an output report.
     RapidTapEnable(bool),
@@ -984,6 +986,8 @@ impl AnalogKeyCommand<'_> {
     pub const MAX_RAPID_TAP_PAIRS: usize = 5;
     /// Release modes the spec's `single_key_release_mode` accepts.
     pub const RELEASE_MODES: [u8; 4] = [0x00, 0x02, 0x03, 0x04];
+    /// Rapid Trigger sensitivity range in tenths of a mm, the range of GG's slot field and what the end values felt like.
+    pub const RAPID_TRIGGER_SENSITIVITY: std::ops::RangeInclusive<u8> = 1..=40;
 
     fn sub_command(&self) -> u8 {
         match self {
@@ -1084,6 +1088,13 @@ impl HidCommand for AnalogKeyCommand<'_> {
         {
             return Err(Error::InvalidConfig(format!(
                 "release mode {mode} for {hid:#04x} is not one of 0, 2, 3, 4"
+            )));
+        }
+        if let Self::RapidTriggerSensitivity(keys) = self
+            && let Some((hid, value)) = keys.iter().find(|(_, v)| !Self::RAPID_TRIGGER_SENSITIVITY.contains(v))
+        {
+            return Err(Error::InvalidConfig(format!(
+                "rapid-trigger sensitivity {value} for {hid:#04x} is outside 1 to 40 (tenths of a mm)"
             )));
         }
         if let Self::RapidTapPairs(pairs) = self {
@@ -5407,6 +5418,8 @@ mod tests {
             AnalogKeyCommand::ReleaseMode(&[]),
             AnalogKeyCommand::RapidTriggerSensitivity(&[(0x04, 1), (0x04, 2)]),
             AnalogKeyCommand::RapidTriggerSensitivity(&[(0x00, 1)]),
+            AnalogKeyCommand::RapidTriggerSensitivity(&[(0x04, 0)]),
+            AnalogKeyCommand::RapidTriggerSensitivity(&[(0x04, 41)]),
             AnalogKeyCommand::RapidTapPairs(&six),
             AnalogKeyCommand::RapidTapPairs(&[pair(4)]),
         ] {

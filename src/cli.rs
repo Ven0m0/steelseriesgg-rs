@@ -1007,7 +1007,7 @@ pub(crate) enum ActuationAction {
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: rapid-trigger sensitivity of every analog key (raw unit, GG's live value was 2)
+    /// Apex Pro TKL 2023: rapid-trigger sensitivity of every analog key in tenths of a mm, 1-40 (GG's live value was 2)
     RapidTrigger {
         sensitivity: u8,
         #[arg(long)]
