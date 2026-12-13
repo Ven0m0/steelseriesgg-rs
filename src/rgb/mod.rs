@@ -1275,7 +1275,7 @@ mod tests {
 
     #[test]
     fn compute_keys_renders_each_key_at_its_position() {
-        let keys = [0x29, 0x40, 0x4B, 0x2C, 0xFB]; // Esc, F7, PgUp, Space, logo (not in the grid)
+        let keys = [0x29, 0x40, 0x4B, 0x2C, 0x87]; // Esc, F7, PgUp, Space, JIS Ro (not in the grid)
         let wave = |direction| Effect::Wave {
             colors: vec![Color::RED, Color::BLUE],
             speed: 0.0,
