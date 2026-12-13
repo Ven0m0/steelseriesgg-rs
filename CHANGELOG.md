@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.11](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.10...v0.2.11) (2026-12-13)
+
+
+### Added
+
+* **apex-pro-tkl-2024:** live actuation on 0x1642 with its own hall table ([#383](https://github.com/Ven0m0/steelseriesgg-rs/issues/383)) ([89cfe29](https://github.com/Ven0m0/steelseriesgg-rs/commit/89cfe29ff72f412fc17b55c7fc20f4c91b76e276))
+* **gamesense:** per-key context colours, bitmaps and persistent bindings ([#384](https://github.com/Ven0m0/steelseriesgg-rs/issues/384)) ([407621d](https://github.com/Ven0m0/steelseriesgg-rs/commit/407621de74a8a1f4c704ff78789739c81d38bc64))
+* **gui:** OpenGG-style shell, merged Keyboard page, Settings page ([15a2481](https://github.com/Ven0m0/steelseriesgg-rs/commit/15a248154a5048d4cef9d169001077315dc51c53))
+
+
+### Fixed
+
+* **apex-pro-tkl-2024:** light the ISO keys #' and &lt;&gt;| in the direct frame ([#382](https://github.com/Ven0m0/steelseriesgg-rs/issues/382)) ([7dfeced](https://github.com/Ven0m0/steelseriesgg-rs/commit/7dfecedf0343d578b9407e08652473f1756bb6ae))
+* **gamesense:** open the temp file for write before sync_all so saving works on Windows ([ebe653b](https://github.com/Ven0m0/steelseriesgg-rs/commit/ebe653bf56866207f16315e0b767ece1c944c931))
+* **gui:** retry stray chunk replies, name keyboard functions, read FF FF second point as off ([9fb62e4](https://github.com/Ven0m0/steelseriesgg-rs/commit/9fb62e47f92576cf23b07e858ec35ea8572ebe8f))
+* **gui:** review fixes - popup focus, plain About URL, re-read after write, autostart path guard ([696961d](https://github.com/Ven0m0/steelseriesgg-rs/commit/696961dbe62f5b95589df6ffb7a03e9c7048a57e))
+
 ## [0.2.10](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.9...v0.2.10) (2026-12-12)
 
 
