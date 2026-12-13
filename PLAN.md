@@ -242,6 +242,59 @@ The 2026-11-10 work order rebuilt what was still owed after the earlier work-ord
 - **H1/H2** (`ssgg actuation ...`): `set 0.1` confirmed on `0x1628` (Windows, fw 1.19.7) 2026-10-25. Open: every other distance, layer `02`, `set-key`, the `38 62` / `38 65` / `38 67` frames, Linux, and persistence across power cycles.
 - **R3-R5 and H3-H5**: the original text is gone and could not be recovered. They are named here as unrecoverable rather than guessed at.
 
+## P9. Rapid Tap, Rapid Trigger and Key Guard parity (Apex Pro TKL 2023 `0x1628`, editor only)
+
+Handoff, 2026-12-13. Scope: the Gen3 Keyboard tab of `ssgg-gui` and the profile slot it writes (`gen3-write`, still
+`[EXPERIMENTAL]`). Out of scope: the `0x1640` `slot-edit` and the Apex 7 file editor (`app.js`). GG itself changes
+these settings by rewriting the slot; it sends no live protection frame, so no live Key Guard frame is wanted.
+
+**Done** (commits `0a8bf71`, `24d7c06`, both on `main`):
+
+- Keyboard tab: a Rapid Tap sub-tab (Enabled switch, first 5 pairs with two keys, a mode and "Report both keys";
+  pairs 6-10 stay stored and untouched), Sensitivity hidden unless the selected keys are Rapid Trigger, board captions
+  `KG` and `T<n>`, and Changes now lists `rapid_tap`, `rapid_tap_enable`, `protection_dur_ms` and `protection_dist_10`.
+- Key Guard is on/off only (owner decision): release mode 3 per key. GG has no control for the guard distance or
+  duration, so the editor has none.
+- GG's encodings seen in a GG-written slot (slot 0, fw 1.19.7, Windows, 2026-12-13; table in
+  `docs/development/apex-pro-tkl-2023-gg-capture.md`): Rapid Tap modes 0 last input, 1 key 1, 2 key 2, 3 neutral;
+  Protection Mode = `release_mode` 3; Rapid Trigger = `release_mode` 2 with sensitivity in tenths of a mm
+  (0.1 mm wrote 1, 4.0 mm wrote 40). GG left `protection_dist_10` and `protection_dur_ms` alone.
+- Selftest 313/313 on source and 314/314 on the minified build (`SSGG_GUI_DIR`); fmt, clippy and tests green.
+
+**Done 2026-12-13** (owner present, `0x1628`, fw 1.19.7, Windows, GG stopped):
+
+- **A1.** `tapProblems` in `tools/profile-gui/keyboard.js` blocks the Write (owner decision) for a half pair, a key in two
+  pairs, and a paired key with Key Guard, a second actuation point or a macro binding. Only pairs 1-5 are checked; a
+  problem already in the config as read does not block an unrelated edit. The reasons show in the Rapid Tap list, in
+  Changes (every sub-tab) and in the Write button title. Selftest 318/318 on source, 319/319 minified.
+- **A2.** Felt on hardware: `rapid-trigger 1` with `release-mode 2` was a hair trigger, `40` about 4 mm of travel. So
+  `AnalogKeyCommand::validate` refuses 0 and above 40 (`RAPID_TRIGGER_SENSITIVITY`), help and docs say tenths of a mm.
+  Values between 1 and 40 were not felt.
+- **A3.** Owner checked the Rapid Tap sub-tab, captions, legend, problem list and disabled Write: as expected.
+- **A4 (partly).** The write replayed from `ssgg` on slot 4 (Config 5): the editor's Write landed once but with a key-1
+  edit the owner made by mistake (A became Q); `gen3-write --slot 4 --yes` then wrote the intended edits (Rapid Tap
+  enabled, Key Guard on Q) and an independent `gen3-read` differed from the pre-write blob only in
+  `rapid_tap_enable`, `release_mode[16]` and the checksum. Slots 0-3 unchanged; activation `B2 04` and `B2 00` answered.
+  **Not done:** the feel test of Rapid Tap A/D and Key Guard on Q (owner stopped the session), so nothing is promoted.
+- **A6.** Option leftovers removed (`data-extra`), Changes names the fields and modes, legend lines added, selftest gaps closed.
+- **A7.** CI on `main` was green for `24d7c06` (CI, Release, CodeQL) at the time of check; not re-checked after this commit.
+
+**Open**
+
+- **A4 anomaly (investigate).** Two of the three editor Writes showed "config 5 written" but changed nothing and left no
+  `gen3-backups/gui-4-*` folder (the first attempt, and the corrected retry after the first landed write). Cause unknown:
+  a stale status line or an editor bug. Next step: repeat a Write in the editor and compare the status with the backup folder.
+- **A4 feel test.** Slot 4 holds Rapid Tap on (A/D, mode 0) and Key Guard on Q; test by feel, then restore the
+  slot from `%USERPROFILE%\gg-capture-artifacts\p9-backup-20261213\slot4.bin` with `ssgg onboard gen3-restore` if wanted.
+  The board runs Config 1 again.
+
+- **A5. "Report both keys"** (bit 7 of the mode byte in the codec) is unconfirmed: GG has no control for it (owner saw
+  none, 2026-12-13) and the read shows false. Mode `4` in the codec test is unexplained; GG never uses a mode above 3.
+  Leave the checkbox in the editor, labelled by the dev hint, unless a source shows what it does.
+Do not: mark anything Confirmed in `.claude/rules/experimental-protocol.md` from the slot read (it proves what GG
+writes, not what `ssgg` sends); name a model or product ID in editor panel text (`device-capabilities.md`, the
+selftest enforces it); touch pairs 6-10.
+
 ---
 
 ## Done or dropped (do not redo)
