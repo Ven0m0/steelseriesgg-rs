@@ -198,7 +198,8 @@
     let selected = new Set();
     let effect = null;
     const controls = [];
-    const result = el('p', { class: 'mono note', 'aria-live': 'polite' });
+    // Results and errors go to the status bar (shell.js), whichever page is open.
+    const result = globalThis.SsggShell.resultSink(doc);
 
     // --- colour card ---
     const hue = el('input', { type: 'range', id: 'ltHue', min: 0, max: 360, class: 'lt-hue' });
@@ -365,7 +366,6 @@
           button('Clear selection', () => picker.select([])),
           count,
         ]),
-        result,
       ]),
       el('section', { class: 'panel lt-card' }, [
         el('h2', { text: 'Colour' }),

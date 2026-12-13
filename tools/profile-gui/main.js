@@ -34,20 +34,19 @@ const placePanels = globalThis.SsggShell.mount(app, {
   changes: document.getElementById('changesBox'),
 });
 
-// The toolbar layer buttons must match the state every panel reads.
+// The Base/META layer buttons must match the state every panel reads.
 function syncLayerButtons() {
   controls.layerBaseBtn.classList.toggle('active', state.layer === 'base');
   controls.layerMetaBtn.classList.toggle('active', state.layer === 'meta');
 }
 
-// Technical details (hex, offsets, protocol notes) are hidden unless this is on; the choice is remembered.
-const devBtn = document.getElementById('devBtn');
-function setDev(on) {
-  document.body.classList.toggle('show-dev', on);
-  devBtn.setAttribute('aria-pressed', String(on));
-  try { globalThis.localStorage.setItem('ssgg-dev', on ? '1' : '0'); } catch { /* storage may be blocked */ }
+// The sidebar tabs, the brand and the gear work whether or not a device tab mounts.
+globalThis.SsggShell.wireTabs(document, document.getElementById('viewTabs'));
+
+// Served by ssgg-gui (the page carries a token): the Devices page is home. A page opened from a file has no device, so it
+// opens on the profile file editor under Keyboard.
+if (document.querySelector('meta[name="ssgg-live-token"]')) {
+  globalThis.SsggShell.showView(document, document.getElementById('viewTabs'), 'devicesView');
 }
-devBtn.addEventListener('click', () => setDev(!document.body.classList.contains('show-dev')));
-try { if (globalThis.localStorage.getItem('ssgg-dev') === '1') setDev(true); } catch { /* storage may be blocked */ }
 
 init(controls);

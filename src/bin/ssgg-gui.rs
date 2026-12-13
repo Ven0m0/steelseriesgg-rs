@@ -2,7 +2,8 @@
 //!
 //! The editor and its lighting API come from `steelseries_gg::gui`; this binary runs that server on an ephemeral
 //! loopback port and points a Tauri window at it: WebView2 on Windows, WebKitGTK on Linux (GTK picks Wayland
-//! itself). Closing the window hides it to the tray icon; "Quit" in the tray menu ends the program.
+//! itself). Closing the window hides it to the tray icon; "Quit" in the tray menu ends the program. With `--tray`
+//! (what autostart passes) the window starts hidden and the tray icon opens it.
 
 // A console window would sit next to the app when launched from a shortcut.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -108,6 +109,7 @@ fn main() -> Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
     info!("editor at {origin}");
 
+    let start_hidden = std::env::args().any(|arg| arg == "--tray");
     let tray_ready = Arc::new(AtomicBool::new(false));
     let tray_ready_close = tray_ready.clone();
     let page = origin.parse().context("the editor address is not a URL")?;
@@ -133,6 +135,7 @@ fn main() -> Result<()> {
             // The page gets no Tauri IPC (see `capabilities/default.json`); it talks to the server over HTTP.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
                 .title("ssgg")
+                .visible(!start_hidden)
                 .inner_size(1400.0, 900.0)
                 .on_navigation(move |url| is_own_origin(url.as_str(), &origin))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
@@ -146,6 +149,10 @@ fn main() -> Result<()> {
                 Ok(Ok(())) => tray_ready.store(true, Ordering::SeqCst),
                 Ok(Err(e)) => error!("no tray icon, closing the window will quit: {e}"),
                 Err(_) => error!("no tray icon (the appindicator library did not load), closing the window will quit"),
+            }
+            // Without a tray nothing could open a hidden window.
+            if start_hidden && !tray_ready.load(Ordering::SeqCst) {
+                show_window(app.handle());
             }
             Ok(())
         })

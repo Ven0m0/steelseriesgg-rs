@@ -127,8 +127,8 @@
     const call = (path, body) => live.call(token, path, body);
     const caps = info.capabilities || {};
     const pid = `1038:${info.product_id.toString(16).toUpperCase().padStart(4, '0')}`;
-    const result = node('p', { className: 'mono note' });
-    result.setAttribute('aria-live', 'polite');
+    // Results and errors go to the status bar (shell.js), whichever page is open.
+    const result = globalThis.SsggShell.resultSink(doc);
 
     async function send(path, body, label) {
       try {
@@ -389,7 +389,6 @@
       ]),
       ...(cards.length ? [node('div', { className: 'hs-cards' }, cards)] : []),
       node('div', { className: 'hs-sets' }, fieldsets),
-      result,
       node('p', { className: 'note', textContent: caps.can_save_settings === true
         ? "Settings change at once. A save command is sent only from Save, nothing goes to config.toml, and the mouse's button bindings are never changed."
         : "Settings change at once. No save command is sent and nothing goes to config.toml, and the mouse's button bindings are never changed." }),

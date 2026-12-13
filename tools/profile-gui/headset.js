@@ -63,8 +63,8 @@
     const saved = info.saved || {};
     const pid = `1038:${info.product_id.toString(16).toUpperCase().padStart(4, '0')}`;
     const controls = [];
-    const result = node('p', { className: 'mono note' });
-    result.setAttribute('aria-live', 'polite');
+    // Results and errors go to the status bar (shell.js), whichever page is open.
+    const result = globalThis.SsggShell.resultSink(doc);
 
     // --- status row ---
     const connText = node('strong', { textContent: '...' });
@@ -245,7 +245,6 @@
       ...(caps.can_report_status ? [node('div', { className: 'hs-cards' }, cards), polled] : []),
       offNote,
       ...(fieldsets.length ? [node('div', { className: 'hs-sets' }, fieldsets)] : []),
-      result,
       ...(fieldsets.length ? [node('p', { className: 'note', textContent: 'Settings change at once. Nothing is saved on the headset itself; ticked settings go to config.toml.' })] : []),
     ]));
 

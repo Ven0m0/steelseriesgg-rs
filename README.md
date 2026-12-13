@@ -427,6 +427,10 @@ master_volume = 100
 game_volume = 100
 chat_volume = 100
 
+[gui]
+theme = "auto"        # auto | light | dark
+system_accent = true  # use the OS accent colour (Windows)
+
 [general]
 default_profile = "default"
 debug = false

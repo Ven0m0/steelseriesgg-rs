@@ -149,6 +149,62 @@ pub struct Config {
     /// the daemon runs (`ssgg oled monitor` does the same for one run). Off by default; untested on hardware.
     #[serde(default)]
     pub oled_monitor: bool,
+
+    /// Look of the profile editor (`ssgg-gui`)
+    #[serde(default)]
+    pub gui: GuiConfig,
+}
+
+/// Colour scheme of the profile editor.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Follow the operating system.
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    /// The lowercase name used in `config.toml` and by the editor's settings page.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Parse one of `auto`, `light`, `dark`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "auto" => Some(Self::Auto),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+/// `[gui]`: how the profile editor looks.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct GuiConfig {
+    /// Colour scheme.
+    pub theme: Theme,
+
+    /// Use the operating system's accent colour where it has one (Windows).
+    pub system_accent: bool,
+}
+
+impl Default for GuiConfig {
+    fn default() -> Self {
+        Self {
+            theme: Theme::Auto,
+            system_accent: true,
+        }
+    }
 }
 
 /// GameSense server configuration.
@@ -436,6 +492,36 @@ mod tests {
         let only_mic: HeadsetConfig = toml::from_str("mic_volume = 50").unwrap();
         assert_eq!(only_mic.mic_volume, Some(50));
         assert_eq!(only_mic.sidetone, None);
+    }
+
+    #[test]
+    fn gui_section_is_optional_and_round_trips() {
+        let full = toml::to_string_pretty(&Config::default()).unwrap();
+        let without = full.split("[gui]").next().unwrap();
+        assert!(!without.contains("theme"));
+        let parsed: Config = toml::from_str(without).unwrap();
+        assert_eq!(parsed.gui, GuiConfig::default());
+        assert_eq!(parsed.gui.theme, Theme::Auto);
+        assert!(parsed.gui.system_accent);
+
+        let config = Config {
+            gui: GuiConfig {
+                theme: Theme::Dark,
+                system_accent: false,
+            },
+            ..Config::default()
+        };
+        let text = toml::to_string_pretty(&config).unwrap();
+        assert!(
+            text.contains("[gui]\ntheme = \"dark\"\nsystem_accent = false"),
+            "{text}"
+        );
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.gui, config.gui);
+
+        let only_theme: GuiConfig = toml::from_str("theme = \"light\"").unwrap();
+        assert_eq!(only_theme.theme, Theme::Light);
+        assert!(only_theme.system_accent);
     }
 
     #[test]

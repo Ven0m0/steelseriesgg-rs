@@ -4,15 +4,16 @@ A browser page that reads the JSON dumps `ssgg onboard read` and
 `ssgg onboard decode` write (by default into a file named from the profile name in the
 image: `Config 1` -> `config_1.json`), edits them on a drawn keyboard, and saves
 the JSON back. No build step, no dependencies: plain files
-(`index.html`, `style.css`, `app.js`, `shell.js`, `main.js`, `lighting.js`, `control.js`, `headset.js`, `mouse.js`, the generated `products.generated.js`).
+(`index.html`, `style.css`, `app.js`, `shell.js`, `main.js`, `lighting.js`, `keyboard.js`, `control.js`, `headset.js`, `mouse.js`, `devices.js`, `settings.js`, the generated `products.generated.js`).
 
 `read` writes that report directly: it decodes the image it pulled. The per-pull read
 record (`read --report FILE` - chunk headers, framing stats, image hash) is capture telemetry, not a
 profile, and this page does not open it.
 
 The editor (`app.js`) is a **file editor only**. It never opens a device node and writes nothing to
-a keyboard - the bytes it saves are what `ssgg onboard write` sends. The one exception is the
-Lighting tab (`lighting.js`), which appears only when the page is served by `ssgg-gui` (below). The protocol behind them is
+a keyboard - the bytes it saves are what `ssgg onboard write` sends. The exceptions are the pages that appear only when the
+page is served by `ssgg-gui` (below): Keyboard (`keyboard.js`, which writes a slot only through the gated
+`ssgg onboard gen3-write` after a confirm), Lighting, Headset, Mouse and the Device control panel. The protocol behind them is
 reverse-engineered from GG captures of one Apex 7 (`0x1612`) and from GG's own device specifications. Its read, write and deploy are confirmed on
 that board, and decode and encode match GG for clean and modified profiles.
 
@@ -31,10 +32,31 @@ cargo run --release --features desktop --bin ssgg-gui
 
 The same editor and live lighting panel in a native window, no browser: WebView2 on Windows (ships with
 Windows 11 and current Windows 10), WebKitGTK on Linux, where GTK runs natively on Wayland. Linux build and run
-dependencies: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libayatana-appindicator3-dev` (Debian/Ubuntu), `webkit2gtk-4.1`, `gtk3` and `libayatana-appindicator` (Arch). Closing the window hides it to a tray icon ("Quit" in its menu ends the program; a running effect keeps going while it is hidden); without a tray icon, closing quits. Only one `ssgg-gui` runs at a time: starting a second one shows the first one's window and exits.
+dependencies: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libayatana-appindicator3-dev` (Debian/Ubuntu), `webkit2gtk-4.1`, `gtk3` and `libayatana-appindicator` (Arch). `ssgg-gui --tray` (what start at login runs) starts hidden in the tray; with no tray icon the window is shown. Closing the window hides it to a tray icon ("Quit" in its menu ends the program; a running effect keeps going while it is hidden); without a tray icon, closing quits. Only one `ssgg-gui` runs at a time: starting a second one shows the first one's window and exits.
 The window talks to the server below on a random loopback port; it only navigates to that page. "Save a copy"
 saves into the Downloads folder (the webview's default; there is no save dialog). A blank window on NVIDIA under
 Wayland is a known WebKitGTK renderer problem: start with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
+### Shell, Keyboard page and Settings (`ssgg-gui`)
+
+The page has the OpenGG look (flat, square, one accent; follows the system theme by default (`theme = "auto"`), dark when opened from a file; light, dark and the system accent are set in Settings): a
+200 px sidebar with the device tabs (Keyboard, Lighting, Headset, Mouse), the device chip and a gear for Settings, and a
+status bar at the bottom that takes every result and error line. Served by `ssgg-gui`, the home page is **Devices**,
+one card per device the server opened; a file opened from disk starts on Keyboard.
+
+**Keyboard** merges the old "Profile files" tab. With a keyboard that can read its on-board profile (`keyboard.js`) it
+shows five config radios (selecting one reads that slot at once), the sections Key bindings, Meta bindings, Actuation,
+Dual actuation, Rapid Trigger and Profile, the board with the bound target, distance or `RT` under each cap, and a
+Changes list. **Write to keyboard** opens a confirm popup (changes, "close SteelSeries GG first", all five slots backed
+up, `[EXPERIMENTAL]`); only its confirm button sends `confirm: true` to `POST /api/keyboard/profile`, which runs the
+gated `ssgg onboard gen3-write`. The write has not been replayed on hardware. Open file takes a Gen3 profile JSON (it
+becomes the pending config) or a legacy profile JSON (it opens the file editor of `app.js`, which writes no keyboard);
+Save file downloads the pending profile. Without a readable keyboard the page is the file editor alone.
+
+**Settings** (`settings.js`, `GET/POST /api/settings`, `POST /api/settings/autostart`): theme (System, Light, Dark)
+and the system accent (Windows reads the DWM accent), the GameSense port and OLED system monitor in `config.toml`
+(they apply on the next daemon start), start at login for `ssgg-gui` (`--tray`), Technical details, and About. The theme
+is kept in `config.toml`, not in the browser, because the page origin changes with the server port.
 
 ### Lighting tab (`ssgg-gui`)
 
@@ -56,8 +78,8 @@ Colour and brightness are not saved to the device state store, unlike `ssgg rgb`
 
 ### Headset tab (`ssgg-gui`)
 
-When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does) or a mouse (see below), a tab bar
-with **Keyboard** and the **Headset** and/or **Mouse** tab appears in the header. The headset tab (`headset.js`)
+When `ssgg-gui` also opens a headset (the first one, as `ssgg headset` does) or a mouse (see below), the
+**Headset** and/or **Mouse** tab appears in the sidebar next to Keyboard and Lighting. The headset tab (`headset.js`)
 shows connection, battery and the ChatMix dial, polled every 500 ms while the tab is open and the browser tab is
 visible, and sets sidetone, mic volume and auto-off through
 `/api/headset/*`. Controls the model lacks are left out, using the per-model capabilities from `nova7.rs`.
@@ -151,7 +173,7 @@ the filesystem has origin `null`, and browsers refuse module scripts there, so
 `index.html` loads them with `<script src=... defer>` in order and `app.js`
 publishes one namespace object (`globalThis.SsggProfileApp`).
 
-Open a dump - the Open button, or drop a file anywhere on the page. **One profile
+Open a dump - the Open JSON button (on the Keyboard page: Open file, which hands a legacy dump to this editor), or drop a file anywhere on the page. **One profile
 is open at a time**: a new load replaces the open one (dropping several files loads
 the first and says so), so the board, the panels and the Save prompt can never point
 at a stale slot. The picker opens in `tools/profile-gui/`, so copy a dump here first or
@@ -365,7 +387,7 @@ the page's stylesheet, not a copy of it.
 
 ## What you can edit
 
-The page hides hex bytes, offsets, protocol notes and the File and Macro records panels by default. The **Technical details** button in the toolbar shows them again (the choice is remembered). Markup that carries such text has class `dev`.
+The page hides hex bytes, offsets, protocol notes and the File and Macro records panels by default. The **Technical details** switch on the Settings page shows them again. The choice is kept in the browser's `localStorage`, so under `ssgg-gui` it is lost when the port changes on the next start. Markup that carries such text has class `dev`.
 
 - **profile name, in the bar above the keyboard** (see [The name editor](#the-name-editor)),
 - per key: a binding type and its option, on the base or META layer - `Deactivated`, `Mouse Key`

@@ -1,5 +1,6 @@
-//! The server behind `ssgg-gui`: the profile editor in `tools/profile-gui` and the small lighting API its Lighting tab
-//! calls. Animated effects stream from this process until the next lighting call, and every lighting change is kept in
+//! The server behind `ssgg-gui`: the profile editor in `tools/profile-gui` and the loopback API its pages call (lighting, keyboard,
+//! headset, mouse, CLI, settings). `POST /api/settings` writes `[gui]`, the GameSense port and `oled_monitor` to
+//! `config.toml`. Animated effects stream from this process until the next lighting call, and every lighting change is kept in
 //! the device state store, where the daemon restores it, as `ssgg rgb` does.
 //!
 //! Everything listens on 127.0.0.1 only. The GameSense server is deliberately not reused: it is a game-facing
@@ -47,7 +48,11 @@ use crate::devices::{DeviceManager, DeviceType, KeyAddress};
 use crate::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController, WaveDirection};
 use crate::{Error, Result};
 
+mod autostart;
 mod keyboard;
+#[cfg(windows)]
+mod registry;
+mod settings;
 
 // `build.rs` copies these from `tools/profile-gui`, minified under the `desktop` feature.
 const INDEX_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
@@ -56,6 +61,8 @@ const LIGHTING_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lighting.js"))
 const MAIN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/main.js"));
 const SHELL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/shell.js"));
 const KEYBOARD_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/keyboard.js"));
+const DEVICES_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/devices.js"));
+const SETTINGS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/settings.js"));
 const PRODUCTS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/products.generated.js"));
 const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
@@ -497,6 +504,8 @@ fn router(state: Arc<GuiState>) -> Router {
             get(keyboard::read_profile).post(keyboard::write_profile),
         )
         .route("/api/keyboard/actuation", post(keyboard::actuation))
+        .route("/api/settings", get(settings::get).post(settings::post))
+        .route("/api/settings/autostart", post(settings::set_autostart))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))
@@ -579,6 +588,8 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/main.js" => (JS, MAIN_JS),
         "/shell.js" => (JS, SHELL_JS),
         "/keyboard.js" => (JS, KEYBOARD_JS),
+        "/devices.js" => (JS, DEVICES_JS),
+        "/settings.js" => (JS, SETTINGS_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
         "/style.css" => ("text/css; charset=utf-8", STYLE_CSS),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -1312,6 +1323,8 @@ mod tests {
             "lighting.js",
             "shell.js",
             "keyboard.js",
+            "devices.js",
+            "settings.js",
             "control.js",
             "headset.js",
             "mouse.js",

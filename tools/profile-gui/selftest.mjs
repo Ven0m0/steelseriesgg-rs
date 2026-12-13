@@ -2078,16 +2078,16 @@ ok('without the token or a headset the tab stays hidden', async () => {
   headsetSandbox.SsggLive = live;
   return (await headset.mount(doc)) === false;
 });
-ok('index.html loads headset.js after lighting.js, with the tab bar and the headset view hidden', () => {
+ok('index.html loads headset.js after lighting.js, with the headset tab and view hidden until it mounts', () => {
   const html = read('tools/profile-gui/index.html');
   return html.indexOf('src="lighting.js"') > 0 && html.indexOf('src="lighting.js"') < html.indexOf('src="headset.js"')
-    && /id="viewTabs"[^>]*hidden/.test(html) && /id="headsetView"[^>]*hidden/.test(html)
+    && /data-view="headsetView"[^>]*hidden/.test(html) && /id="headsetView"[^>]*hidden/.test(html)
     && /id="keyboardView"/.test(html) && /\.headset-view\[hidden\]/.test(style);
 });
 
 // --- mouse tab (mouse.js) ---------------------------------------------------
 console.log('mouse tab, served only by ssgg-gui');
-const mouseSandbox = {};
+const mouseSandbox = { SsggShell: shell };
 vm.runInNewContext(readGui('mouse.js'), mouseSandbox, { filename: 'mouse.js' });
 const mouse = mouseSandbox.SsggMouse;
 ok('without the token or a mouse the tab stays hidden', async () => {
@@ -2113,17 +2113,17 @@ function deviceDoc() {
   const tabs = new FakeNode('nav');
   tabs.hidden = true;
   root.appendChild(tabs);
-  const ids = { viewTabs: tabs };
+  const ids = { viewTabs: tabs, status: new FakeNode('footer') };
   const buttons = {};
-  for (const view of ['keyboardView', 'headsetView', 'mouseView']) {
+  for (const view of ['boardView', 'headsetView', 'mouseView']) {
     const button = new FakeNode('button');
     button.className = 'btn seg';
     button.dataset.view = view;
-    button.hidden = view !== 'keyboardView';
+    button.hidden = view !== 'boardView';
     tabs.appendChild(button);
     buttons[view] = button;
     const section = new FakeNode('section');
-    section.hidden = view !== 'keyboardView';
+    section.hidden = view !== 'boardView';
     root.appendChild(section);
     ids[view] = section;
   }
@@ -2172,7 +2172,7 @@ async function mountLighting(answers = {}) {
   const root = page.views.lightingView;
   const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
   const cap = (hid) => root.querySelectorAll('g').find((g) => g.getAttribute('data-hid') === String(hid));
-  const message = () => root.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+  const message = () => page.doc.getElementById('status').textContent;
   const bodies = (path) => sent.filter((c) => c.path === path).map((c) => c.body);
   return { ...page, mounted, root, find, cap, message, bodies, sent };
 }
@@ -2264,14 +2264,26 @@ const kbSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
 vm.runInNewContext(readGui('keyboard.js'), kbSandbox, { filename: 'keyboard.js' });
 const kb = kbSandbox.SsggKeyboard;
 const KB_HIDS = [0x04, 0x1a, 0x16, 0, 0];
+const KB_BIND_HIDS = [0x04, 0x1a, 0x16, 0x29];
+const kbHex = (h) => `0x${h.toString(16).toUpperCase().padStart(2, '0')}`;
 const kbProfile = () => ({
-  actuation: ['1.0', '2.0', '2.0', 'raw:0:0', 'raw:0:0'], second_actuation: ['raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0'],
-  release_mode: [0, 0, 0, 0, 0], adaptive_dist_10: [5, 5, 5, 0, 0], lighting: { lock_keys_color: [255, 0, 0], meta_keys_color: [0, 0, 255] },
+  name: 'Test',
+  lighting: { lock_keys_color: [255, 0, 0], meta_keys_color: [0, 0, 255] },
+  button_mappings: KB_BIND_HIDS.map((h) => ({ hid: kbHex(h), key: `key:${kbHex(h)}` })),
+  button_meta_mappings: KB_BIND_HIDS.map((h) => ({ hid: kbHex(h), key: 'unbound' })),
+  device_profile_schema: 8,
+  actuation: ['1.0', '2.0', '2.0', 'raw:0:0', 'raw:0:0'],
+  second_actuation: ['raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0', 'raw:0:0'],
+  release_mode: [0, 0, 0, 0, 0],
+  adaptive_dist_10: [5, 5, 5, 0, 0],
+  ma_mappings: KB_HIDS.map((h) => ({ hid: kbHex(h), key: 'unbound' })),
 });
-ok('index.html loads keyboard.js after lighting.js, with a hidden Keyboard tab and view', () => {
+ok('index.html loads keyboard.js after lighting.js; the Keyboard tab is always there, Profile files is gone', () => {
   const html = read('tools/profile-gui/index.html');
   return html.indexOf('src="lighting.js"') > 0 && html.indexOf('src="lighting.js"') < html.indexOf('src="keyboard.js"')
-    && /data-view="boardView"[^>]*hidden/.test(html) && /id="boardView"[^>]*hidden/.test(html);
+    && /data-view="boardView"[^>]*>Keyboard</.test(html) && !/data-view="boardView"[^>]*hidden/.test(html)
+    && !/Profile files/.test(html) && /id="kbMount"[^>]*hidden/.test(html) && /id="keyboardView"/.test(html)
+    && html.indexOf('id="boardView"') < html.indexOf('id="keyboardView"') && html.indexOf('id="keyboardView"') < html.indexOf('id="lightingView"');
 });
 ok('actuation text converts to tenths and back; a raw pair has none; a selection shares a value or is mixed', () => kb.tenthsOf('1.8') === 18
   && kb.tenthsOf('raw:5:3') === null && kb.actuationText(5) === '0.5' && kb.actuationText(40) === '4.0'
@@ -2282,138 +2294,334 @@ ok('the live request always covers every analog key, and a raw pair outside the 
   p.actuation[2] = 'raw:5:3';
   return eq(whole, { layer: 0, keys: { 4: 10, 22: 20, 26: 20 } }) && kb.liveBody(p, KB_HIDS) === null;
 });
-async function mountKeyboard(answers = {}) {
+ok('describeChanges lists bindings, META bindings, analog fields, the second action, colours and the name', () => {
+  const before = kbProfile();
+  const after = kbProfile();
+  after.button_mappings[0].key = 'mouse:1';
+  after.button_meta_mappings[3].key = 'meta';
+  after.actuation[1] = '1.5';
+  after.ma_mappings[2].key = 'key:0x05';
+  after.name = 'Other';
+  after.lighting.lock_keys_color = [0, 255, 0];
+  const out = kb.describeChanges(app, before, after, KB_HIDS);
+  const text = out.map((c) => c.text);
+  return out.length === 6 && text.includes('A: binding key:0x04 -> mouse:1') && text.includes('Esc: META binding unbound -> meta')
+    && text.includes('W: actuation 2.0 -> 1.5') && text.includes('S: second action unbound -> key:0x05')
+    && text.includes('Profile: lock key colour #ff0000 -> #00ff00') && text.includes('Profile: name "Test" -> "Other"')
+    && eq(kb.changedKeys(before, after, KB_HIDS, app).sort((x, y) => x - y), [0x04, 0x16, 0x1a, 0x29])
+    && kb.describeChanges(app, before, kbProfile(), KB_HIDS).length === 0;
+});
+ok('action options use the KeyAction grammar, and a cap label names the target in 8 characters', () => {
+  const options = kb.actionOptions(app);
+  const values = options.map(([value]) => value);
+  return values.includes('unbound') && values.includes('meta') && values.includes('mouse:8') && values.includes('wheel:up')
+    && values.includes('pan:right') && values.includes('consumer:0xCD') && values.includes('key:0x04') && values.includes('key:0xE0')
+    && !values.some((v) => v.startsWith('raw') || v.startsWith('macro')) && new Set(values).size === values.length
+    && kb.actionLabel(app, 'key:0x04') === 'A' && kb.actionLabel(app, 'mouse:3') === 'M3' && kb.actionLabel(app, 'unbound') === '-'
+    && kb.actionLabel(app, 'consumer:0xCD') === 'Play' && kb.actionLabel(app, 'raw:AA:01,02,03,04').length <= 8;
+});
+ok('a Gen3 file is told from a legacy profile file', () => kb.isGen3(kbProfile()) && !kb.isGen3({ schema_name: 'a', payload: {} }) && !kb.isGen3(null));
+async function mountKeyboard(answers = {}, caps = { can_read_profile: true, can_write_profile: true, can_set_actuation_live: true }) {
   const page = deviceDoc();
-  const tab = new FakeNode('button');
-  tab.dataset.view = 'boardView';
-  tab.hidden = true;
-  page.tabs.appendChild(tab);
-  page.buttons.boardView = tab;
-  page.views.boardView = new FakeNode('section');
-  page.views.boardView.hidden = true;
+  for (const id of ['kbMount', 'keyboardView', 'legacyBack']) page.views[id] = new FakeNode(id === 'legacyBack' ? 'button' : 'div');
+  page.views.kbMount.hidden = true;
+  page.views.legacyBack.hidden = true;
   page.doc.querySelector = () => ({ getAttribute: () => 'tok' });
   const sent = [];
   const all = {
     '/api/status': { keyboard: 'Any keyboard' },
-    '/api/keyboard': { capabilities: { can_read_profile: true, can_write_profile: true, can_set_actuation_live: true }, analog_hids: KB_HIDS },
-    '/api/keyboard/profile?slot=2': { slot: 2, profile: kbProfile() },
+    '/api/keyboard': { capabilities: caps, analog_hids: KB_HIDS },
     '/api/keyboard/profile?slot=0': { slot: 0, profile: kbProfile() },
+    '/api/keyboard/profile?slot=2': { slot: 2, profile: kbProfile() },
     '/api/keyboard/profile': { ok: true, code: 0, stdout: 'written', stderr: '' },
     '/api/keyboard/actuation': { ok: true },
     ...answers,
   };
   const request = async (_token, path, body) => {
-    sent.push({ path, body });
+    sent.push({ path, body: body && JSON.parse(JSON.stringify(body)) });
     if (all[path] instanceof Error) throw all[path];
     return all[path];
   };
   const mounted = await kb.mount(page.doc, request);
-  const root = page.views.boardView;
+  const root = page.views.kbMount;
   const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
   const field = (id) => root.querySelectorAll('input').find((i) => i.getAttribute('id') === id);
+  const select = (id) => root.querySelectorAll('select').find((s) => s.getAttribute('id') === id);
   const cap = (hid) => root.querySelectorAll('g').find((g) => g.getAttribute('data-hid') === String(hid));
+  const capText = (hid) => cap(hid).children.find((c) => c.classes().includes('kb-sub')).textContent;
+  const changes = () => root.querySelector('ul.kbe-changes').querySelectorAll('li').map((li) => li.textContent);
+  const popup = () => root.querySelector('div.popup-backdrop');
+  const answerPopup = (yes) => { root.querySelector(`button[data-popup="${yes ? 'confirm' : 'cancel'}"]`).click(); };
+  const message = () => page.doc.getElementById('status').textContent;
   const bodies = (path) => sent.filter((c) => c.path === path).map((c) => c.body);
-  return { ...page, mounted, root, find, field, cap, bodies };
+  const pick = (hid, more = false) => cap(hid).dispatch('click', { shiftKey: more });
+  const choose = (id, value) => { const s = select(id); s.value = value; s.dispatch('change'); };
+  return { ...page, mounted, root, find, field, select, cap, capText, changes, popup, answerPopup, message, bodies, pick, choose, sent };
 }
-ok('the keyboard tab stays hidden when the keyboard cannot run the profile commands', async () => {
-  const t = await mountKeyboard({ '/api/keyboard': { capabilities: { can_read_profile: false }, analog_hids: KB_HIDS } });
-  return t.mounted === false && t.buttons.boardView.hidden && t.tabs.hidden;
+ok('the Keyboard page stays on the file editor when the keyboard cannot run the profile commands', async () => {
+  const t = await mountKeyboard({}, { can_read_profile: false });
+  return t.mounted === false && t.views.kbMount.hidden === true && !t.buttons.boardView.hidden;
 });
-ok('a read slot shows mixed values for the selection, and keys without an analog switch are not selectable', async () => {
+ok('mounting reads config 1 at once, shows the editor and hides the file editor', async () => {
   const t = await mountKeyboard();
-  t.find('Read slot').click();
-  await settle();
-  t.cap(0x04).dispatch('click');
-  t.cap(0x1a).dispatch('click', { shiftKey: true });
-  t.cap(0x29).dispatch('click', { shiftKey: true });
-  const spans = t.root.querySelectorAll('span').map((s) => s.textContent);
-  return t.mounted && !t.buttons.boardView.hidden && t.cap(0x29).classList.contains('lt-fixed')
-    && t.cap(0x1a).getAttribute('aria-pressed') === 'true' && spans.includes('mixed') && spans.includes('2 key(s) selected')
-    && t.field('kbRt').value === '5' && t.field('kbRt').placeholder === '';
+  return t.mounted && t.views.kbMount.hidden === false && t.views.keyboardView.hidden === true && t.field('kbCfg0').checked
+    && t.bodies('/api/keyboard/profile?slot=0').length === 1 && t.message() === 'config 1 read'
+    && t.changes()[0] === 'No changes against the config as read.' && !t.cap(0x04).classList.contains('lt-fixed');
 });
-ok('an actuation edit counts changed keys and Apply live sends every analog key', async () => {
-  const t = await mountKeyboard();
-  t.find('Read slot').click();
-  await settle();
-  t.cap(0x04).dispatch('click');
-  t.cap(0x1a).dispatch('click', { shiftKey: true });
-  t.field('kbAct').value = '15';
-  t.field('kbAct').dispatch('input');
-  const spans = t.root.querySelectorAll('span').map((s) => s.textContent);
-  t.find('Apply actuation live').click();
-  await settle();
-  return spans.includes('2 key(s) changed against the slot as read') && spans.includes('1.5 mm')
-    && eq(t.bodies('/api/keyboard/actuation'), [{ layer: 0, keys: { 4: 15, 22: 20, 26: 15 } }]);
+ok('a failed first read says why in the status bar and leaves Write off', async () => {
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': new Error('device busy') });
+  return t.mounted && t.message() === 'failed: device busy' && t.find('Write to keyboard').disabled && t.cap(0x04).classList.contains('lt-fixed');
 });
-ok('saving to the slot is off until the confirmation is ticked, and the request carries it', async () => {
+ok('a binding edit shows under the cap, in Changes and in the posted profile; Write needs the popup first', async () => {
   const t = await mountKeyboard();
-  t.find('Read slot').click();
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:1');
+  const listed = t.changes().includes('A: binding key:0x04 -> mouse:1');
+  const label = t.capText(0x04) === 'M1' && t.cap(0x04).classList.contains('edited');
+  t.find('Write to keyboard').click();
   await settle();
-  const before = t.find('Save to slot').disabled;
-  t.field('kbConfirm').checked = true;
-  t.field('kbConfirm').dispatch('change');
-  const armed = !t.find('Save to slot').disabled;
-  t.find('Save to slot').click();
+  const asked = Boolean(t.popup()) && t.bodies('/api/keyboard/profile').length === 0
+    && t.popup().querySelectorAll('li').some((li) => li.textContent.includes('A: binding key:0x04 -> mouse:1'))
+    && t.popup().textContent.includes('Close SteelSeries GG first') && t.popup().textContent.includes('[EXPERIMENTAL]');
+  t.answerPopup(false);
+  await settle();
+  const cancelled = t.bodies('/api/keyboard/profile').length === 0 && !t.popup();
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
   await settle();
   const [body] = t.bodies('/api/keyboard/profile');
-  return before === true && armed && body.confirm === true && body.slot === 0 && eq(body.profile.actuation, kbProfile().actuation)
-    && eq(body.original, kbProfile()) && t.root.querySelector('pre').textContent === 'written' && t.field('kbConfirm').checked === false;
+  return listed && label && asked && cancelled && body.confirm === true && body.slot === 0 && body.profile.button_mappings[0].key === 'mouse:1'
+    && body.original.button_mappings[0].key === 'key:0x04' && /config 1 written/.test(t.message())
+    && t.changes()[0] === 'No changes against the config as read.';
 });
-const kbSelect = (t, id) => t.root.querySelectorAll('select').find((s) => s.getAttribute('id') === id);
-const kbMessage = (t) => t.root.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
-ok('picking another slot after a read drops it, so a save goes only to the slot that was read', async () => {
+ok('META bindings edit their own table, and a raw binding is shown as it is and kept', async () => {
+  const p = kbProfile();
+  p.button_meta_mappings[0].key = 'raw:41:01,02,03,04';
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Meta bindings').click();
+  t.pick(0x1a);
+  t.choose('kbBind', 'wheel:up');
+  t.pick(0x04);
+  const locked = t.select('kbBind').disabled === true && t.root.textContent.includes('kept as it is');
+  return t.changes().length === 1 && t.changes()[0] === 'W: META binding unbound -> wheel:up' && locked
+    && !t.cap(0x04).classList.contains('edited');
+});
+ok('Actuation sets the selected keys and Apply to all keys sets every analog key; Apply live sends them', async () => {
   const t = await mountKeyboard();
-  kbSelect(t, 'kbSlot').value = '2';
-  t.find('Read slot').click();
-  await settle();
-  kbSelect(t, 'kbSlot').value = '0';
-  kbSelect(t, 'kbSlot').dispatch('change');
-  const dropped = t.find('Save to slot').disabled && t.field('kbConfirm').disabled;
-  kbSelect(t, 'kbSlot').value = '2';
-  t.find('Read slot').click();
-  await settle();
-  kbSelect(t, 'kbSlot').value = '4';
-  t.field('kbConfirm').checked = true;
-  t.field('kbConfirm').dispatch('change');
-  t.find('Save to slot').click();
-  await settle();
-  return dropped && t.bodies('/api/keyboard/profile').map((b) => b.slot).join() === '2';
-});
-ok('a failed save names the restore command and the stopped effect', async () => {
-  const t = await mountKeyboard({ '/api/keyboard/profile': { ok: false, code: 1, stdout: '', stderr: 'commit failed', effect_stopped: true,
-    restore: 'ssgg onboard gen3-restore --from X --slot 1 --yes' } });
-  t.find('Read slot').click();
-  await settle();
-  t.field('kbConfirm').checked = true;
-  t.field('kbConfirm').dispatch('change');
-  t.find('Save to slot').click();
-  await settle();
-  const message = kbMessage(t);
-  return message.includes('ssgg onboard gen3-restore --from X --slot 1 --yes') && message.includes('effect was stopped')
-    && t.root.querySelector('pre').textContent === 'commit failed';
-});
-ok('live apply is hidden without live actuation, save without profile writes, and a raw pair refuses live apply', async () => {
-  const bare = await mountKeyboard({ '/api/keyboard': { capabilities: { can_read_profile: true }, analog_hids: KB_HIDS } });
-  const raw = kbProfile();
-  raw.actuation[1] = 'raw:5:3';
-  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: raw } });
-  t.find('Read slot').click();
-  await settle();
+  t.find('Actuation').click();
+  t.pick(0x04);
+  t.pick(0x1a, true);
+  t.field('kbAct').value = '15';
+  t.field('kbAct').dispatch('input');
+  const two = t.changes().length === 2 && t.capText(0x04) === '1.5';
+  t.find('Apply to all keys').click();
   t.find('Apply actuation live').click();
   await settle();
-  return bare.mounted && !bare.find('Apply actuation live') && !bare.find('Save to slot') && !bare.field('kbConfirm')
-    && t.bodies('/api/keyboard/actuation').length === 0 && /live apply needs a distance on every key/.test(kbMessage(t));
+  return two && t.changes().length === 3 && eq(t.bodies('/api/keyboard/actuation'), [{ layer: 0, keys: { 4: 15, 22: 15, 26: 15 } }])
+    && /actuation sent for 3 keys/.test(t.message()) && t.cap(0x29).classList.contains('lt-fixed');
 });
-ok('a release mode outside the known three shows as its own entry, not as mixed', async () => {
+ok('Dual actuation turns the second point on and sets the second action in ma_mappings', async () => {
+  const t = await mountKeyboard();
+  t.find('Dual actuation').click();
+  t.pick(0x16);
+  const second = t.field('kbSecondOn');
+  second.checked = true;
+  second.dispatch('change');
+  t.choose('kbDual', 'key:0x05');
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  const [body] = t.bodies('/api/keyboard/profile');
+  return body.profile.second_actuation[2] !== 'raw:0:0' && body.profile.ma_mappings[2].key === 'key:0x05'
+    && body.original.ma_mappings[2].key === 'unbound' && body.profile.ma_mappings[0].key === 'unbound';
+});
+ok('Rapid Trigger sets the release mode and sensitivity; a mode outside the known three has its own entry', async () => {
   const p = kbProfile();
   p.release_mode = [4, 4, 0, 0, 0];
   const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
-  t.find('Read slot').click();
+  t.find('Rapid Trigger').click();
+  t.pick(0x04);
+  t.pick(0x1a, true);
+  const unknown = t.select('kbRelease').value === '4' && t.select('kbRelease').querySelectorAll('option').some((o) => o.textContent === 'mode 4 (unknown)');
+  t.pick(0x16, true);
+  const mixed = t.select('kbRelease').value === '';
+  t.select('kbRelease').value = '2';
+  t.select('kbRelease').dispatch('change');
+  t.field('kbRt').value = '12';
+  t.field('kbRt').dispatch('input');
+  return unknown && mixed && t.capText(0x04) === 'RT 12' && t.changes().length === 6;
+});
+ok('the Profile section edits the name and the lock and META colours', async () => {
+  const t = await mountKeyboard();
+  t.find('Profile').click();
+  t.field('kbName').value = 'Raid';
+  t.field('kbName').dispatch('input');
+  t.field('kbLock').value = '#00ff00';
+  t.field('kbLock').dispatch('input');
+  return eq(t.changes(), ['Profile: name "Test" -> "Raid"', 'Profile: lock key colour #ff0000 -> #00ff00']);
+});
+ok('Discard restores the config as read', async () => {
+  const t = await mountKeyboard();
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  const before = t.changes().length === 1;
+  t.find('Discard').click();
+  return before && t.changes()[0] === 'No changes against the config as read.' && t.capText(0x04) === '' && t.find('Discard').disabled;
+});
+ok('picking another config with pending changes asks first: Cancel keeps them, Discard reads the new config', async () => {
+  const t = await mountKeyboard();
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  t.field('kbCfg2').checked = true;
+  t.field('kbCfg2').dispatch('change');
   await settle();
-  t.cap(0x04).dispatch('click');
-  t.cap(0x1a).dispatch('click', { shiftKey: true });
-  return kbSelect(t, 'kbRelease').value === '4'
-    && kbSelect(t, 'kbRelease').querySelectorAll('option').some((o) => o.textContent === 'mode 4 (unknown)');
+  const asked = Boolean(t.popup()) && t.popup().textContent.includes('Discard 1 change(s)?') && t.bodies('/api/keyboard/profile?slot=2').length === 0;
+  t.answerPopup(false);
+  await settle();
+  const kept = t.changes().length === 1 && t.field('kbCfg0').checked && t.bodies('/api/keyboard/profile?slot=2').length === 0;
+  t.field('kbCfg2').checked = true;
+  t.field('kbCfg2').dispatch('change');
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  return asked && kept && t.bodies('/api/keyboard/profile?slot=2').length === 1 && t.field('kbCfg2').checked
+    && t.changes()[0] === 'No changes against the config as read.' && /config 3 read/.test(t.message());
+});
+ok('a write goes to the config that was read, not the one the radios show after a refused switch', async () => {
+  const t = await mountKeyboard();
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  t.field('kbCfg2').checked = true;
+  t.field('kbCfg2').dispatch('change');
+  await settle();
+  t.answerPopup(false);
+  await settle();
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  return t.bodies('/api/keyboard/profile').map((b) => b.slot).join() === '0';
+});
+ok('a failed write names the restore command and the stopped effect in the status bar', async () => {
+  const t = await mountKeyboard({ '/api/keyboard/profile': { ok: false, code: 1, stdout: '', stderr: 'commit failed', effect_stopped: true,
+    restore: 'ssgg onboard gen3-restore --from X --slot 1 --yes' } });
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  return t.message().includes('ssgg onboard gen3-restore --from X --slot 1 --yes') && t.message().includes('effect was stopped')
+    && t.changes().length === 1 && t.popup() === null;
+});
+ok('a Gen3 file becomes the pending config of the shown slot: the changes list shows the difference', async () => {
+  const t = await mountKeyboard();
+  const file = kbProfile();
+  file.name = 'From file';
+  file.release_mode[0] = 2;
+  t.field('kbOpen').files = [{ name: 'cfg.json', text: async () => JSON.stringify(file) }];
+  t.field('kbOpen').dispatch('change');
+  await settle();
+  const listed = t.changes().length === 2;
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  const [body] = t.bodies('/api/keyboard/profile');
+  return listed && body.profile.name === 'From file' && body.original.name === 'Test' && body.confirm === true;
+});
+ok('a Gen3 file with a missing table, other keys or no colours is refused with the reason, and the page keeps working', async () => {
+  const t = await mountKeyboard();
+  const bad = [
+    (f) => { delete f.second_actuation; },
+    (f) => { f.button_mappings[0].hid = '0x05'; },
+    (f) => { delete f.lighting; },
+    (f) => { f.release_mode.pop(); },
+  ];
+  const messages = [];
+  for (const mutate of bad) {
+    const file = kbProfile();
+    mutate(file);
+    t.field('kbOpen').files = [{ name: 'bad.json', text: async () => JSON.stringify(file) }];
+    t.field('kbOpen').dispatch('change');
+    await settle();
+    messages.push(t.message());
+  }
+  t.pick(0x04);
+  return messages.every((m) => m.startsWith('failed: bad.json is not a config this keyboard can take')) && t.changes()[0] === 'No changes against the config as read.'
+    && t.cap(0x04).classList.contains('picked');
+});
+ok('opening a file with pending edits asks first, and Cancel keeps the edits', async () => {
+  const t = await mountKeyboard();
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  const file = kbProfile();
+  file.name = 'From file';
+  t.field('kbOpen').files = [{ name: 'cfg.json', text: async () => JSON.stringify(file) }];
+  t.field('kbOpen').dispatch('change');
+  await settle();
+  const asked = Boolean(t.popup()) && t.popup().textContent.includes('Discard 1 change(s)?');
+  t.answerPopup(false);
+  await settle();
+  return asked && t.changes().length === 1 && t.changes()[0] === 'A: binding key:0x04 -> mouse:2';
+});
+ok('a failed config switch puts the radio back on the config that is loaded', async () => {
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=2': new Error('device busy') });
+  t.field('kbCfg2').checked = true;
+  t.field('kbCfg2').dispatch('change');
+  await settle();
+  return t.message() === 'failed: device busy' && t.field('kbCfg0').checked && !t.field('kbCfg2').checked;
+});
+ok('turning Rapid Trigger on never leaves a sensitivity of 0', async () => {
+  const t = await mountKeyboard();
+  t.find('Rapid Trigger').click();
+  t.find('Rapid Trigger on, all keys').click();
+  t.find('Write to keyboard').click();
+  await settle();
+  t.answerPopup(true);
+  await settle();
+  const [body] = t.bodies('/api/keyboard/profile');
+  return body.profile.release_mode.slice(0, 3).join() === '2,2,2' && body.profile.adaptive_dist_10.slice(0, 3).every((v) => v >= 1)
+    && body.profile.adaptive_dist_10.slice(3).join() === '0,0';
+});
+ok('a legacy profile file opens the file editor and a button comes back to the keyboard', async () => {
+  const t = await mountKeyboard();
+  const loaded = [];
+  const real = app.loadFiles;
+  app.loadFiles = (list) => loaded.push(list[0].name);
+  t.field('kbOpen').files = [{ name: 'legacy.json', text: async () => JSON.stringify({ schema_name: 'a', payload: {} }) }];
+  t.field('kbOpen').dispatch('change');
+  await settle();
+  app.loadFiles = real;
+  const open = t.views.kbMount.hidden === true && t.views.keyboardView.hidden === false && t.views.legacyBack.hidden === false && eq(loaded, ['legacy.json']);
+  t.views.legacyBack.click();
+  return open && t.views.kbMount.hidden === false && t.views.keyboardView.hidden === true && t.views.legacyBack.hidden === true;
+});
+ok('Save file downloads the pending profile as JSON', async () => {
+  const t = await mountKeyboard();
+  const saved = [];
+  const real = app.downloadText;
+  app.downloadText = (name, text) => saved.push([name, JSON.parse(text)]);
+  t.pick(0x04);
+  t.choose('kbBind', 'mouse:2');
+  t.find('Save file').click();
+  app.downloadText = real;
+  return saved.length === 1 && saved[0][0] === 'ssgg-config-1.json' && saved[0][1].button_mappings[0].key === 'mouse:2';
+});
+ok('Write and live apply are hidden when the model has no confirmed write or live actuation, and say so', async () => {
+  const t = await mountKeyboard({}, { can_read_profile: true });
+  return t.mounted && !t.find('Write to keyboard') && !t.find('Apply actuation live') && t.root.textContent.includes('no confirmed on-board write');
+});
+ok('a raw actuation pair refuses live apply with the reason', async () => {
+  const raw = kbProfile();
+  raw.actuation[1] = 'raw:5:3';
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: raw } });
+  t.find('Actuation').click();
+  t.find('Apply actuation live').click();
+  await settle();
+  return t.bodies('/api/keyboard/actuation').length === 0 && /live apply needs a distance on every key/.test(t.message());
 });
 const MOUSE_INFO = {
   name: 'Rival 3 Gen 2', product_id: 0x1870, battery_percent: null,
@@ -2431,7 +2639,7 @@ async function mountMouse(info = MOUSE_INFO, answers = {}) {
   const mounted = await mouse.mount(page.doc);
   const panel = page.views.mouseView;
   const button = (text) => panel.querySelectorAll('button').find((b) => b.textContent === text);
-  const message = () => panel.querySelectorAll('p').find((p) => p.getAttribute('aria-live') === 'polite').textContent;
+  const message = () => page.doc.getElementById('status').textContent;
   const sent = (path) => server.sent.filter((call) => call.path === path).map((call) => call.body);
   return { ...page, mounted, panel, button, message, sent };
 }
@@ -2556,11 +2764,11 @@ ok('a typed DPI goes with confirm: true once the box is ticked, and marks no pre
 ok('with only a mouse, the tab buttons switch between the keyboard and the mouse', async () => {
   const m = await mountMouse();
   m.buttons.mouseView.click();
-  const onMouse = !m.views.mouseView.hidden && m.views.keyboardView.hidden;
-  m.buttons.keyboardView.click();
-  const onKeyboard = !m.views.keyboardView.hidden && m.views.mouseView.hidden;
+  const onMouse = !m.views.mouseView.hidden && m.views.boardView.hidden;
+  m.buttons.boardView.click();
+  const onKeyboard = !m.views.boardView.hidden && m.views.mouseView.hidden;
   return onMouse && onKeyboard && m.buttons.headsetView.hidden
-    && m.buttons.keyboardView.getAttribute('aria-pressed') === 'true'
+    && m.buttons.boardView.getAttribute('aria-pressed') === 'true'
     && m.buttons.mouseView.getAttribute('aria-pressed') === 'false';
 });
 ok('a DPI that is not a positive whole number is refused before anything is sent', async () => {
@@ -2636,7 +2844,7 @@ ok('with a headset and a mouse, each tab button switches the view with one handl
   const mouseMounted = await mouse.mount(page.doc);
   const handlers = Object.values(page.buttons).map((b) => (b.listeners.get('click') ?? []).length);
   page.buttons.mouseView.click();
-  const onMouse = !page.views.mouseView.hidden && page.views.keyboardView.hidden && page.views.headsetView.hidden;
+  const onMouse = !page.views.mouseView.hidden && page.views.boardView.hidden && page.views.headsetView.hidden;
   page.buttons.headsetView.click();
   const onHeadset = !page.views.headsetView.hidden && page.views.mouseView.hidden;
   return headsetMounted && mouseMounted && eq(handlers, [1, 1, 1]) && !page.buttons.headsetView.hidden
@@ -2828,6 +3036,197 @@ if (process.env.SSGG_GUI_DIR) {
   ok('SSGG_GUI_DIR holds a minified app.js, not a copy of the source', () => app.source.length < original * 0.8,
     () => [app.source.length, original]);
 }
+
+// --- shell pages, status bar, popup, devices and settings (shell.js, devices.js, settings.js) --------------------
+console.log('shell pages, status bar, confirm popup, devices page and settings page');
+// A page of the shell on the fake DOM: every page section, the nav, the title, the status bar and a body.
+function shellDoc() {
+  const ids = {};
+  const make = (id, tag = 'section') => { ids[id] = new FakeNode(tag); return ids[id]; };
+  const tabs = make('viewTabs', 'nav');
+  const buttons = {};
+  for (const view of ['boardView', 'lightingView']) {
+    const b = new FakeNode('button');
+    b.dataset.view = view;
+    tabs.appendChild(b);
+    buttons[view] = b;
+  }
+  for (const id of ['devicesView', 'boardView', 'lightingView', 'headsetView', 'mouseView', 'settingsView']) make(id).hidden = id !== 'boardView';
+  for (const id of ['pageTitle', 'status', 'deviceChip', 'homeBtn', 'settingsBtn']) make(id, id.endsWith('Btn') ? 'button' : 'div');
+  ids.homeBtn.dataset.goto = 'devicesView';
+  ids.settingsBtn.dataset.goto = 'settingsView';
+  const body = new FakeNode('body');
+  const documentElement = new FakeNode('html');
+  const doc = { getElementById: (id) => ids[id] ?? null, body, documentElement, addEventListener() {}, querySelector: () => ({ getAttribute: () => 'tok' }) };
+  return { doc, ids, tabs, buttons, body, documentElement };
+}
+ok('showView shows one page, titles it, and hides the sidebar on Devices and Settings only', () => {
+  const p = shellDoc();
+  shell.wireTabs(p.doc, p.tabs);
+  p.ids.homeBtn.click();
+  const home = !p.ids.devicesView.hidden && p.ids.boardView.hidden && p.ids.pageTitle.textContent === 'Devices' && p.body.classList.contains('no-side');
+  p.ids.settingsBtn.click();
+  const settings = !p.ids.settingsView.hidden && p.ids.devicesView.hidden && p.ids.pageTitle.textContent === 'Settings' && p.body.classList.contains('no-side');
+  p.buttons.lightingView.click();
+  return home && settings && !p.ids.lightingView.hidden && p.ids.settingsView.hidden && !p.body.classList.contains('no-side')
+    && p.ids.pageTitle.textContent === 'Lighting' && p.buttons.lightingView.getAttribute('aria-pressed') === 'true'
+    && p.buttons.boardView.getAttribute('aria-pressed') === 'false';
+});
+ok('status writes the status bar with a kind, and a result sink turns failures into errors', () => {
+  const p = shellDoc();
+  shell.status('saved', 'ok', p.doc);
+  const ok1 = p.ids.status.textContent === 'saved' && p.ids.status.getAttribute('data-kind') === 'ok';
+  const sink = shell.resultSink(p.doc);
+  sink.textContent = 'failed: gone';
+  const bad = p.ids.status.getAttribute('data-kind') === 'error' && p.ids.status.textContent === 'failed: gone';
+  sink.textContent = 'DPI not sent: tick the box';
+  const refused = p.ids.status.getAttribute('data-kind') === 'error';
+  sink.textContent = 'Colour FF8000 sent';
+  return ok1 && bad && refused && p.ids.status.getAttribute('data-kind') === 'ok' && shell.status('x', 'ok', {}) === undefined;
+});
+ok('the confirm popup resolves true on its confirm button and false on cancel, and removes itself', async () => {
+  const host = new FakeNode('div');
+  const first = shell.popup(app, host, { title: 'Sure?', lines: ['one'], changes: ['A: x -> y'], confirm: 'Do it' });
+  const shown = host.querySelector('div.popup-backdrop') !== null && host.textContent.includes('A: x -> y') && host.textContent.includes('Do it');
+  host.querySelector('button[data-popup="confirm"]').click();
+  const second = shell.popup(app, host, { title: 'Sure?' });
+  host.querySelector('button[data-popup="cancel"]').click();
+  return shown && (await first) === true && (await second) === false && host.querySelector('div.popup-backdrop') === null;
+});
+
+const devSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
+vm.runInNewContext(readGui('devices.js'), devSandbox, { filename: 'devices.js' });
+const devices = devSandbox.SsggDevices;
+ok('a card per device the status names, in tab order, and a click opens its tab', async () => {
+  const p = shellDoc();
+  const server = stubServer({ '/api/status': { keyboard: 'Apex Pro', headset: null, mouse: 'Rival 3' } });
+  devSandbox.SsggLive = server.live;
+  const mounted = await devices.mount(p.doc, server.live.call);
+  const cards = p.ids.devicesView.querySelectorAll('button');
+  cards[1].click();
+  return mounted && eq(devices.cardsFor({ keyboard: 'K', headset: 'H', mouse: null }).map((c) => c.key), ['keyboard', 'headset'])
+    && cards.length === 2 && cards[0].textContent.includes('Apex Pro') && p.ids.deviceChip.textContent === 'Apex Pro'
+    && !p.ids.mouseView.hidden && p.ids.pageTitle.textContent === 'Mouse';
+});
+ok('with no device the Devices page says so and the chip reads no keyboard; a refused status shows in the status bar', async () => {
+  const none = shellDoc();
+  const server = stubServer({ '/api/status': { keyboard: null, headset: null, mouse: null } });
+  devSandbox.SsggLive = server.live;
+  const mounted = await devices.mount(none.doc, server.live.call);
+  const failing = shellDoc();
+  const refused = stubServer({ '/api/status': new Error('forbidden') });
+  devSandbox.SsggLive = refused.live;
+  const bad = await devices.mount(failing.doc, refused.live.call);
+  return mounted && none.ids.devicesView.textContent.includes('No SteelSeries device') && none.ids.deviceChip.textContent === 'no keyboard'
+    && bad === false && failing.ids.status.textContent === 'failed: forbidden';
+});
+
+const setSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
+vm.runInNewContext(readGui('settings.js'), setSandbox, { filename: 'settings.js' });
+const settingsPage = setSandbox.SsggSettings;
+const SETTINGS = {
+  version: '0.2.10', config_path: '/home/u/.config/ssgg/config.toml', source: 'https://github.com/Ven0m0/steelseriesgg-rs',
+  gamesense_port: 27301, oled_monitor: false, theme: 'auto', system_accent: true, accent: [10, 20, 30], autostart: { can_autostart: true, enabled: false },
+};
+ok('the theme follows the setting, auto follows the system, and the accent needs both the switch and a colour', () => settingsPage.resolveTheme('light', false) === 'light'
+  && settingsPage.resolveTheme('dark', true) === 'dark' && settingsPage.resolveTheme('auto', true) === 'light' && settingsPage.resolveTheme('auto', false) === 'dark'
+  && settingsPage.accentCss({ system_accent: true, accent: [1, 2, 3] }) === 'rgb(1, 2, 3)' && settingsPage.accentCss({ system_accent: false, accent: [1, 2, 3] }) === null
+  && settingsPage.accentCss({ system_accent: true, accent: null }) === null);
+ok('a GameSense port is a whole number from 1024 to 65535', () => settingsPage.parsePort('27301') === 27301 && settingsPage.parsePort(' 1024 ') === 1024
+  && settingsPage.parsePort('65535') === 65535 && settingsPage.parsePort('1023') === null && settingsPage.parsePort('65536') === null
+  && settingsPage.parsePort('80.5') === null && settingsPage.parsePort('') === null && settingsPage.parsePort('1e4') === null);
+async function mountSettings(answers = {}, info = SETTINGS) {
+  const p = shellDoc();
+  const server = stubServer({ '/api/settings': { ...info }, '/api/settings/autostart': { autostart: { can_autostart: true, enabled: true } }, ...answers });
+  setSandbox.SsggLive = server.live;
+  const mounted = await settingsPage.mount(p.doc, server.live.call);
+  const root = p.ids.settingsView;
+  const field = (id) => root.querySelectorAll('input').find((i) => i.getAttribute('id') === id);
+  const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
+  const sent = (path) => server.sent.filter((c) => c.path === path).map((c) => c.body);
+  return { ...p, mounted, root, field, find, sent, message: () => p.ids.status.textContent };
+}
+ok('the settings load paints the theme and the accent, and the page shows the version, config path and source', async () => {
+  const t = await mountSettings({ '/api/settings': { ...SETTINGS, theme: 'light' } });
+  return t.mounted && t.documentElement.getAttribute('data-theme') === 'light' && t.documentElement.style['--system-accent'] === 'rgb(10, 20, 30)'
+    && t.root.textContent.includes('0.2.10') && t.root.textContent.includes('/home/u/.config/ssgg/config.toml')
+    && t.find('Light').getAttribute('aria-pressed') === 'true' && t.find('System').getAttribute('aria-pressed') === 'false';
+});
+ok('a theme button saves at once and repaints; a refused save says why and keeps the old theme', async () => {
+  const p = shellDoc();
+  const calls = [];
+  let refuse = false;
+  setSandbox.SsggLive = { tokenFrom: () => 'tok', async call(_token, path, body) {
+    calls.push({ path, body });
+    if (body === undefined) return { ...SETTINGS };
+    if (refuse) throw new Error('config is read-only');
+    return { ...SETTINGS, ...body };
+  } };
+  await settingsPage.mount(p.doc, setSandbox.SsggLive.call);
+  const find = (text) => p.ids.settingsView.querySelectorAll('button').find((b) => b.textContent === text);
+  find('Dark').click();
+  await settle();
+  const saved = eq(calls.filter((c) => c.body).map((c) => c.body), [{ theme: 'dark' }]) && p.documentElement.getAttribute('data-theme') === 'dark'
+    && find('Dark').getAttribute('aria-pressed') === 'true' && find('System').getAttribute('aria-pressed') === 'false';
+  refuse = true;
+  find('Light').click();
+  await settle();
+  return saved && p.ids.status.textContent === 'failed: config is read-only' && p.documentElement.getAttribute('data-theme') === 'dark'
+    && find('Dark').getAttribute('aria-pressed') === 'true';
+});
+ok('the daemon port is checked before anything is sent, then goes with the monitor switch in one request', async () => {
+  const t = await mountSettings({ '/api/settings': { ...SETTINGS, note: 'Daemon settings apply on the next daemon start.' } });
+  t.field('setPort').value = '80';
+  t.find('Save').click();
+  await settle();
+  const refused = t.sent('/api/settings').length === 1 && /1024 to 65535/.test(t.message()) && t.ids.status.getAttribute('data-kind') === 'error';
+  t.field('setPort').value = '28000';
+  t.field('setOled').checked = true;
+  t.find('Save').click();
+  await settle();
+  return refused && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled_monitor: true }) && t.message() === 'Daemon settings apply on the next daemon start.';
+});
+ok('start at login is offered only where it is supported, and its switch posts the new state', async () => {
+  const t = await mountSettings();
+  const sw = t.field('setAutostart');
+  sw.checked = true;
+  sw.dispatch('change');
+  await settle();
+  const off = await mountSettings({}, { ...SETTINGS, autostart: { can_autostart: false, enabled: false } });
+  return Boolean(sw) && eq(t.sent('/api/settings/autostart'), [{ on: true }]) && off.field('setAutostart') === undefined;
+});
+ok('a refused autostart change flips its switch back and shows the error', async () => {
+  const t = await mountSettings({ '/api/settings/autostart': new Error('registry denied') });
+  const sw = t.field('setAutostart');
+  sw.checked = true;
+  sw.dispatch('change');
+  await settle();
+  return sw.checked === false && t.message() === 'failed: registry denied';
+});
+ok('Technical details switches the dev class on the body; with no server the page keeps only Advanced', async () => {
+  const t = await mountSettings();
+  t.field('setDev').checked = true;
+  t.field('setDev').dispatch('change');
+  const on = t.body.classList.contains('show-dev');
+  const bare = shellDoc();
+  bare.doc.querySelector = () => null;
+  setSandbox.SsggLive = live;
+  const none = await settingsPage.mount(bare.doc);
+  return on && none && bare.ids.settingsView.textContent.includes('Technical details') && !bare.ids.settingsView.textContent.includes('Appearance');
+});
+ok('index.html wires the sidebar, the page title, the status bar and both new scripts; the old rail and Profile files are gone', () => {
+  const html = read('tools/profile-gui/index.html');
+  return /<aside class="sidebar">/.test(html) && /id="pageTitle"/.test(html) && /<footer id="status" class="statusbar"/.test(html)
+    && html.indexOf('src="devices.js"') > html.indexOf('src="lighting.js"') && html.indexOf('src="settings.js"') > html.indexOf('src="devices.js"')
+    && /id="settingsBtn"/.test(html) && /id="devicesView"[^>]*hidden/.test(html) && !/id="devBtn"/.test(html) && !/class="bar"/.test(html);
+});
+ok('the stylesheet defines every variable it uses, with the OpenGG dark tokens and a light override', () => {
+  const css = read('tools/profile-gui/style.css');
+  const defined = new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const missing = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((v) => !defined.has(v) && v !== '--system-accent');
+  return missing.length === 0 && /--surface:\s*rgba\(30, 30, 30, 0\.70\)/.test(css) && /:root\[data-theme="light"\]/.test(css)
+    && /--ink:\s*#242424/.test(css) && /--control-solid:\s*#f5f5f5/.test(css) && !/border-radius:\s*[1-9]\d*px/.test(css);
+}, () => 'undefined variable or a rounded corner');
 
 await Promise.all(pending);
 
