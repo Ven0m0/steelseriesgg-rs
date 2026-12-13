@@ -8,7 +8,7 @@
 (function () {
   const RELEASE_MODES = [[0, 'Off'], [2, 'Rapid Trigger'], [3, 'Key Guard [EXPERIMENTAL]']];
   // GG's Rapid Tap modes and the number its front end sends for each (app.asar RAPID_TAP_MODE_*, read statically
-  // 2026-12-13; not yet confirmed by a slot read). "Report both keys" is the separate checkbox.
+  // 2026-12-13; modes 1-3 and release mode 3 seen in a GG-written slot, 0x1628 fw 1.19.7). "Report both keys" is the separate checkbox.
   const RAPID_TAP_MODES = [[0, 'Last Input Priority'], [1, 'Priority Key 1'], [2, 'Priority Key 2'], [3, 'Neutral']];
   const MIXED = 'mixed';
   // All-zero thresholds: the board has no second actuation point for the key.
@@ -396,7 +396,7 @@
         row('Enabled', 'kbTapOn', tapEnable),
         ...tapRows.map((r) => r.row),
         el('p', { class: 'hint', text: `Up to ${app.RAPID_TAP_MAX_PAIRS} key pairs; GG allows a key in one pair only and ssgg does not check it. Further pairs stored in the config are kept as they are.` }),
-        el('p', { class: 'hint dev', text: 'Mode numbers (0 last input, 1 key 1, 2 key 2, 3 neutral) are from GG\'s front end, read statically 2026-12-13; "report both keys" is bit 7 of the mode byte. Not yet confirmed by a slot read [EXPERIMENTAL].' }),
+        el('p', { class: 'hint dev', text: 'Mode numbers (0 last input, 1 key 1, 2 key 2, 3 neutral) are GG\'s: read from its front end and seen in a GG-written slot (fw 1.19.7, 2026-12-13). Report both keys is bit 7 of the mode byte; GG has no control for it, so it is untested. ssgg\'s write of a slot is still [EXPERIMENTAL].' }),
       ]),
       profile: el('div', {}, [
         row('Name', 'kbName', nameField),

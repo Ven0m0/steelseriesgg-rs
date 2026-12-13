@@ -128,8 +128,8 @@ Observed profiles for Apex Pro TKL 2023 (`device_id=242`): Default, Gaming (acti
 | Key | Type | Description |
 |-----|------|-------------|
 | `rapid_tap_enable` | `{enabled: 0\|1}` | Global Rapid Tap on/off |
-| `rapid_tap_pairs` | object | Rapid Tap key pairs (HID usages; default A, D), each `{hid_1, hid_2, mode, report_both_keys}`; up to 5 shown in GG. Mode: `0` last input, `1` key 1 wins, `2` key 2 wins, `3` neutral (GG `RAPID_TAP_MODE_*`, static read 2026-12-13) |
-| `rapid_trigger_sensitivity` | `{keys: [{hid, sensitivity}]}` | Per-key Rapid Trigger sensitivity (default 2). GG's front end maps 0.1-4.0 mm to 1-40, so tenths of a mm (static read of `app.asar`, 2026-12-13; not checked against a slot read) |
+| `rapid_tap_pairs` | object | Rapid Tap key pairs (HID usages; default A, D), each `{hid_1, hid_2, mode, report_both_keys}`; up to 5 shown in GG. Mode: `0` last input, `1` key 1 wins, `2` key 2 wins, `3` neutral (GG `RAPID_TAP_MODE_*`; 1, 2, 3 seen in a GG-written slot, `0x1628` fw 1.19.7, 2026-12-13) |
+| `rapid_trigger_sensitivity` | `{keys: [{hid, sensitivity}]}` | Per-key Rapid Trigger sensitivity (default 2). GG's front end maps 0.1-4.0 mm to 1-40, so tenths of a mm; a GG slot read of 2026-12-13 wrote 1 at 0.1 mm and 40 at 4.0 mm (`0x1628`, fw 1.19.7) |
 | `release_mode` | `{keys: [{hid, mode}]}` | Per-key release mode |
 
 **`release_mode.mode`** (from the 2026-10-14 captures): `0` = off, `2` = Rapid Trigger, `3` = Key Guard.

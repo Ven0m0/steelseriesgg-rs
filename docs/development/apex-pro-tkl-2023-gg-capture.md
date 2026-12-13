@@ -549,22 +549,39 @@ unaccounted for); a 20-byte call with one `HIDCONFIG` chunk
 and `90 00` as single calls. What the `HIDCONFIG` fields set is unknown. Device 0 also received three pairs of
 16-byte calls with `cmdType` 2 (`1A 00 00 00 08 00 ..`) at times unrelated to the steps.
 
-## Rapid Tap, Rapid Trigger and Protection Mode in GG's front end (static, 2026-12-13)
+## Rapid Tap, Rapid Trigger and Protection Mode in GG (2026-12-13)
 
-Read from `C:\Program Files\SteelSeries\GG\resources\app.asar` and `localization\en_US.json` (read only; installed GG
-on the owner's Windows machine). This is GG's UI and its mapping to settings, not a slot read: nothing here is
-confirmed on the keyboard, and the owner capture (one GG session, then `ssgg onboard gen3-read` diffs) is still owed.
+Two sources: a static read of `C:\Program Files\SteelSeries\GG\resources\app.asar` and `localization\en_US.json`
+(read only), and a slot read of what GG wrote. Device: wired Apex Pro TKL 2023 `0x1628`, firmware 1.19.7, Windows,
+`ssgg onboard gen3-read --slot 0` with GG stopped, before and after the owner changed settings in GG (slot 0, 12,500
+bytes each, checksum matched). These are GG's encodings; no `ssgg` write was made and nothing here is Confirmed in
+`.claude/rules/experimental-protocol.md`.
 
-- **Rapid Tap modes** (`RAPID_TAP_MODE_*`, module 24816, mapped in module 3132): `0` LAST_INPUT ("Last Input
-  Priority"), `1` KEY_1_WINS ("Priority Key 1"), `2` KEY_2_WINS ("Priority Key 2"), `3` NEUTRAL ("Neutral": both keys
-  pressed registers neither). GG shows 5 pairs (`numSupportedPairs = 5`) and writes the settings `hid_1`, `hid_2`,
-  `mode`, `report_both_keys`. A key cannot be in two pairs, and keys with macros, dual bindings or Protection Mode
-  cannot be used. The migration `apex_pro_tkl_2022.migration` creates 10 pairs, the first A/D mode 0.
-- **Rapid Trigger sensitivity**: tenths of a mm, `0.1`-`4.0` mm = `1`-`40`, default `2` (module 26977). The editor's
-  slider (1-40) matches. Rapid Trigger is `release_mode` `2` in the front end of this board.
-- **Key Guard** is "Protection Mode" in GG ("reduces its sensitivity when adjacent keys are pressed"). The front end
-  of this board toggles a per-key `protection_mode` setting (0/1); how that lands in the blob (the `release_mode` `3`
-  of the 2026-10-14 captures, or something else) is not shown by the front end. GG has no control for the guard
-  distance (`protection_dist_10`) or duration (`protection_dur_ms`): no such string is in the front end.
-- Open: whether "report both keys" is bit 7 of the mode byte as the codec has it, and what mode `4` (in the codec
-  test) is. Nothing in the front end uses a mode above 3.
+**Slot diff (before to after)**
+
+| Change in GG | Blob fields that changed |
+|---|---|
+| Rapid Tap switched on | `rapid_tap_enable` 0 to 1 |
+| Pair 2 Q / E, Priority Key 1 | `rapid_tap[1]` = hid1 `0x14`, hid2 `0x08`, mode 1 |
+| Pair 3 Z / C, Priority Key 2 | `rapid_tap[2]` = hid1 `0x1D`, hid2 `0x06`, mode 2 |
+| Pair 4 F / G, Neutral | `rapid_tap[3]` = hid1 `0x09`, hid2 `0x0A`, mode 3 |
+| Protection Mode on W (slot 16) | `release_mode[16]` 0 to 3 |
+| Rapid Trigger on R (slot 18), sensitivity minimum | `release_mode[18]` 0 to 2, `adaptive_dist_10[18]` 2 to 1 |
+| Rapid Trigger on T (slot 19), sensitivity maximum | `release_mode[19]` 0 to 2, `adaptive_dist_10[19]` 2 to 40 |
+
+Nothing else differed. Pair 1 (A / D, mode 0, the default) was not touched; pairs 5-10 stayed empty; `report_both`
+stayed false everywhere; `protection_dist_10` (all `0x14`) and `protection_dur_ms` (500) did not change.
+
+- **Rapid Tap modes** (GG `RAPID_TAP_MODE_*`): `0` LAST_INPUT ("Last Input Priority", seen only as the default pair),
+  `1` KEY_1_WINS ("Priority Key 1"), `2` KEY_2_WINS ("Priority Key 2"), `3` NEUTRAL ("Neutral": both pressed
+  registers neither). The static read gave the numbers; the slot read matches them for 1, 2 and 3 given the order the
+  owner set them in. GG shows 5 pairs; a key cannot be in two pairs, and a key with a macro, dual binding or
+  Protection Mode cannot be used.
+- **Rapid Trigger**: `release_mode` 2. Sensitivity is tenths of a mm: GG's minimum 0.1 mm wrote 1 and its maximum
+  4.0 mm wrote 40 (slider range 1-40, default 2).
+- **Key Guard** is "Protection Mode" in GG. It is `release_mode` 3 per key. GG's front end has no control for the
+  guard distance or duration, and the slot read shows GG leaves `protection_dist_10` and `protection_dur_ms` alone.
+- **Open**: "report both keys" (bit 7 of the mode byte in the codec) was not exercised: GG's strings have no such
+  control, the owner saw no such checkbox in GG (2026-12-13) and the read shows it false. The owner confirmed the
+  labels set on pairs 2-4 were Priority Key 1, Priority Key 2 and Neutral. What mode `4` (in the codec test) is stays
+  unknown; GG's front end never uses a mode above 3.
