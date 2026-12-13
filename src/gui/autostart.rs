@@ -22,7 +22,9 @@ const UNSUPPORTED: Autostart = Autostart {
 /// The running `ssgg-gui` binary, or `None` for any other binary or when the path cannot be read.
 fn gui_exe() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    (exe.file_stem()? == "ssgg-gui").then(|| exe.to_string_lossy().into_owned())
+    let path = exe.to_string_lossy().into_owned();
+    // A line break would add keys to the `.desktop` entry; no real install path has one.
+    (exe.file_stem()? == "ssgg-gui" && !path.contains(['\n', '\r'])).then_some(path)
 }
 
 /// The `Exec=` value: the path quoted and escaped as the Desktop Entry spec asks (inside double quotes `"`, `` ` ``,

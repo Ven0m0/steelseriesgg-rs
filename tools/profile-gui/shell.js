@@ -114,8 +114,10 @@
   function popup(app, host, { title, lines = [], changes = [], confirm = 'OK', cancel = 'Cancel' }) {
     const { el } = app;
     return new Promise((resolve) => {
+      const opener = host.ownerDocument && host.ownerDocument.activeElement ? host.ownerDocument.activeElement : null;
       const done = (answer) => {
         backdrop.remove();
+        if (opener && opener.focus) opener.focus();
         resolve(answer);
       };
       const yes = el('button', { type: 'button', class: 'btn primary', 'data-popup': 'confirm', text: confirm });
@@ -130,7 +132,14 @@
           el('div', { class: 'btnrow' }, [no, yes]),
         ]),
       ]);
-      backdrop.addEventListener('keydown', (event) => { if (event.key === 'Escape') done(false); });
+      // Escape cancels; Tab stays between the two buttons (the page behind is not reachable while the popup is open).
+      backdrop.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') done(false);
+        if (event.key === 'Tab' && yes.focus && no.focus) {
+          event.preventDefault();
+          (event.shiftKey ? yes : no).focus();
+        }
+      });
       host.appendChild(backdrop);
       if (no.focus) no.focus();
     });

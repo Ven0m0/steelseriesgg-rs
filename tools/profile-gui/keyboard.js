@@ -6,7 +6,7 @@
 'use strict';
 
 (function () {
-  const RELEASE_MODES = [[0, 'Off'], [2, 'Rapid Trigger'], [3, 'Key Guard']];
+  const RELEASE_MODES = [[0, 'Off'], [2, 'Rapid Trigger'], [3, 'Key Guard [EXPERIMENTAL]']];
   const MIXED = 'mixed';
   // All-zero thresholds: the board has no second actuation point for the key.
   const SECOND_OFF = 'raw:0:0';
@@ -616,7 +616,8 @@
           const failure = reply.timed_out ? 'ssgg timed out' : `ssgg exited with code ${reply.code}`;
           throw new Error(`${failure}. If the slot was erased, restore it with: ${reply.restore}.${stopped}`);
         }
-        original = JSON.parse(JSON.stringify(profile));
+        const fresh = await send(token, `/api/keyboard/profile?slot=${slot}`);
+        adopt(fresh, slot);
         status(`config ${slot + 1} written: stored in the slot; when the keyboard starts using it is untested [EXPERIMENTAL].${stopped}`, 'ok');
       });
     }

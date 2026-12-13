@@ -1,5 +1,6 @@
 // Settings page: theme and accent, the daemon settings in config.toml, start at login, Technical details and About.
 // The theme lives in config.toml, not localStorage: the page origin is 127.0.0.1:<port> and the port can change per run.
+// The Technical details switch is kept in localStorage, which the ssgg-gui port change empties on the next start.
 // Appearance applies on load, whichever page is shown. Plain script (not a module) for the same reason app.js is.
 'use strict';
 
@@ -168,7 +169,7 @@
         el('h3', { text: 'About' }),
         el('div', { class: 'set-row' }, [el('span', { text: 'Version' }), el('span', { class: 'set-val', text: settings.version })]),
         el('div', { class: 'set-row' }, [el('span', { text: 'Config file' }), el('span', { class: 'set-val mono', text: settings.config_path })]),
-        el('div', { class: 'set-row' }, [el('span', { text: 'Source' }), el('span', { class: 'set-val' }, [el('a', { href: settings.source, target: '_blank', rel: 'noreferrer', text: settings.source })])]),
+        el('div', { class: 'set-row' }, [el('span', { text: 'Source' }), el('span', { class: 'set-val mono', text: settings.source })]),
       ]));
     }
 
