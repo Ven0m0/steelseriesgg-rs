@@ -15,6 +15,22 @@
   const ANALOG_FIELDS = ['actuation', 'second_actuation', 'release_mode', 'adaptive_dist_10'];
   // Actions a binding cannot be edited into: shown as they are and kept.
   const READ_ONLY = /^(raw|macro|external|cpi)/;
+  // GG "Keyboard Functions" (function 0x62 plus a code byte): [text, label, short label]. From GG's UI table for
+  // this board, 2026-12-13; writes untested from ssgg.
+  const KEYBOARD_FUNCTIONS = [
+    ['raw:62:01,00,00,00', 'Switch Profile', 'Profile'],
+    ['raw:62:02,01,00,00', 'Toggle Recording', 'Rec'],
+    ['raw:62:03,01,00,00', 'Brightness Down', 'Bright-'],
+    ['raw:62:04,01,00,00', 'Brightness Up', 'Bright+'],
+    ['raw:62:05,00,00,00', 'Windows Key Lock', 'WinLock'],
+    ['raw:62:06,00,00,00', 'Actuation Level Down', 'Act-'],
+    ['raw:62:07,00,00,00', 'Actuation Level Up', 'Act+'],
+    ['raw:62:08,00,00,00', 'Toggle Rapid Trigger', 'RT'],
+    ['raw:62:0A,00,00,00', 'Toggle Rapid Tap', 'RTap'],
+  ];
+  const editable = (text) => !READ_ONLY.test(text) || KEYBOARD_FUNCTIONS.some(([t]) => t === text);
+  // GG writes `FF FF` when it removes a key's second actuation point.
+  const secondOff = (s) => s === SECOND_OFF || s === 'raw:255:255';
 
   // Tenths of a mm for a profile actuation entry ("1.8" -> 18); null for a raw pair outside GG's table.
   function tenthsOf(text) {
@@ -55,6 +71,7 @@
       ['meta', 'SteelSeries (META) key'],
       ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`mouse:${n}`, `Mouse button ${n}`]),
       ['wheel:up', 'Wheel up'], ['wheel:down', 'Wheel down'], ['pan:left', 'Pan left'], ['pan:right', 'Pan right'],
+      ...KEYBOARD_FUNCTIONS.map(([text, label]) => [text, `${label} (keyboard function)`]),
       ...Object.keys(app.MEDIA_NAMES).map(Number).map((code) => [`consumer:0x${hexByte(code)}`, app.MEDIA_NAMES[code]]),
       ...keys.map((h) => [`key:0x${hexByte(h)}`, `${app.KEY_NAMES[h]} (0x${hexByte(h)})`]),
     ];
@@ -62,6 +79,8 @@
 
   // A short name for the label under a cap.
   function actionLabel(app, text) {
+    const known = KEYBOARD_FUNCTIONS.find(([t]) => t === text);
+    if (known) return known[2];
     const [kind, arg = ''] = String(text).split(':');
     let label = text;
     if (text === 'unbound') label = '-';
@@ -155,7 +174,7 @@
       controls: [filter, select],
       // `value` is an action text, MIXED, or null for no key; read-only actions lock the list and are named.
       set(value) {
-        const locked = typeof value === 'string' && value !== MIXED && READ_ONLY.test(value);
+        const locked = typeof value === 'string' && value !== MIXED && !editable(value);
         select.value = value === null || value === MIXED || locked ? '' : value;
         note.textContent = value === MIXED ? 'The selected keys differ.' : locked ? `${value}: kept as it is, this page does not edit it.` : '';
         return locked;
@@ -260,7 +279,7 @@
       if (sub === 'dual') {
         const second = profile.second_actuation[i];
         const action = (profile.ma_mappings[i] || {}).key;
-        const mm = second === SECOND_OFF ? '' : `${second}`;
+        const mm = secondOff(second) ? '' : `${second}`;
         return action && action !== 'unbound' ? `${mm}>${actionLabel(app, action)}`.slice(0, 8) : mm;
       }
       if (sub === 'rapid') return profile.release_mode[i] === 2 ? `RT ${profile.adaptive_dist_10[i]}` : '';
@@ -370,7 +389,7 @@
       if (!profile) return;
       for (const hid of selected) {
         const e = entry(table, hid);
-        if (e && !READ_ONLY.test(e.key)) e.key = value;
+        if (e && editable(e.key)) e.key = value;
       }
       show();
     }
@@ -378,7 +397,7 @@
       if (!profile) return;
       for (const hid of selected) {
         const e = profile.ma_mappings[slotOf.get(hid)];
-        if (e && !READ_ONLY.test(e.key)) e.key = value;
+        if (e && editable(e.key)) e.key = value;
       }
       show();
     }
@@ -451,10 +470,10 @@
         actText.textContent = a === null ? '-' : a === MIXED ? MIXED : tenthsOf(a) === null ? a : `${a} mm`;
         if (a && a !== MIXED && tenthsOf(a) !== null) act.value = String(tenthsOf(a));
         const s = none ? null : common(values('second_actuation'));
-        secondOn.checked = s !== null && s !== SECOND_OFF && s !== MIXED;
+        secondOn.checked = s !== null && !secondOff(s) && s !== MIXED;
         secondOn.indeterminate = s === MIXED;
         second.disabled = none || !secondOn.checked;
-        secondText.textContent = s === null || s === SECOND_OFF ? '-' : s === MIXED ? MIXED : `${s} mm`;
+        secondText.textContent = s === null || secondOff(s) ? '-' : s === MIXED ? MIXED : `${s} mm`;
         if (s && s !== MIXED && tenthsOf(s) !== null) second.value = String(tenthsOf(s));
         dualPick.set(none ? null : common([...selected].map((hid) => (profile.ma_mappings[slotOf.get(hid)] || { key: 'unbound' }).key)));
         const r = none ? null : common(values('release_mode'));

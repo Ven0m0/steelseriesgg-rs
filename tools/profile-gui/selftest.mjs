@@ -2316,7 +2316,8 @@ ok('action options use the KeyAction grammar, and a cap label names the target i
   const values = options.map(([value]) => value);
   return values.includes('unbound') && values.includes('meta') && values.includes('mouse:8') && values.includes('wheel:up')
     && values.includes('pan:right') && values.includes('consumer:0xCD') && values.includes('key:0x04') && values.includes('key:0xE0')
-    && !values.some((v) => v.startsWith('raw') || v.startsWith('macro')) && new Set(values).size === values.length
+    && values.includes('raw:62:0A,00,00,00') && !values.some((v) => (v.startsWith('raw') && !v.startsWith('raw:62:')) || v.startsWith('macro'))
+    && new Set(values).size === values.length && kb.actionLabel(app, 'raw:62:0A,00,00,00') === 'RTap'
     && kb.actionLabel(app, 'key:0x04') === 'A' && kb.actionLabel(app, 'mouse:3') === 'M3' && kb.actionLabel(app, 'unbound') === '-'
     && kb.actionLabel(app, 'consumer:0xCD') === 'Play' && kb.actionLabel(app, 'raw:AA:01,02,03,04').length <= 8;
 });
@@ -2406,6 +2407,20 @@ ok('META bindings edit their own table, and a raw binding is shown as it is and 
   const locked = t.select('kbBind').disabled === true && t.root.textContent.includes('kept as it is');
   return t.changes().length === 1 && t.changes()[0] === 'W: META binding unbound -> wheel:up' && locked
     && !t.cap(0x04).classList.contains('edited');
+});
+ok('a META keyboard function is named and editable, and GG\'s FF FF second point reads as off', async () => {
+  const p = kbProfile();
+  p.button_meta_mappings[0].key = 'raw:62:01,00,00,00';
+  p.second_actuation[1] = 'raw:255:255';
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Meta bindings').click();
+  t.pick(0x04);
+  const editable = t.select('kbBind').disabled !== true && !t.root.textContent.includes('kept as it is') && t.capText(0x04) === 'Profile';
+  t.choose('kbBind', 'wheel:up');
+  const edited = t.changes().includes('A: META binding raw:62:01,00,00,00 -> wheel:up');
+  t.find('Dual actuation').click();
+  t.pick(0x1a);
+  return editable && edited && t.field('kbSecondOn').checked === false && t.capText(0x1a) === '';
 });
 ok('Actuation sets the selected keys and Apply to all keys sets every analog key; Apply live sends them', async () => {
   const t = await mountKeyboard();

@@ -144,6 +144,11 @@ fn read_slot(state: &GuiState, slot: u8) -> crate::Result<Gen3Profile> {
         .as_ref()
         .ok_or_else(|| crate::Error::DeviceNotFound(NO_KEYBOARD.to_string()))?;
     let read = keyboard.device.lock().read_gen3_profile(slot)?;
+    if !read.checksum_ok() {
+        return Err(crate::Error::DeviceCommunication(format!(
+            "slot {slot} read back with a wrong checksum: another program may have talked to the keyboard during the read (close SteelSeries GG); read it again"
+        )));
+    }
     Gen3Profile::decode(&read.data)
 }
 

@@ -483,6 +483,11 @@ fn check_gen3_reply(step: &'static str, command: u8, reply: Option<Vec<u8>>) -> 
     }
 }
 
+/// GG's captured chunk replies all start `00 83 00` (report ID, command echo, status 0).
+fn is_gen3_chunk_reply(reply: &[u8]) -> bool {
+    reply.get(1) == Some(&(CommandCode::OnboardBufferRead as u8)) && reply.get(2) == Some(&0)
+}
+
 /// Split chunk replies (report-ID byte first, as hidapi returns them) into their headers and the blob.
 fn assemble_gen3_replies(replies: &[Vec<u8>]) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
     let head = Gen3ProfileReadCommand::REPLY_HEADER_LEN;
@@ -497,10 +502,14 @@ fn assemble_gen3_replies(replies: &[Vec<u8>]) -> Result<(Vec<Vec<u8>>, Vec<u8>)>
                 head + chunk
             ))
         })?;
-        // GG's captured chunk replies all start `00 83 00` (report ID, command echo, status 0).
-        if reply[1] != CommandCode::OnboardBufferRead as u8 || reply[2] != 0 {
+        if !is_gen3_chunk_reply(reply) {
+            let hint = if reply[1] != CommandCode::OnboardBufferRead as u8 {
+                "; another program answered in between (SteelSeries GG streams 0x40 lighting frames), close it and read again"
+            } else {
+                ""
+            };
             return Err(crate::Error::DeviceCommunication(format!(
-                "profile read chunk {i}: reply header {:02x} {:02x} {:02x}, expected 00 83 00",
+                "profile read chunk {i}: reply header {:02x} {:02x} {:02x}, expected 00 83 00{hint}",
                 reply[0], reply[1], reply[2]
             )));
         }
@@ -944,12 +953,20 @@ impl ApexProTkl2023 {
             std::thread::sleep(gap);
             let mut buf = vec![0u8; PROFILE_CHUNK_REPORT_SIZE];
             let size = builder.build_report(request, &mut buf)?;
-            self.inner.send_feature(&buf[..size], size)?;
-            std::thread::sleep(gap);
-            replies.push(
-                self.inner
-                    .read_profile_feature_packet(0x00, PROFILE_CHUNK_REPORT_SIZE)?,
-            );
+            // A frame from another program (GG streams `0x40`) between our set and get replaces the answer: ask again.
+            let mut reply = Vec::new();
+            for _ in 0..3 {
+                self.inner.send_feature(&buf[..size], size)?;
+                std::thread::sleep(gap);
+                reply = self
+                    .inner
+                    .read_profile_feature_packet(0x00, PROFILE_CHUNK_REPORT_SIZE)?;
+                if is_gen3_chunk_reply(&reply) {
+                    break;
+                }
+                std::thread::sleep(gap);
+            }
+            replies.push(reply);
         }
         let (headers, data) = assemble_gen3_replies(&replies)?;
         Ok(Gen3ProfileRead {
@@ -2102,7 +2119,17 @@ mod tests {
             bad[3][at] = value;
             let err = assemble_gen3_replies(&bad).unwrap_err().to_string();
             assert!(err.contains("chunk 3"), "{err}");
+            assert_eq!(err.contains("another program"), at == 1, "{err}");
         }
+    }
+
+    #[test]
+    fn gen3_chunk_reply_predicate() {
+        assert!(is_gen3_chunk_reply(&[0x00, 0x83, 0x00, 0x01]));
+        assert!(!is_gen3_chunk_reply(&[0x00, 0x40, 0x00, 0x01]));
+        assert!(!is_gen3_chunk_reply(&[0x00, 0x83, 0x01]));
+        assert!(!is_gen3_chunk_reply(&[0x00, 0x83]));
+        assert!(!is_gen3_chunk_reply(&[]));
     }
 
     #[test]
