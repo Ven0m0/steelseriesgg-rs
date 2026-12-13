@@ -72,7 +72,8 @@ impl Store {
     fn write(&self, stored: &Stored) -> Result<()> {
         let tmp = self.path.with_extension("json.tmp");
         GameSenseServer::write_secure_json(&tmp, &serde_json::to_value(stored)?)?;
-        std::fs::File::open(&tmp)?.sync_all()?;
+        // Write access: Windows refuses `sync_all` on a read-only handle.
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
         std::fs::rename(&tmp, &self.path)?;
         Ok(())
     }
