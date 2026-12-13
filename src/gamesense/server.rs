@@ -23,6 +23,12 @@ use crate::{Error, Result};
 /// Type alias for RGB callback functions.
 type RgbCallback = Box<dyn Fn(&str, u8, u8, u8) + Send + Sync>;
 
+/// Per-key colours from one event, as `(hid_usage, r, g, b)`.
+type KeyCallback = Box<dyn Fn(&[(u8, u8, u8, u8)]) + Send + Sync>;
+
+/// Columns of the GameSense `bitmap` grid (22 x 6, row-major, top left first).
+const BITMAP_COLUMNS: usize = 22;
+
 /// Shared server state.
 struct ServerState {
     /// Registered games - pre-allocate capacity for typical usage
@@ -36,6 +42,106 @@ struct ServerState {
 
     /// Callback for RGB updates.
     rgb_callback: Option<RgbCallback>,
+
+    /// Callback for per-key colours (context colours and bitmaps).
+    key_callback: Option<KeyCallback>,
+
+    /// File the registered games and bindings are kept in, so they outlive a server restart.
+    store: Option<Arc<Store>>,
+}
+
+/// The store file, and what serialises writes to it.
+struct Store {
+    path: std::path::PathBuf,
+    /// A save is queued and has not taken its snapshot yet, so further changes ride along with it.
+    pending: std::sync::atomic::AtomicBool,
+    write_lock: parking_lot::Mutex<()>,
+}
+
+impl Store {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            path,
+            pending: std::sync::atomic::AtomicBool::new(false),
+            write_lock: parking_lot::Mutex::new(()),
+        }
+    }
+
+    /// Replace the file atomically: write a sibling temp file, sync it, rename it over the target, so a daemon
+    /// killed mid-save leaves the previous file intact.
+    fn write(&self, stored: &Stored) -> Result<()> {
+        let tmp = self.path.with_extension("json.tmp");
+        GameSenseServer::write_secure_json(&tmp, &serde_json::to_value(stored)?)?;
+        std::fs::File::open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
+    }
+}
+
+/// Save the games and bindings off the request path: the snapshot is taken on a blocking thread under the store's
+/// write lock, so the state lock is never held across disk IO and the newest snapshot is always written last.
+fn schedule_save(state: &AppState) {
+    use std::sync::atomic::Ordering;
+    let Some(store) = state.read().store.clone() else {
+        return;
+    };
+    if store.pending.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || {
+        let _guard = store.write_lock.lock();
+        store.pending.store(false, Ordering::SeqCst);
+        let stored = state.read().snapshot();
+        if let Err(e) = store.write(&stored) {
+            tracing::warn!("Failed to save GameSense bindings to {:?}: {}", store.path, e);
+        }
+    });
+}
+
+/// What the store file holds. Games send their bindings once at startup, so losing them on a restart would leave
+/// a running game's events with nothing to drive.
+#[derive(Default, Deserialize, Serialize)]
+struct Stored {
+    games: Vec<GameMetadata>,
+    bindings: Vec<EventBinding>,
+}
+
+impl ServerState {
+    /// Load a store file written by [`Self::save`]; a missing or unreadable file leaves the state empty.
+    fn load(&mut self, path: &std::path::Path) {
+        let stored: Stored = match std::fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(stored) => stored,
+                Err(e) => {
+                    tracing::warn!("Ignoring unreadable GameSense store {:?}: {}", path, e);
+                    return;
+                }
+            },
+            Err(_) => return,
+        };
+        for game in stored.games {
+            self.games.insert(Arc::new(game.game.clone()), game);
+        }
+        for binding in stored.bindings {
+            self.bindings
+                .entry(Arc::new(binding.game.clone()))
+                .or_default()
+                .insert(Arc::new(binding.event.clone()), binding);
+        }
+    }
+
+    /// The games and bindings, as the store file holds them.
+    fn snapshot(&self) -> Stored {
+        Stored {
+            games: self.games.values().cloned().collect(),
+            bindings: self
+                .bindings
+                .values()
+                .flat_map(|events| events.values().cloned())
+                .collect(),
+        }
+    }
 }
 
 impl Default for ServerState {
@@ -46,6 +152,8 @@ impl Default for ServerState {
             bindings: HashMap::with_capacity(8),
             event_values: HashMap::with_capacity(8),
             rgb_callback: None,
+            key_callback: None,
+            store: None,
         }
     }
 }
@@ -68,6 +176,16 @@ impl GameSenseServer {
         })
     }
 
+    /// Keep registered games and bindings in `path`, loading what an earlier run left there.
+    pub fn with_store(self, path: std::path::PathBuf) -> Self {
+        {
+            let mut state = self.state.write();
+            state.load(&path);
+            state.store = Some(Arc::new(Store::new(path)));
+        }
+        self
+    }
+
     /// Set a callback for RGB color changes.
     pub async fn set_rgb_callback<F>(&self, callback: F)
     where
@@ -75,6 +193,14 @@ impl GameSenseServer {
     {
         let mut state = self.state.write();
         state.rgb_callback = Some(Box::new(callback));
+    }
+
+    /// Set a callback for per-key colours, called with `(hid_usage, r, g, b)` for each key an event lights.
+    pub async fn set_key_callback<F>(&self, callback: F)
+    where
+        F: Fn(&[(u8, u8, u8, u8)]) + Send + Sync + 'static,
+    {
+        self.state.write().key_callback = Some(Box::new(callback));
     }
 
     /// Build the router.
@@ -284,11 +410,14 @@ async fn register_game(
     State(state): State<AppState>,
     Json(metadata): Json<GameMetadata>,
 ) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     info!("Registering game: {} ({})", metadata.game_display_name, metadata.game);
 
     state.games.insert(Arc::new(metadata.game.clone()), metadata);
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -298,6 +427,7 @@ async fn bind_event(
     State(state): State<AppState>,
     Json(binding): Json<EventBinding>,
 ) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     debug!("Binding event: {}:{}", binding.game, binding.event);
@@ -318,6 +448,8 @@ async fn bind_event(
         .unwrap_or_else(|| Arc::new(binding.event.clone()));
 
     game_bindings.insert(event_key, binding);
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -352,9 +484,14 @@ async fn game_event(State(state): State<AppState>, Json(event): Json<GameEvent>)
     if let Some(game_bindings) = state_read.bindings.get(&event.game)
         && let Some(binding) = game_bindings.get(&event.event)
     {
-        // Process handlers
         for handler in &binding.handlers {
             process_handler(handler, event.data.value, &state_read);
+            if let Some(ref callback) = state_read.key_callback {
+                let keys = key_colors(handler, event.data.frame.as_ref(), game_bindings);
+                if !keys.is_empty() {
+                    callback(&keys);
+                }
+            }
         }
     }
 
@@ -364,7 +501,12 @@ async fn game_event(State(state): State<AppState>, Json(event): Json<GameEvent>)
 /// Process a handler with the given value.
 fn process_handler(handler: &Handler, value: i32, state: &ServerState) {
     match handler {
-        Handler::RgbPerKeyZones { zone, color, .. } | Handler::Keyboard { zone, color, .. } => {
+        Handler::RgbPerKeyZones {
+            zone: Some(zone),
+            color: Some(color),
+            ..
+        }
+        | Handler::Keyboard { zone, color, .. } => {
             if let Some((r, g, b)) = compute_color(color, value) {
                 debug!("Setting {} to RGB({}, {}, {})", zone, r, g, b);
                 if let Some(ref callback) = state.rgb_callback {
@@ -378,7 +520,111 @@ fn process_handler(handler: &Handler, value: i32, state: &ServerState) {
         Handler::Tactile { zone, mode } => {
             debug!("Tactile event for zone {}: {:?}", zone, mode);
         }
+        Handler::RgbPerKeyZones { .. } | Handler::Unsupported => {}
     }
+}
+
+/// Per-key colours a `context-color`, `bitmap` or `partial-bitmap` handler draws from an event's context frame.
+fn key_colors(
+    handler: &Handler,
+    frame: Option<&HashMap<String, serde_json::Value>>,
+    game_bindings: &HashMap<Arc<String>, EventBinding>,
+) -> Vec<(u8, u8, u8, u8)> {
+    let (
+        Handler::RgbPerKeyZones {
+            mode: Some(mode),
+            custom_zone_keys,
+            context_frame_key,
+            excluded_events,
+            ..
+        },
+        Some(frame),
+    ) = (handler, frame)
+    else {
+        return Vec::new();
+    };
+    match mode.as_str() {
+        "context-color" => context_color_keys(custom_zone_keys, context_frame_key.as_deref(), frame),
+        "bitmap" => bitmap_frame_keys(frame, &[]),
+        "partial-bitmap" => {
+            // The frame's own `excluded-events` overrides the handler's.
+            let excluded: Vec<&str> = match frame.get("excluded-events").and_then(serde_json::Value::as_array) {
+                Some(events) => events.iter().filter_map(serde_json::Value::as_str).collect(),
+                None => excluded_events.iter().map(String::as_str).collect(),
+            };
+            bitmap_frame_keys(frame, &bound_keys(&excluded, game_bindings))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `keys` in the `{red, green, blue}` colour the frame holds under `frame_key`.
+fn context_color_keys(
+    keys: &[u8],
+    frame_key: Option<&str>,
+    frame: &HashMap<String, serde_json::Value>,
+) -> Vec<(u8, u8, u8, u8)> {
+    let Some(color) = frame_key.and_then(|key| frame.get(key)) else {
+        return Vec::new();
+    };
+    let channel = |name: &str| {
+        color
+            .get(name)
+            .and_then(serde_json::Value::as_u64)
+            .map(|v| v.min(255) as u8)
+    };
+    match (channel("red"), channel("green"), channel("blue")) {
+        (Some(r), Some(g), Some(b)) => keys.iter().map(|&hid| (hid, r, g, b)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The `custom-zone-keys` bound to `events`.
+fn bound_keys(events: &[&str], game_bindings: &HashMap<Arc<String>, EventBinding>) -> Vec<u8> {
+    events
+        .iter()
+        .filter_map(|event| game_bindings.get(&event.to_string()))
+        .flat_map(|binding| &binding.handlers)
+        .flat_map(|handler| match handler {
+            Handler::RgbPerKeyZones { custom_zone_keys, .. } => custom_zone_keys.as_slice(),
+            _ => &[],
+        })
+        .copied()
+        .collect()
+}
+
+/// The frame's `bitmap` mapped onto keys, leaving out `skipped`.
+fn bitmap_frame_keys(frame: &HashMap<String, serde_json::Value>, skipped: &[u8]) -> Vec<(u8, u8, u8, u8)> {
+    match frame.get("bitmap").and_then(serde_json::Value::as_array) {
+        Some(bitmap) => bitmap_keys(bitmap, skipped),
+        None => Vec::new(),
+    }
+}
+
+/// Map a GameSense 22 x 6 bitmap onto keys, leaving out `skipped`.
+///
+/// shortcut: positions come from the TKL grid, so the bitmap's numpad columns (18-21) light nothing; give
+/// full-size boards their own grid when one gets per-key frames.
+fn bitmap_keys(bitmap: &[serde_json::Value], skipped: &[u8]) -> Vec<(u8, u8, u8, u8)> {
+    let mut keys = Vec::new();
+    for (row, usages) in crate::devices::key_mapping::TKL_KEY_GRID.iter().enumerate() {
+        for (column, &hid) in usages.iter().enumerate() {
+            if hid == 0 || skipped.contains(&hid) {
+                continue;
+            }
+            let Some(rgb) = bitmap
+                .get(row * BITMAP_COLUMNS + column)
+                .and_then(serde_json::Value::as_array)
+            else {
+                continue;
+            };
+            let channel = |i: usize| rgb.get(i).and_then(serde_json::Value::as_u64).map(|v| v.min(255) as u8);
+            if let (Some(r), Some(g), Some(b)) = (channel(0), channel(1), channel(2)) {
+                keys.push((hid, r, g, b));
+            }
+        }
+    }
+    keys
 }
 
 /// Compute color from handler and value.
@@ -415,6 +661,7 @@ async fn heartbeat(State(_state): State<AppState>, Json(hb): Json<Heartbeat>) ->
 
 /// Remove a game.
 async fn remove_game(State(state): State<AppState>, Json(req): Json<RemoveGame>) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     info!("Removing game: {}", req.game);
@@ -422,12 +669,15 @@ async fn remove_game(State(state): State<AppState>, Json(req): Json<RemoveGame>)
     state.games.remove(&req.game);
     state.bindings.remove(&req.game);
     state.event_values.remove(&req.game);
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
 
 /// Remove an event.
 async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent>) -> (StatusCode, Json<ApiResponse>) {
+    let app = Arc::clone(&state);
     let mut state = state.write();
 
     debug!("Removing event: {}:{}", req.game, req.event);
@@ -435,6 +685,8 @@ async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent
     if let Some(game_bindings) = state.bindings.get_mut(&req.game) {
         game_bindings.remove(&req.event);
     }
+    drop(state);
+    schedule_save(&app);
 
     (StatusCode::OK, Json(ApiResponse::success()))
 }
@@ -442,6 +694,137 @@ async fn remove_event(State(state): State<AppState>, Json(req): Json<RemoveEvent
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bindings shaped like Terraria's (captured from tModLoader): a per-key context colour on W and the
+    /// partial bitmap background that excludes it.
+    fn terraria_bindings() -> HashMap<Arc<String>, EventBinding> {
+        let up: EventBinding = serde_json::from_str(
+            r#"{"game":"TERRARIA","event":"KEY_UP","min_value":0,"max_value":10,"icon_id":0,"handlers":[{"mode":"context-color","device-type":"rgb-per-key-zones","custom-zone-keys":[26],"context-frame-key":"Up","value_optional":true,"$type":"SteelSeries.GameSense.ContextColorEventHandlerType"}],"default_display_name":"Up","$type":"SteelSeries.GameSense.Bind_Event"}"#,
+        )
+        .unwrap();
+        let rainbows: EventBinding = serde_json::from_str(
+            r#"{"game":"TERRARIA","event":"DO_RAINBOWS","min_value":0,"max_value":10,"icon_id":0,"handlers":[{"device-type":"rgb-per-key-zones","mode":"partial-bitmap","value_optional":true,"excluded-events":["KEY_UP"]}],"$type":"SteelSeries.GameSense.Bind_Event"}"#,
+        )
+        .unwrap();
+        [up, rainbows]
+            .into_iter()
+            .map(|b| (Arc::new(b.event.clone()), b))
+            .collect()
+    }
+
+    #[test]
+    fn bindings_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gamesense.json");
+        let mut first = ServerState::default();
+        for (event, binding) in terraria_bindings() {
+            first
+                .bindings
+                .entry(Arc::new("TERRARIA".to_string()))
+                .or_default()
+                .insert(event, binding);
+        }
+        Store::new(path.clone()).write(&first.snapshot()).unwrap();
+        assert!(!path.with_extension("json.tmp").exists());
+
+        let mut second = ServerState::default();
+        second.load(&path);
+        let events = &second.bindings[&"TERRARIA".to_string()];
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[&"KEY_UP".to_string()].handlers[0],
+            Handler::RgbPerKeyZones { custom_zone_keys, .. } if custom_zone_keys == &[0x1A]
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_save_writes_the_latest_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gamesense.json");
+        let server = GameSenseServer::new("127.0.0.1", 0).unwrap().with_store(path.clone());
+        for (event, binding) in terraria_bindings() {
+            server
+                .state
+                .write()
+                .bindings
+                .entry(Arc::new("TERRARIA".to_string()))
+                .or_default()
+                .insert(event, binding);
+            schedule_save(&server.state);
+        }
+        // Wait for the queued save; the write lock is free once it has finished.
+        for _ in 0..100 {
+            if path.exists()
+                && !server
+                    .state
+                    .read()
+                    .store
+                    .as_ref()
+                    .unwrap()
+                    .pending
+                    .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // A save still writing holds the write lock; wait it out.
+        let store = server.state.read().store.clone().unwrap();
+        drop(store.write_lock.lock());
+        let mut reloaded = ServerState::default();
+        reloaded.load(&path);
+        assert_eq!(reloaded.bindings[&"TERRARIA".to_string()].len(), 2);
+    }
+
+    #[test]
+    fn terraria_requests_parse() {
+        let metadata: GameMetadata = serde_json::from_str(
+            r#"{"game":"TERRARIA","game_display_name":"Terraria","icon_color_id":3,"$type":"SteelSeries.GameSense.Register_Game"}"#,
+        )
+        .unwrap();
+        assert_eq!(metadata.developer, "");
+        let zoned: EventBinding = serde_json::from_str(
+            r#"{"game":"TERRARIA","event":"ZONE1","handlers":[{"mode":"context-color","device-type":"rgb-zoned-device","zone":"one","context-frame-key":"zone1","value_optional":true}]}"#,
+        )
+        .unwrap();
+        assert!(matches!(zoned.handlers[0], Handler::Unsupported));
+        let event: GameEvent = serde_json::from_str(
+            r#"{"event":"KEY_UP","data":{"frame":{"Up":{"red":128,"green":128,"blue":128}}},"game":"TERRARIA"}"#,
+        )
+        .unwrap();
+        assert_eq!(event.data.value, 0);
+    }
+
+    #[test]
+    fn a_context_colour_lights_the_bound_keys() {
+        let bindings = terraria_bindings();
+        let frame: HashMap<String, serde_json::Value> =
+            serde_json::from_str(r#"{"Up":{"red":10,"green":20,"blue":300}}"#).unwrap();
+        let handler = &bindings[&"KEY_UP".to_string()].handlers[0];
+        assert_eq!(key_colors(handler, Some(&frame), &bindings), vec![(0x1A, 10, 20, 255)]);
+    }
+
+    #[test]
+    fn a_partial_bitmap_maps_the_grid_and_skips_excluded_keys() {
+        let bindings = terraria_bindings();
+        // Each cell's red channel is its index, so a key's colour names the cell it came from.
+        let bitmap: Vec<[usize; 3]> = (0..132).map(|i| [i, 0, 0]).collect();
+        let frame: HashMap<String, serde_json::Value> = [("bitmap".to_string(), serde_json::json!(bitmap))]
+            .into_iter()
+            .collect();
+        let handler = &bindings[&"DO_RAINBOWS".to_string()].handlers[0];
+        let keys = key_colors(handler, Some(&frame), &bindings);
+        let red_of = |hid: u8| keys.iter().find(|k| k.0 == hid).map(|k| k.1);
+        assert_eq!(red_of(0x29), Some(0)); // Esc: top left
+        assert_eq!(red_of(0x14), Some((2 * BITMAP_COLUMNS + 1) as u8)); // Q: row 2, column 1
+        assert_eq!(red_of(0x4F), Some((5 * BITMAP_COLUMNS + 17) as u8)); // Right arrow: bottom right of the TKL
+        assert_eq!(red_of(0x1A), None, "W is bound to KEY_UP, which the bitmap excludes");
+
+        // An `excluded-events` in the frame replaces the handler's list.
+        let mut frame = frame;
+        frame.insert("excluded-events".to_string(), serde_json::json!([]));
+        assert!(key_colors(handler, Some(&frame), &bindings).iter().any(|k| k.0 == 0x1A));
+    }
 
     /// Serve the router on an ephemeral port (without `run`, so coreProps.json is never written)
     /// and return the raw response head for a `GET /` carrying the given `Origin`.

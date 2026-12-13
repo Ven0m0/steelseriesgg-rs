@@ -42,6 +42,7 @@ pub(crate) struct DaemonState {
     keyboards: HashMap<String, (Box<dyn Keyboard>, RgbController, DeviceInfo)>,
     headsets: HashMap<String, (SharedHeadset, DeviceInfo)>,
     gamesense_overlays: Arc<HashMap<String, (Color, std::time::Instant)>>, // zone -> (color, expiry)
+    gamesense_keys: Arc<HashMap<u8, (Color, std::time::Instant)>>,         // HID usage -> (color, expiry)
     /// Device fingerprints for tracking devices across reconnections
     device_fingerprints: HashMap<String, DeviceFingerprint>,
     /// Profile manager for applying settings to reconnected devices
@@ -59,6 +60,7 @@ impl DaemonState {
             keyboards: HashMap::new(),
             headsets: HashMap::new(),
             gamesense_overlays: Arc::new(HashMap::new()),
+            gamesense_keys: Arc::new(HashMap::new()),
             device_fingerprints: HashMap::new(),
             profile_manager,
             state_store,
@@ -523,10 +525,15 @@ fn start_gamesense_server(config: &Config, daemon_state: Arc<RwLock<DaemonState>
         let gs_bind = config.gamesense.bind_address.clone();
         let gs_port = config.gamesense.port;
         let daemon_state_clone = daemon_state.clone();
+        let daemon_state_clone_keys = daemon_state.clone();
 
         tokio::spawn(async move {
             match GameSenseServer::new(&gs_bind, gs_port) {
                 Ok(server) => {
+                    let server = match Config::config_dir() {
+                        Some(dir) => server.with_store(dir.join("gamesense.json")),
+                        None => server,
+                    };
                     // Set RGB callback to update overlays with optimized async handling
                     server
                         .set_rgb_callback(move |zone: &str, r: u8, g: u8, b: u8| {
@@ -552,6 +559,27 @@ fn start_gamesense_server(config: &Config, daemon_state: Arc<RwLock<DaemonState>
                                         .insert(zone_deferred.clone(), (color, expiry));
                                     tracing::debug!("GameSense overlay (deferred): {} = {:?}", zone_deferred, color);
                                 });
+                            }
+                        })
+                        .await;
+
+                    let key_state = daemon_state_clone_keys;
+                    server
+                        .set_key_callback(move |keys: &[(u8, u8, u8, u8)]| {
+                            let expiry = std::time::Instant::now() + Duration::from_secs(30);
+                            let keys: Vec<(u8, Color)> =
+                                keys.iter().map(|&(hid, r, g, b)| (hid, Color::new(r, g, b))).collect();
+                            let apply = move |state: &mut DaemonState| {
+                                let map = Arc::make_mut(&mut state.gamesense_keys);
+                                for (hid, color) in keys {
+                                    map.insert(hid, (color, expiry));
+                                }
+                            };
+                            if let Ok(mut state_guard) = key_state.try_write() {
+                                apply(&mut state_guard);
+                            } else {
+                                let state_clone = key_state.clone();
+                                tokio::spawn(async move { apply(&mut *state_clone.write().await) });
                             }
                         })
                         .await;
@@ -689,7 +717,7 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
         let computation_start = Instant::now();
 
         // Split the work: read operations first, then write operations
-        let (processed_count, overlays, _now) = {
+        let (processed_count, overlays, key_overlays, _now) = {
             let mut state = daemon_state_anim.write().await;
 
             // Clean up expired overlays while we have the lock
@@ -697,6 +725,9 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
             let has_expired = state.gamesense_overlays.iter().any(|(_, (_, expiry))| *expiry <= now);
             if has_expired {
                 Arc::make_mut(&mut state.gamesense_overlays).retain(|_, (_, expiry)| *expiry > now);
+            }
+            if state.gamesense_keys.values().any(|(_, expiry)| *expiry <= now) {
+                Arc::make_mut(&mut state.gamesense_keys).retain(|_, (_, expiry)| *expiry > now);
             }
 
             // Collect data needed for RGB computation to minimize lock time
@@ -745,8 +776,9 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
 
             // Fast atomic clone of the Arc
             let overlays = Arc::clone(&state.gamesense_overlays);
+            let key_overlays = Arc::clone(&state.gamesense_keys);
 
-            (count, overlays, now)
+            (count, overlays, key_overlays, now)
         };
 
         // Process RGB updates for each keyboard without holding the lock
@@ -796,6 +828,11 @@ async fn run_animation_loop(daemon_state_anim: Arc<RwLock<DaemonState>>) {
             for (zone, (overlay_color, _)) in overlays.iter() {
                 if parse_zone_number(zone).is_none() {
                     key_colors.iter_mut().for_each(|(_, c)| *c = *overlay_color);
+                }
+            }
+            for (hid, c) in key_colors.iter_mut() {
+                if let Some((overlay_color, _)) = key_overlays.get(hid) {
+                    *c = *overlay_color;
                 }
             }
 

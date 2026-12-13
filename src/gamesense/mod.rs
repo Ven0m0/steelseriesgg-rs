@@ -19,7 +19,8 @@ pub struct GameMetadata {
     /// Display name for the game.
     pub game_display_name: String,
 
-    /// Developer/publisher name.
+    /// Developer/publisher name; optional in the GameSense API, and Terraria leaves it out.
+    #[serde(default)]
     pub developer: String,
 
     /// Optional deinitialization timeout in milliseconds.
@@ -43,7 +44,8 @@ pub struct GameEvent {
 /// Event data payload.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct EventData {
-    /// Numeric value (0-100 typically).
+    /// Numeric value (0-100 typically); events carrying only a context frame leave it out.
+    #[serde(default)]
     pub value: i32,
 
     /// Optional frame data for complex events.
@@ -84,13 +86,25 @@ fn default_max_value() -> i32 {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "device-type")]
 pub enum Handler {
-    /// RGB zone handler.
+    /// RGB zone handler: a named zone and colour, or (in `context-color`, `bitmap` and `partial-bitmap` modes)
+    /// colours the game sends in each event's context frame.
     #[serde(rename = "rgb-per-key-zones")]
     RgbPerKeyZones {
-        zone: String,
-        color: ColorHandler,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<ColorHandler>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<String>,
+        /// HID usages lit by the handler in place of a named zone.
+        #[serde(default, rename = "custom-zone-keys", skip_serializing_if = "Vec::is_empty")]
+        custom_zone_keys: Vec<u8>,
+        /// Context frame key holding the `{red, green, blue}` colour in `context-color` mode.
+        #[serde(default, rename = "context-frame-key", skip_serializing_if = "Option::is_none")]
+        context_frame_key: Option<String>,
+        /// Events whose keys a `partial-bitmap` leaves alone.
+        #[serde(default, rename = "excluded-events", skip_serializing_if = "Vec::is_empty")]
+        excluded_events: Vec<String>,
     },
 
     /// Keyboard handler.
@@ -117,6 +131,10 @@ pub enum Handler {
         #[serde(skip_serializing_if = "Option::is_none")]
         mode: Option<String>,
     },
+    /// A device type ssgg does not drive (mice, headsets, `rgb-zoned-device`...): accepted so the binding still
+    /// registers, then ignored.
+    #[serde(other)]
+    Unsupported,
 }
 
 /// Color handler definition.
