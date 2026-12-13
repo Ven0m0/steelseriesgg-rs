@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.2.11](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.10...v0.2.11) (2026-12-13)
+
+
+### Added
+
+* **gui:** OpenGG-style shell, merged Keyboard page, Settings page ([15a2481](https://github.com/Ven0m0/steelseriesgg-rs/commit/15a248154a5048d4cef9d169001077315dc51c53))
+
+
+### Fixed
+
+* **gui:** retry stray chunk replies, name keyboard functions, read FF FF second point as off ([9fb62e4](https://github.com/Ven0m0/steelseriesgg-rs/commit/9fb62e47f92576cf23b07e858ec35ea8572ebe8f))
+* **gui:** review fixes - popup focus, plain About URL, re-read after write, autostart path guard ([696961d](https://github.com/Ven0m0/steelseriesgg-rs/commit/696961dbe62f5b95589df6ffb7a03e9c7048a57e))
+
 ## [0.2.10](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.9...v0.2.10) (2026-12-12)
 
 
