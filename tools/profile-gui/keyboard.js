@@ -17,6 +17,8 @@
   const BIND_SUBS = { bindings: 'button_mappings', meta: 'button_meta_mappings' };
   // protection_dist_10 (Key Guard distance) has no control here: GG's front end has none either. It is listed so an
   // opened file that changes it shows in Changes.
+  const ANALOG_LABELS = { release_mode: 'release mode', adaptive_dist_10: 'Rapid Trigger sensitivity', protection_dist_10: 'Key Guard distance' };
+  const modeText = (m) => (RELEASE_MODES.find(([v]) => v === m) || [0, `mode ${m}`])[1];
   const ANALOG_FIELDS = ['actuation', 'second_actuation', 'release_mode', 'adaptive_dist_10', 'protection_dist_10'];
   // Actions a binding cannot be edited into: shown as they are and kept.
   const READ_ONLY = /^(raw|macro|external|cpi)/;
@@ -116,7 +118,7 @@
       if (!same(original[field], edited[field])) push(null, what, original[field], edited[field]);
     }
     // All stored pairs, so a pair 6-10 changed by an opened file is listed too.
-    const pairText = (p) => (p ? `${p.hid1 ? app.keyName(p.hid1) : '-'}+${p.hid2 ? app.keyName(p.hid2) : '-'} mode ${p.mode}${p.report_both ? ' both' : ''}` : '-');
+    const pairText = (p) => (p ? `${p.hid1 ? app.keyName(p.hid1) : '-'}+${p.hid2 ? app.keyName(p.hid2) : '-'} ${(RAPID_TAP_MODES.find(([v]) => v === p.mode) || [0, `mode ${p.mode}`])[1]}${p.report_both ? ' + both keys' : ''}` : '-');
     (edited.rapid_tap || []).forEach((pair, i) => {
       const before = (original.rapid_tap || [])[i];
       if (!same(before, pair)) push(null, `Rapid Tap pair ${i + 1}`, pairText(before), pairText(pair));
@@ -129,11 +131,11 @@
     }
     analogHids.forEach((hid, i) => {
       if (!hid) return;
-      const fields = [...ANALOG_FIELDS.map((f) => [f, f]), ['ma_mappings', 'second action']];
+      const fields = [...ANALOG_FIELDS.map((f) => [f, ANALOG_LABELS[f] || f.replace(/_/g, ' ')]), ['ma_mappings', 'second action']];
       for (const [field, what] of fields) {
         const from = field === 'ma_mappings' ? ((original[field] || [])[i] || {}).key : (original[field] || [])[i];
         const to = field === 'ma_mappings' ? ((edited[field] || [])[i] || {}).key : (edited[field] || [])[i];
-        if (!same(from, to)) push(hid, what.replace(/_/g, ' '), from, to);
+        if (!same(from, to)) push(hid, what, field === 'release_mode' ? modeText(from) : from, field === 'release_mode' ? modeText(to) : to);
       }
     });
     return out;
@@ -166,6 +168,36 @@
     if (!colours || ![colours.lock_keys_color, colours.meta_keys_color].every((c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255))) return 'lighting has no lock and META colours';
     if (typeof doc.name !== 'string') return 'name is missing';
     return null;
+  }
+
+  // Why the Rapid Tap pairs would not work as GG defines them (empty list = fine): only the pairs the page shows count.
+  // Each key must be in one pair, and a key with Key Guard, a second point or a macro binding cannot be in a pair.
+  function tapProblems(app, profile, analogHids) {
+    const out = [];
+    const owner = new Map();
+    const binding = (hid) => (profile.button_mappings || []).find((e) => parseInt(e.hid, 16) === hid);
+    (profile.rapid_tap || []).slice(0, app.RAPID_TAP_MAX_PAIRS).forEach((p, n) => {
+      if (!p || (!p.hid1 && !p.hid2)) return;
+      const tag = `Pair ${n + 1}`;
+      if (!p.hid1 || !p.hid2) out.push(`${tag}: needs two keys`);
+      for (const hid of [p.hid1, p.hid2]) {
+        if (!hid) continue;
+        const name = app.keyName(hid);
+        if (!owner.has(hid)) owner.set(hid, n + 1);
+        else out.push(owner.get(hid) === n + 1 ? `${tag}: ${name} is used twice` : `${tag}: ${name} is also in pair ${owner.get(hid)}`);
+        const i = analogHids.indexOf(hid);
+        if (i >= 0 && profile.release_mode[i] === 3) out.push(`${tag}: ${name} has Key Guard`);
+        if (i >= 0 && !secondOff(profile.second_actuation[i])) out.push(`${tag}: ${name} has a second actuation point`);
+        const b = binding(hid);
+        if (b && /^macro/.test(b.key)) out.push(`${tag}: ${name} is bound to a macro`);
+      }
+    });
+    return out;
+  }
+
+  // Options a select got for a stored value outside its table (marked data-extra) go when another slot is shown.
+  function dropExtras(select) {
+    for (const o of [...select.querySelectorAll('option')]) if (o.getAttribute('data-extra') !== null) o.remove();
   }
 
   // A binding picker: a search box over a list of actions. `set` shows the value the selected keys share.
@@ -360,6 +392,13 @@
     const metaColor = input({ type: 'color', id: 'kbMeta' });
     const count = el('span', { class: 'hint' });
     const liveBtn = button('Apply actuation live', applyLive, 'btn', { id: 'kbLive' });
+    const tapProblemList = el('ul', { class: 'hint', 'aria-label': 'Rapid Tap problems', 'aria-live': 'polite' });
+    // Problems the config as read already had do not block an unrelated edit; a new one does.
+    const newTapProblems = () => {
+      if (!profile || !profile.rapid_tap) return [];
+      const before = original && original.rapid_tap ? tapProblems(app, original, analogHids) : [];
+      return tapProblems(app, profile, analogHids).filter((p) => !before.includes(p));
+    };
     const writeBtn = button('Write to keyboard', write, 'btn primary', { id: 'kbWrite' });
     const discardBtn = button('Discard', discard, 'btn', { id: 'kbDiscard' });
     const changesList = el('ul', { class: 'kbe-changes', 'aria-label': 'Changes' });
@@ -391,11 +430,14 @@
           button('Rapid Trigger off, all keys', () => setAll('release_mode', 0), 'btn', { id: 'kbRtAllOff' }),
           button('Undo key', () => undo('rapid'), 'btn', { id: 'kbUndoRt' }),
         ]),
+        el('p', { class: 'hint', text: 'Under a key: KG = Key Guard, RT n = Rapid Trigger at n tenths of a mm.' }),
       ]),
       tap: el('div', {}, [
         row('Enabled', 'kbTapOn', tapEnable),
         ...tapRows.map((r) => r.row),
-        el('p', { class: 'hint', text: `Up to ${app.RAPID_TAP_MAX_PAIRS} key pairs; GG allows a key in one pair only and ssgg does not check it. Further pairs stored in the config are kept as they are.` }),
+        tapProblemList,
+        el('p', { class: 'hint', text: `Up to ${app.RAPID_TAP_MAX_PAIRS} key pairs. Write is blocked until each key is in one pair only, with no Key Guard, second actuation point or macro on it (pairs 6-10 are not checked). Further pairs stored in the config are kept as they are.` }),
+        el('p', { class: 'hint', text: 'T<n> under a key = the key is in Rapid Tap pair n.' }),
         el('p', { class: 'hint dev', text: 'Mode numbers (0 last input, 1 key 1, 2 key 2, 3 neutral) are GG\'s: read from its front end and seen in a GG-written slot (fw 1.19.7, 2026-12-13). Report both keys is bit 7 of the mode byte; GG has no control for it, so it is untested. ssgg\'s write of a slot is still [EXPERIMENTAL].' }),
       ]),
       profile: el('div', {}, [
@@ -527,8 +569,9 @@
         dualPick.set(none ? null : common([...selected].map((hid) => (profile.ma_mappings[slotOf.get(hid)] || { key: 'unbound' }).key)));
         const r = none ? null : common(values('release_mode'));
         // A mode outside the known three gets its own entry rather than reading as mixed.
+        dropExtras(release);
         if (r !== null && r !== MIXED && ![...release.querySelectorAll('option')].some((o) => o.getAttribute('value') === String(r))) {
-          release.append(el('option', { value: String(r), text: `mode ${r} (unknown)` }));
+          release.append(el('option', { value: String(r), text: `mode ${r} (unknown)`, 'data-extra': '1' }));
         }
         release.value = r === null || r === MIXED ? '' : String(r);
         // Sensitivity belongs to Rapid Trigger only; Key Guard and Off keys do not use it.
@@ -541,9 +584,14 @@
         tapEnable.checked = profile.rapid_tap_enable === 1;
         // A stored value outside the table gets its own entry, so it is shown and kept rather than reset.
         const ensure = (select, value, text) => {
-          if (![...select.querySelectorAll('option')].some((o) => o.getAttribute('value') === String(value))) select.append(tapOption(value, text));
+          if (![...select.querySelectorAll('option')].some((o) => o.getAttribute('value') === String(value))) {
+            const extra = tapOption(value, text);
+            extra.setAttribute('data-extra', '1');
+            select.append(extra);
+          }
           select.value = String(value);
         };
+        for (const r of tapRows) for (const s of [r.k1, r.k2, r.mode]) dropExtras(s);
         tapRows.forEach((r, n) => {
           const p = profile.rapid_tap[n];
           if (!p) return;
@@ -565,7 +613,13 @@
       changesList.replaceChildren(...(edits.length ? edits.map((c) => el('li', { text: c.text })) : [el('li', { text: have ? 'No changes against the config as read.' : 'Reading the config...' })]));
       liveBtn.disabled = !have;
       discardBtn.disabled = !edits.length;
-      writeBtn.disabled = !have || !edits.length;
+      const problems = newTapProblems();
+      tapProblemList.replaceChildren(...problems.map((p) => el('li', { text: p })));
+      tapProblemList.hidden = !problems.length;
+      // The list lives on the Rapid Tap sub-tab only; Changes is visible on every sub-tab.
+      if (problems.length) changesList.append(el('li', { text: `Write is off - Rapid Tap: ${problems.join('; ')}` }));
+      writeBtn.disabled = !have || !edits.length || problems.length > 0;
+      writeBtn.setAttribute('title', problems.length ? `Write is off: ${problems[0]}` : '');
       saveFileBtn.disabled = !have;
     }
 
@@ -683,6 +737,7 @@
     // Write opens the confirm popup; only its confirm button sends `confirm: true`.
     async function write() {
       if (!profile || loadedSlot === null) return;
+      if (newTapProblems().length) return;
       const slot = loadedSlot;
       const edits = describeChanges(app, original, profile, analogHids);
       const sure = await shell.popup(app, root, {
@@ -747,7 +802,7 @@
     return true;
   }
 
-  globalThis.SsggKeyboard = { actionLabel, actionOptions, actuationText, changedKeys, common, describeChanges, fileProblem, isGen3, liveBody, mount, tenthsOf };
+  globalThis.SsggKeyboard = { actionLabel, actionOptions, actuationText, changedKeys, common, describeChanges, fileProblem, isGen3, liveBody, mount, tapProblems, tenthsOf };
 
   if (typeof document !== 'undefined') mount(document).catch((e) => console.error('keyboard tab:', e));
 })();

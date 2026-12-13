@@ -2477,19 +2477,19 @@ ok('Rapid Trigger sets the release mode and sensitivity; a mode outside the know
 });
 ok('the Rapid Tap section shows 5 pairs, lists edits, keeps pairs 6-10 and an unknown mode as stored', async () => {
   const p = kbProfile();
-  p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x16, mode: 9, report_both: false, reserved: [0, 0] };
+  p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x09, mode: 9, report_both: false, reserved: [0, 0] };
   const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
   t.find('Rapid Tap [EXPERIMENTAL]').click();
   const rows = [0, 1, 2, 3, 4].every((n) => t.select(`kbTap${n}m`)) && !t.select('kbTap5m');
   const unknown = t.select('kbTap1m').value === '9' && t.select('kbTap1m').querySelectorAll('option').some((o) => o.textContent === 'mode 9 (unknown)');
-  const labels = t.capText(0x04) === 'T1' && t.capText(0x1a) === 'T2' && t.capText(0x16) === 'T2';
+  const labels = t.capText(0x04) === 'T1' && t.capText(0x1a) === 'T2' && t.capText(0x16) === '';
   t.choose('kbTap0m', '3');
   t.field('kbTapOn').checked = true;
   t.field('kbTapOn').dispatch('change');
   t.field('kbTap0b').checked = true;
   t.field('kbTap0b').dispatch('change');
   t.choose('kbTap0k2', String(0x16));
-  const listed = eq(t.changes().sort(), ['Profile: Rapid Tap enabled 0 -> 1', 'Profile: Rapid Tap pair 1 A+D mode 0 -> A+S mode 3 both'].sort());
+  const listed = eq(t.changes().sort(), ['Profile: Rapid Tap enabled 0 -> 1', 'Profile: Rapid Tap pair 1 A+D Last Input Priority -> A+S Neutral + both keys'].sort());
   t.find('Write to keyboard').click();
   await settle();
   t.answerPopup(true);
@@ -2506,8 +2506,87 @@ ok('a Rapid Tap pair 6-10 or Key Guard field changed by an opened file is listed
   after.protection_dur_ms = 800;
   after.protection_dist_10[1] = 30;
   const text = kb.describeChanges(app, before, after, KB_HIDS).map((c) => c.text);
-  return text.length === 3 && text.includes('Profile: Key Guard duration (ms) 500 -> 800') && text.includes('W: protection dist 10 20 -> 30')
+  return text.length === 3 && text.includes('Profile: Key Guard duration (ms) 500 -> 800') && text.includes('W: Key Guard distance 20 -> 30')
     && text.some((x) => x.startsWith('Profile: Rapid Tap pair 8 '));
+});
+const kbTap = (edit) => { const p = kbProfile(); edit(p); return kb.tapProblems(app, p, KB_HIDS); };
+ok('tapProblems: a clean profile has none; a half pair, a key in two pairs, Key Guard, a second point and a macro each name the key', () => {
+  const half = kbTap((p) => { p.rapid_tap[1] = { hid1: 0x1a, hid2: 0, mode: 0, report_both: false, reserved: [0, 0] }; });
+  const dup = kbTap((p) => { p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x04, mode: 0, report_both: false, reserved: [0, 0] }; });
+  const guard = kbTap((p) => { p.release_mode[0] = 3; });
+  const second = kbTap((p) => { p.second_actuation[0] = '3.0'; });
+  const macro = kbTap((p) => { p.button_mappings[0].key = 'macro:3'; });
+  const offFF = kbTap((p) => { p.second_actuation[0] = 'raw:255:255'; });
+  const pair6 = kbTap((p) => { p.rapid_tap[5].hid1 = 0x04; p.release_mode[0] = 3; p.rapid_tap[0] = { hid1: 0, hid2: 0, mode: 0, report_both: false, reserved: [0, 0] }; });
+  return eq(kbTap(() => {}), []) && eq(half, ['Pair 2: needs two keys']) && eq(dup, ['Pair 2: A is also in pair 1'])
+    && eq(guard, ['Pair 1: A has Key Guard']) && eq(second, ['Pair 1: A has a second actuation point']) && eq(macro, ['Pair 1: A is bound to a macro'])
+    && eq(offFF, []) && eq(pair6, []);
+});
+ok('a duplicate Rapid Tap pair lists the problem and disables Write until it is cleared; the list and the Write title name it', async () => {
+  const t = await mountKeyboard();
+  t.find('Rapid Tap [EXPERIMENTAL]').click();
+  t.choose('kbTap0m', '1');
+  const writable = t.find('Write to keyboard').disabled === false;
+  t.choose('kbTap1k1', String(0x04));
+  t.choose('kbTap1k2', String(0x1a));
+  const list = () => t.root.querySelector('ul[aria-label="Rapid Tap problems"]');
+  const blocked = t.find('Write to keyboard').disabled === true && list().querySelectorAll('li').map((li) => li.textContent).includes('Pair 2: A is also in pair 1')
+    && /Write is off: Pair 2: A is also in pair 1/.test(t.find('Write to keyboard').getAttribute('title'));
+  t.find('Write to keyboard').click();
+  await settle();
+  const noPopup = !t.popup() && t.bodies('/api/keyboard/profile').length === 0;
+  t.choose('kbTap1k1', '0');
+  t.choose('kbTap1k2', '0');
+  return writable && blocked && noPopup && t.find('Write to keyboard').disabled === false && list().querySelectorAll('li').length === 0;
+});
+ok('a Rapid Tap problem already in the config as read does not block an unrelated edit; a new one shows in Changes on every sub-tab', async () => {
+  const p = kbProfile();
+  p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x04, mode: 0, report_both: false, reserved: [0, 0] };
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.pick(0x29);
+  t.choose('kbBind', 'mouse:1');
+  const open = t.find('Write to keyboard').disabled === false;
+  t.find('Rapid Tap [EXPERIMENTAL]').click();
+  t.choose('kbTap2k1', String(0x16));
+  t.choose('kbTap2k2', String(0x16));
+  t.find('Key bindings').click();
+  return open && t.find('Write to keyboard').disabled === true && t.changes().some((c) => c.startsWith('Write is off - Rapid Tap: Pair 3: S is used twice'));
+});
+ok('Rapid Tap controls: key 1 edit, Enabled off, Report both off, a non-analog key option, aria names, off without a profile', async () => {
+  const p = kbProfile();
+  p.rapid_tap_enable = 1;
+  p.rapid_tap[0] = { hid1: 0x04, hid2: 0x07, mode: 2, report_both: true, reserved: [0, 0] };
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Rapid Tap [EXPERIMENTAL]').click();
+  const odd = t.select('kbTap0k2').value === '7' && t.select('kbTap0k2').querySelectorAll('option').some((o) => o.textContent === '0x07 (not an analog key)');
+  t.choose('kbTap0k1', String(0x1a));
+  t.field('kbTapOn').checked = false;
+  t.field('kbTapOn').dispatch('change');
+  t.field('kbTap0b').checked = false;
+  t.field('kbTap0b').dispatch('change');
+  const listed = eq(t.changes().sort(), ['Profile: Rapid Tap enabled 1 -> 0', 'Profile: Rapid Tap pair 1 A+D Priority Key 2 + both keys -> W+D Priority Key 2'].sort());
+  const aria = ['Pair 1 key 1', 'Pair 1 key 2', 'Pair 1 mode', 'Pair 1 report both keys'].every((name) => t.root.querySelectorAll('select').concat(t.root.querySelectorAll('input')).some((c) => c.getAttribute('aria-label') === name));
+  const bare = kbProfile();
+  delete bare.rapid_tap;
+  const off = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: bare } });
+  return odd && listed && aria && off.field('kbTapOn').disabled === true && off.select('kbTap0m').disabled === true;
+});
+ok('a stored value outside a select\'s table does not leak into the next config shown', async () => {
+  const p = kbProfile();
+  p.release_mode = [4, 0, 0, 0, 0];
+  p.rapid_tap[1] = { hid1: 0x1a, hid2: 0x31, mode: 9, report_both: false, reserved: [0, 0] };
+  const t = await mountKeyboard({ '/api/keyboard/profile?slot=0': { slot: 0, profile: p } });
+  t.find('Rapid Trigger').click();
+  t.pick(0x04);
+  const extras = (id) => t.select(id).querySelectorAll('option').filter((o) => o.getAttribute('data-extra') !== null).length;
+  const had = extras('kbRelease') === 1;
+  t.find('Rapid Tap [EXPERIMENTAL]').click();
+  const hadTap = extras('kbTap1k2') === 1 && extras('kbTap1m') === 1;
+  t.field('kbCfg2').checked = true;
+  t.field('kbCfg2').dispatch('change');
+  await settle();
+  t.find('Rapid Trigger').click();
+  return had && hadTap && !t.popup() && extras('kbRelease') === 0 && extras('kbTap1k2') === 0 && extras('kbTap1m') === 0 && t.select('kbRelease').value === '0';
 });
 ok('Sensitivity shows for Rapid Trigger and hides for Key Guard; Key Guard keys read KG under the cap', async () => {
   const p = kbProfile();
