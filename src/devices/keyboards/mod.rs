@@ -63,6 +63,16 @@ pub trait Keyboard: Device {
         Ok(())
     }
 
+    /// Seed cached lighting state (zone colors, static color, brightness) without writing to hardware.
+    /// Used by keyboards whose brightness is encoded inside the color frame (such as the legacy Apex `0x1202`).
+    fn restore_cached_lighting(
+        &mut self,
+        _zone_colors: Option<&[Color]>,
+        _static_color: Option<Color>,
+        _brightness: u8,
+    ) {
+    }
+
     /// Apply the current RGB settings.
     async fn apply(&mut self) -> Result<()> {
         Ok(())

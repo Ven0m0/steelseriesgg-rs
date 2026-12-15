@@ -146,6 +146,9 @@ pub struct KeyboardState {
     pub effect: Effect,
     /// Current brightness (0-100).
     pub brightness: u8,
+    /// Last-set per-zone colors, when explicitly set via `ssgg rgb zones`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone_colors: Option<Vec<crate::rgb::Color>>,
 }
 
 impl Default for KeyboardState {
@@ -155,6 +158,7 @@ impl Default for KeyboardState {
                 color: crate::rgb::Color::WHITE,
             },
             brightness: 100,
+            zone_colors: None,
         }
     }
 }
@@ -549,13 +553,37 @@ impl DeviceStateStore {
         let state = states.entry(id).or_default();
 
         if let Some(ref mut keyboard) = state.keyboard {
-            if keyboard.effect == effect {
+            if keyboard.effect == effect && keyboard.zone_colors.is_none() {
                 return Ok(());
             }
             keyboard.effect = effect;
+            keyboard.zone_colors = None;
         } else {
             state.keyboard = Some(KeyboardState {
                 effect,
+                ..Default::default()
+            });
+        }
+
+        drop(states);
+        self.mark_dirty();
+        Ok(())
+    }
+
+    /// Update per-zone keyboard colors for a device.
+    pub fn update_keyboard_zone_colors(&self, id: DeviceId, zone_colors: Vec<crate::rgb::Color>) -> Result<()> {
+        let mut states = self.states.write();
+
+        let state = states.entry(id).or_default();
+
+        if let Some(ref mut keyboard) = state.keyboard {
+            if keyboard.zone_colors.as_ref() == Some(&zone_colors) {
+                return Ok(());
+            }
+            keyboard.zone_colors = Some(zone_colors);
+        } else {
+            state.keyboard = Some(KeyboardState {
+                zone_colors: Some(zone_colors),
                 ..Default::default()
             });
         }
@@ -699,6 +727,7 @@ mod tests {
                 color: crate::rgb::Color::WHITE,
             },
             brightness: 80,
+            zone_colors: None,
         };
 
         store.update_keyboard(device_id.clone(), keyboard_state.clone())?;
@@ -758,6 +787,7 @@ mod tests {
                     color: crate::rgb::Color::RED,
                 },
                 brightness: 100,
+                zone_colors: None,
             });
             true
         })?;
@@ -1017,6 +1047,7 @@ mod tests {
                 color: crate::rgb::Color::BLUE,
             },
             brightness: 40,
+            zone_colors: None,
         };
 
         let h_id = DeviceId {
