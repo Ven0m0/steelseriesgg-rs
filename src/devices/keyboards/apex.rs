@@ -213,12 +213,14 @@ crate::impl_keyboard_with_delegation!(Apex3, {
     }
 });
 
-/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`): five zones driven with GG's `led_color`
-/// (`00 08 <zone 1..=5> <r> <g> <b>`) and `global_brightness` (`00 05 00 <1..=8>`) in 33-byte output reports,
-/// from GG's decrypted device spec (`apex`, `docs/development/gg-keyboard-apis.md`), untested on hardware.
-/// Never sends APPLY: on this board `00 09 00` is `save_to_flash`.
+/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`): five zones driven with GG's `write_all_illumination`
+/// (`00 07 00 <R G B brightness(1..=8)> x5`) in 33-byte output reports, from GG's decrypted device spec
+/// (`apex`, `docs/development/gg-keyboard-apis.md`). Never sends APPLY: on this board `00 09 00` is
+/// `save_to_flash`.
 pub struct ApexLegacy {
     inner: GenericKeyboard,
+    zone_colors: [Color; Self::ZONE_COUNT],
+    brightness: u8,
 }
 
 impl ApexLegacy {
@@ -227,7 +229,11 @@ impl ApexLegacy {
 
     /// Create from a generic keyboard.
     pub fn new(keyboard: GenericKeyboard) -> Self {
-        Self { inner: keyboard }
+        Self {
+            inner: keyboard,
+            zone_colors: [Color::WHITE; Self::ZONE_COUNT],
+            brightness: 8,
+        }
     }
 
     /// Expand a slice of zone colours to the 5 zones, repeating the last colour (or black if empty).
@@ -280,27 +286,27 @@ crate::impl_keyboard_with_delegation!(ApexLegacy, {
     }
 
     async fn set_color(&mut self, color: Color) -> Result<()> {
-        for zone in 1..=(Self::ZONE_COUNT as u8) {
-            self.send(ApexLegacyCommand::ZoneColor { zone, color })?;
-        }
-        Ok(())
+        self.zone_colors = [color; Self::ZONE_COUNT];
+        self.send(ApexLegacyCommand::AllZones {
+            colors: self.zone_colors,
+            brightness: self.brightness,
+        })
     }
 
     async fn set_zone_colors(&mut self, colors: &[Color]) -> Result<()> {
-        let expanded = Self::expand_zone_colors(colors);
-        for (idx, color) in expanded.into_iter().enumerate() {
-            self.send(ApexLegacyCommand::ZoneColor {
-                zone: (idx + 1) as u8,
-                color,
-            })?;
-        }
-        Ok(())
+        self.zone_colors = Self::expand_zone_colors(colors);
+        self.send(ApexLegacyCommand::AllZones {
+            colors: self.zone_colors,
+            brightness: self.brightness,
+        })
     }
 
     async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
-        self.send(ApexLegacyCommand::Brightness(
-            ApexLegacyCommand::brightness_from_percent(brightness),
-        ))
+        self.brightness = ApexLegacyCommand::brightness_from_percent(brightness);
+        self.send(ApexLegacyCommand::AllZones {
+            colors: self.zone_colors,
+            brightness: self.brightness,
+        })
     }
 });
 

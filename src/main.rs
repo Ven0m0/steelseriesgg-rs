@@ -330,6 +330,18 @@ async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
             );
         }
 
+        RgbAction::Zones { colors } => {
+            let parsed: Vec<Color> = colors
+                .iter()
+                .map(|c| require_color(c))
+                .collect::<steelseries_gg::Result<Vec<_>>>()?;
+
+            println!("Setting {} zone color(s)", parsed.len());
+            keyboard.set_zone_colors(&parsed).await?;
+            keyboard.apply().await?;
+            println!("Done!");
+        }
+
         RgbAction::Brightness { level } => {
             let level = level.min(100);
             println!("Setting brightness to {}%", level);

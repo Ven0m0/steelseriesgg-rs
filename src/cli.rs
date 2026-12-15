@@ -672,6 +672,13 @@ pub(crate) enum RgbAction {
         color: String,
     },
 
+    /// Set per-zone colors (space-separated hex or color names, one per zone)
+    Zones {
+        /// Colors for zones 1..N (e.g., ff0000 00ff00 0000ff ffff00 ff00ff)
+        #[arg(required = true)]
+        colors: Vec<String>,
+    },
+
     /// Set brightness (0-100)
     Brightness {
         /// Brightness level
