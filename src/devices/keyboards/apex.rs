@@ -213,10 +213,11 @@ crate::impl_keyboard_with_delegation!(Apex3, {
     }
 });
 
-/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`): five zones driven with GG's `write_all_illumination`
-/// (`00 07 00 <R G B brightness(1..=8)> x5`) in 33-byte output reports, from GG's decrypted device spec
-/// (`apex`, `docs/development/gg-keyboard-apis.md`). Never sends APPLY: on this board `00 09 00` is
-/// `save_to_flash`.
+/// Legacy multi-zone Apex (`0x1202`): five zones driven with GG's `write_all_illumination`
+/// (`00 07 00 <R G B brightness(1..=8)> x5`) in 33-byte output reports on interface 0. Confirmed on `0x1202`
+/// (Linux, 2026-12-14) for solid colours, per-zone colours and brightness. The board has no lighting read-back and
+/// brightness travels in the colour frame, so the last colours are cached (and seeded from saved state by
+/// `restore_cached_lighting`). Never sends APPLY: on this board `00 09 00` is `save_to_flash`.
 pub struct ApexLegacy {
     inner: GenericKeyboard,
     zone_colors: [Color; Self::ZONE_COUNT],

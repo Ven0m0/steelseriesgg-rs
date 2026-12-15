@@ -307,13 +307,21 @@ size. ssgg sends a single solid colour to the M750 and has no M650 driver at all
 | `global_brightness` | `00 05 00 <level>` |
 | `polling_rate` | `00 04 00` |
 | `apex_mode` | `00 02 00` |
-| `write_all_illumination` | `00 07 00 <5 zone brightness>` |
+| `write_all_illumination` | `00 07 00 <5 zone brightness>` in the spec; on hardware `00 07 00 <R G B brightness 1..8> x5` (see below) |
 | `get_current_illumination_zones` | `00 17 00` |
 | `save_to_flash` | `00 09 00` |
 | `fw_update` | `SSFWLEGACY`, pid `0x1202`, bootloader pid `0x1203` |
 
 `apex-raw` (`0x1200`) is a subset with brightness on `00 05 01`; `apex-350` (`0x1206`) and `apex-300`
 (`0x1208`) include it, so they inherit the same opcodes.
+
+On hardware (`0x1202`, Linux, 2026-12-14; class `ApexLegacy`): interface 0 (`0xFFC0:0x01`) has a 32-byte output
+report (33 bytes with report id `00`, descriptor `95 20 91 02`). `write_all_illumination` carries four bytes per
+zone, `R G B brightness`, five times (`00 07 00 <R G B L> x5`, `L` = `1` off to `8` full); it set solid colours,
+five independent zones (1 main keys, 2 arrows / nav cluster / numpad / media keys, 3 Esc / F-row / M1-M12,
+4 L1-L4 / MX1-MX10, 5 logo) and brightness with no `apex_mode` (`00 02 00`) and no `save_to_flash`. Five `00 08`
+zone frames back to back stalled the board (`EPIPE`) on the 4th write, so `ssgg` sends only `00 07 00`.
+`00 05 00` was not tried.
 
 ### Holtek small boards
 

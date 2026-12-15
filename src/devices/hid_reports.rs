@@ -241,9 +241,9 @@ pub enum CommandCode {
     /// byte: the wire opcodes are `0x0A`/`0x0B` over the cable and `0x4A`/`0x4B` through the receiver (`4B` is the
     /// byte OpenRGB sent as its Gen 3 init, which no model sends any more). From the OpenGG fork (d31ce99d), untested.
     WirelessOled = 0xF1,
-    /// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`) lighting, see [`ApexLegacyCommand`]. A tag, never a wire
-    /// byte: the frames use `0x08` (per-zone colour) and `0x05` (global brightness). From GG's decrypted device spec,
-    /// untested on hardware.
+    /// Legacy multi-zone Apex (`0x1202`) lighting, see [`ApexLegacyCommand`]. A tag, never a wire byte: the frames
+    /// use `0x07` (all five zones with brightness), `0x08` (one zone's colour) and `0x05` (global brightness). The
+    /// `0x07` frame is confirmed on `0x1202` (Linux, 2026-12-14); `0x08` and `0x05` are `[EXPERIMENTAL]`.
     ApexLegacyLighting = 0xEF,
 }
 
@@ -725,20 +725,26 @@ impl HidCommand for Apex3Command {
     }
 }
 
-/// [EXPERIMENTAL] Report-ID byte plus the 32 data bytes of a legacy Apex (`0x1202`) output report
-/// (verified from the `0x1202` Interface 0 HID report descriptor: `95 20 91 02`).
+/// Report-ID byte plus the 32 data bytes of a legacy Apex (`0x1202`) output report (from the `0x1202`
+/// interface 0 HID report descriptor, `95 20 91 02`, read on Linux 2026-12-14).
 pub const APEX_LEGACY_REPORT_SIZE: usize = 33;
 
-/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`) lighting, 33-byte output reports, from GG's decrypted
-/// device spec (`apex`, `docs/development/gg-keyboard-apis.md`), untested on hardware. The spec's
-/// `save_to_flash` (`00 09 00`) is never sent automatically.
+/// Legacy multi-zone Apex (`0x1202`) lighting, 33-byte output reports, opcodes from GG's decrypted device spec
+/// (`apex`, `docs/development/gg-keyboard-apis.md`). The spec's `save_to_flash` (`00 09 00`) and driver mode
+/// (`00 02 00`) are never sent; the confirmed `AllZones` frame needs neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApexLegacyCommand {
-    /// `00 07 00 <R G B A> x5` (GG `write_all_illumination`): all five zones with brightness `1..=8` (`1` = off).
+    /// `00 07 00 <R G B brightness> x5` (GG `write_all_illumination`): all five zones with brightness `1..=8`
+    /// (`1` = off). Confirmed on `0x1202` (Linux, 2026-12-14): solid colours, five independent zone colours and
+    /// brightness 0-100% (levels 1-8) all showed on the board. The spec lists only the brightness bytes; the RGB
+    /// in front of each was found on hardware.
     AllZones { colors: [Color; 5], brightness: u8 },
-    /// `00 08 <zone 1..=5> <r> <g> <b>` (GG `led_color`, `z1_color`..`z5_color`).
+    /// [EXPERIMENTAL] `00 08 <zone 1..=5> <r> <g> <b>` (GG `led_color`, `z1_color`..`z5_color`). Not sent by the
+    /// driver: on `0x1202` (Linux, 2026-12-14) five of these back to back stalled the board (`EPIPE`) on the 4th
+    /// write.
     ZoneColor { zone: u8, color: Color },
-    /// `00 05 00 <1..=8>` (GG `global_brightness`, where 1 is off and 8 is maximum).
+    /// [EXPERIMENTAL] `00 05 00 <1..=8>` (GG `global_brightness`, where 1 is off and 8 is maximum). Not sent by the
+    /// driver (brightness travels in `AllZones`); untested on hardware.
     Brightness(u8),
 }
 
