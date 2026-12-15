@@ -734,6 +734,8 @@ pub const APEX_LEGACY_REPORT_SIZE: usize = 33;
 /// `save_to_flash` (`00 09 00`) is never sent automatically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApexLegacyCommand {
+    /// `00 07 00 <R G B A> x5` (GG `write_all_illumination`): all five zones with brightness `1..=8` (`1` = off).
+    AllZones { colors: [Color; 5], brightness: u8 },
     /// `00 08 <zone 1..=5> <r> <g> <b>` (GG `led_color`, `z1_color`..`z5_color`).
     ZoneColor { zone: u8, color: Color },
     /// `00 05 00 <1..=8>` (GG `global_brightness`, where 1 is off and 8 is maximum).
@@ -764,6 +766,12 @@ impl HidCommand for ApexLegacyCommand {
         let report = &mut buffer[..APEX_LEGACY_REPORT_SIZE];
         report.fill(0);
         match self {
+            Self::AllZones { colors, brightness } => {
+                report[1] = 0x07;
+                for (slot, color) in report[3..23].as_chunks_mut::<4>().0.iter_mut().zip(colors) {
+                    *slot = [color.r, color.g, color.b, *brightness];
+                }
+            }
             Self::ZoneColor { zone, color } => {
                 report[1] = 0x08;
                 report[2] = *zone;
@@ -781,11 +789,11 @@ impl HidCommand for ApexLegacyCommand {
 
     fn validate(&self) -> Result<()> {
         match self {
+            Self::AllZones { brightness, .. } | Self::Brightness(brightness) if !(1..=8).contains(brightness) => Err(
+                Error::InvalidConfig(format!("Legacy Apex brightness {brightness} out of range 1-8")),
+            ),
             Self::ZoneColor { zone, .. } if !(1..=5).contains(zone) => Err(Error::InvalidConfig(format!(
                 "Legacy Apex zone {zone} out of range 1-5"
-            ))),
-            Self::Brightness(level) if !(1..=8).contains(level) => Err(Error::InvalidConfig(format!(
-                "Legacy Apex brightness {level} out of range 1-8"
             ))),
             _ => Ok(()),
         }
@@ -793,6 +801,7 @@ impl HidCommand for ApexLegacyCommand {
 
     fn description(&self) -> String {
         match self {
+            Self::AllZones { brightness, .. } => format!("Legacy Apex five-zone colours (brightness {brightness})"),
             Self::ZoneColor { zone, .. } => format!("Legacy Apex zone {zone} colour"),
             Self::Brightness(level) => format!("Legacy Apex brightness {level}"),
         }
@@ -5714,6 +5723,21 @@ mod tests {
 
     #[test]
     fn apex_legacy_frames_follow_the_spec_layout() {
+        let all = keyboard_report(ApexLegacyCommand::AllZones {
+            colors: [
+                Color::new(1, 2, 3),
+                Color::new(4, 5, 6),
+                Color::new(7, 8, 9),
+                Color::new(10, 11, 12),
+                Color::new(0xAA, 0xBB, 0xCC),
+            ],
+            brightness: 6,
+        });
+        assert_eq!(all.len(), APEX_LEGACY_REPORT_SIZE);
+        assert_eq!(&all[..7], &[0x00, 0x07, 0x00, 1, 2, 3, 6]);
+        assert_eq!(&all[19..23], &[0xAA, 0xBB, 0xCC, 6]);
+        assert!(all[23..].iter().all(|&b| b == 0));
+
         let zone = keyboard_report(ApexLegacyCommand::ZoneColor {
             zone: 3,
             color: Color::new(0x11, 0x22, 0x33),
@@ -5758,6 +5782,14 @@ mod tests {
             ApexLegacyCommand::Brightness(9)
                 .serialize(&mut buffer, HidDeviceType::Keyboard)
                 .is_err()
+        );
+        assert!(
+            ApexLegacyCommand::AllZones {
+                colors: [Color::RED; 5],
+                brightness: 0,
+            }
+            .serialize(&mut buffer, HidDeviceType::Keyboard)
+            .is_err()
         );
     }
 
