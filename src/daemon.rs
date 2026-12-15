@@ -659,6 +659,7 @@ async fn load_default_profile(config: &Config, daemon_state: Arc<RwLock<DaemonSt
             let keyboard_state = KeyboardState {
                 effect: keyboard_profile.effect.clone(),
                 brightness: keyboard_profile.brightness,
+                zone_colors: None,
             };
 
             // Collect device info first to avoid borrow conflicts
@@ -1116,6 +1117,7 @@ async fn save_final_device_states(daemon_state: Arc<RwLock<DaemonState>>) {
                 device_state.keyboard = Some(KeyboardState {
                     effect: effect.clone(),
                     brightness,
+                    zone_colors: None,
                 });
                 changed = true;
             }

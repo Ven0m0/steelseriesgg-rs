@@ -308,6 +308,15 @@ crate::impl_keyboard_with_delegation!(ApexLegacy, {
             brightness: self.brightness,
         })
     }
+
+    fn restore_cached_lighting(&mut self, zone_colors: Option<&[Color]>, static_color: Option<Color>, brightness: u8) {
+        if let Some(colors) = zone_colors {
+            self.zone_colors = Self::expand_zone_colors(colors);
+        } else if let Some(color) = static_color {
+            self.zone_colors = [color; Self::ZONE_COUNT];
+        }
+        self.brightness = ApexLegacyCommand::brightness_from_percent(brightness);
+    }
 });
 
 /// Zone mapping for Apex keyboards.

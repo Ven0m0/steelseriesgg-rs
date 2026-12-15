@@ -313,6 +313,16 @@ async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
     // Initialize the device
     keyboard.initialize()?;
 
+    // Seed cached lighting state (zone colors / static color / brightness) from persisted state
+    // so keyboards whose brightness lives inside the color frame preserve colors across CLI calls.
+    if let Some(kb_state) = state_store.get(&device_id).and_then(|s| s.keyboard) {
+        let static_color = match kb_state.effect {
+            Effect::Static { color } => Some(color),
+            _ => None,
+        };
+        keyboard.restore_cached_lighting(kb_state.zone_colors.as_deref(), static_color, kb_state.brightness);
+    }
+
     match action {
         RgbAction::Color { color } => {
             let color = require_color(&color)?;
@@ -339,6 +349,7 @@ async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
             println!("Setting {} zone color(s)", parsed.len());
             keyboard.set_zone_colors(&parsed).await?;
             keyboard.apply().await?;
+            state_store.update_keyboard_zone_colors(device_id, parsed)?;
             println!("Done!");
         }
 
@@ -1137,6 +1148,7 @@ async fn cmd_profile(action: ProfileAction) -> Result<()> {
                             KeyboardState {
                                 effect: keyboard_profile.effect.clone(),
                                 brightness: keyboard_profile.brightness,
+                                zone_colors: None,
                             },
                         )?;
 
