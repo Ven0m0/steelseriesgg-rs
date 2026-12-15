@@ -202,8 +202,9 @@ Still open:
 - ~~Firmware probe~~ done 2026-10-25: `ApexProTkl2023` polls `90 00` once on `0x1614`/`0x1634`/`0x1620` and uses the
   Gen 3 init (and `0x40` on `0x1614`) from 1.19.7, as OpenRGB's `SendInitialization` does. Untested. Removed
   2026-12-11: each board now gets its GG-spec frame from OpenGG, with no probe and no `0x4B` init.
-- ~~Apex 3 (`0x161A`)~~ done 2026-10-25 from GG's spec (10 zones, not tri-zone): class `Apex3`. Old Apex (`0x1202`,
-  `0x1206`) read from the spec but not taken: GG switches it into driver mode around lighting (handoff R2).
+- ~~Apex 3 (`0x161A`)~~ done 2026-10-25 from GG's spec (10 zones, not tri-zone): class `Apex3`. Old Apex `0x1202`
+  done 2026-12-14: class `ApexLegacy`, `00 07 00` five-zone frame confirmed on hardware (Linux) with no driver mode
+  (handoff R2). `0x1206` and the other siblings still not taken.
 - Other headset families: 2026-10-25 the Arctis 7+, Nova 4, Nova 5 / Nova 3 Wireless and Nova Pro families were
   added from GG's specs (`headsets::nova7`); `GenericHeadset` stopped sending its guessed `06 xx` bytes.
 - Nova 7 Gen 2 (`0x227e`) Save `0x09` (Jaime `nova7_gen2.rs`): Save persists to the headset; not taken.
@@ -238,7 +239,7 @@ only per `.claude/rules/experimental-protocol.md`.
 The 2026-11-10 work order rebuilt what was still owed after the earlier work-order text was deleted. What the repo can still state:
 
 - **R1** (frames shifted one byte, `00 00 <cmd>`): fixed 2026-10-25 in the legacy keyboard output path, which now sends the report as built (`00 <cmd>`). Every hardware result collected through that path before the fix came from shifted frames.
-- **R2** (Old Apex `0x1202` / `0x1206` driver mode around lighting): read from GG's device specs, not taken; nothing in `ssgg` sends either frame.
+- **R2** (Old Apex `0x1202` / `0x1206` driver mode around lighting): read from GG's device specs, not taken; nothing in `ssgg` sends either frame. 2026-12-14: on `0x1202` (Linux) the `00 07 00` five-zone frame lit the board without driver mode, so `0x1202` is supported (class `ApexLegacy`); `0x1206` untested.
 - **H1/H2** (`ssgg actuation ...`): `set 0.1` confirmed on `0x1628` (Windows, fw 1.19.7) 2026-10-25. Open: every other distance, layer `02`, `set-key`, the `38 62` / `38 65` / `38 67` frames, Linux, and persistence across power cycles.
 - **R3-R5 and H3-H5**: the original text is gone and could not be recovered. They are named here as unrecoverable rather than guessed at.
 

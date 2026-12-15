@@ -444,8 +444,8 @@ pub mod product_ids {
     // Apex M750 (issue #276, lsusb name). [EXPERIMENTAL] solid-colour protocol from a community fork, see
     // keyboards::apex_m750.
     pub const APEX_M750: u16 = 0x0616;
-    // Legacy multi-zone Apex (0x1202). [EXPERIMENTAL] 5-zone lighting protocol from GG's decrypted device spec,
-    // see keyboards::apex::ApexLegacy.
+    // Legacy multi-zone Apex (0x1202). 5-zone lighting confirmed on hardware (Linux, 2026-12-14), see
+    // keyboards::apex::ApexLegacy.
     pub const APEX: u16 = 0x1202;
 
     // Headsets - Arctis Series
