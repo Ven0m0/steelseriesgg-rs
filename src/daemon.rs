@@ -1109,6 +1109,10 @@ async fn save_final_device_states(daemon_state: Arc<RwLock<DaemonState>>) {
 
             if let Some(ref mut k_state) = device_state.keyboard {
                 if k_state.brightness != brightness || &k_state.effect != effect {
+                    // Zone colours saved by `ssgg rgb zones` no longer describe the board once the effect changed.
+                    if &k_state.effect != effect {
+                        k_state.zone_colors = None;
+                    }
                     k_state.brightness = brightness;
                     k_state.effect = effect.clone();
                     changed = true;
