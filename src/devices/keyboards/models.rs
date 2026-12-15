@@ -25,6 +25,7 @@ use crate::devices::product_ids::*;
 /// `[EXPERIMENTAL]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyboardClass {
+    ApexLegacy,
     Apex3,
     Apex3Tkl,
     ApexProTkl2023,
@@ -278,6 +279,7 @@ const CABLE: ScreenFamily = ScreenFamily::Wireless {
 
 /// Every keyboard product ID ssgg knows. A PID missing here is not a keyboard to discovery.
 pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
+    model(APEX, "Apex", C::ApexLegacy, false, None).zones(5),
     model(APEX_PRO, "Apex Pro", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
     model(APEX_7, "Apex 7", C::Apex7, false, GEN1)
         .screen(GameSense, RowMajor)
@@ -418,6 +420,7 @@ mod tests {
             assert_eq!(m.can_set_all_zones_at_once, !wireless_2023.contains(&pid), "{pid:#06x}");
             assert_eq!(m.us_key_table_without_layout_query, minis.contains(&pid), "{pid:#06x}");
             let zones = match pid {
+                APEX => 5,
                 APEX_3 | APEX_150 => 10,
                 APEX_3_TKL => 8,
                 APEX_PRO_TKL_2023 | APEX_PRO_TKL_2023_WIRELESS | APEX_PRO_TKL_2023_WIRELESS_2 => 9,
@@ -433,10 +436,11 @@ mod tests {
         }
     }
 
-    /// The Apex 3 drivers size their colour frames with their own constants; they must match the table.
+    /// The Apex 3 and legacy Apex drivers size their colour frames with their own constants; they must match the table.
     #[test]
     fn the_apex_3_driver_zone_constants_match_the_table() {
-        use super::super::apex::{Apex3, Apex3Tkl};
+        use super::super::apex::{Apex3, Apex3Tkl, ApexLegacy};
+        assert_eq!(keyboard_model(APEX).map(|m| m.zone_count), Some(ApexLegacy::ZONE_COUNT));
         assert_eq!(keyboard_model(APEX_3).map(|m| m.zone_count), Some(Apex3::ZONE_COUNT));
         assert_eq!(keyboard_model(APEX_150).map(|m| m.zone_count), Some(Apex3::ZONE_COUNT));
         assert_eq!(

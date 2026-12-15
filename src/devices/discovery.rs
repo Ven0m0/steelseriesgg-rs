@@ -8,7 +8,7 @@ use tracing::{debug, info, warn};
 use super::headsets::nova7::{Nova7Headset, nova7_model};
 use super::headsets::{GenericHeadset, Headset};
 use super::hid_reports::ConnectionHealth;
-use super::keyboards::apex::{Apex3, Apex3Tkl};
+use super::keyboards::apex::{Apex3, Apex3Tkl, ApexLegacy};
 use super::keyboards::apex_m750::ApexM750;
 use super::keyboards::apex_pro_tkl_2023::ApexProTkl2023;
 pub use super::keyboards::models::KeyboardClass;
@@ -476,6 +476,7 @@ impl DeviceManager {
         // do beyond lighting - the on-board profile path is answered by the class, so the class a product
         // ID is built as is one decision, taken by [`keyboard_class`].
         match keyboard_class(info.product_id) {
+            KeyboardClass::ApexLegacy => Ok(Box::new(ApexLegacy::new(generic_keyboard))),
             KeyboardClass::Apex3 => Ok(Box::new(Apex3::new(generic_keyboard))),
             KeyboardClass::Apex3Tkl => Ok(Box::new(Apex3Tkl::new(generic_keyboard))),
             KeyboardClass::ApexProTkl2023 => Ok(Box::new(ApexProTkl2023::new(generic_keyboard))),
@@ -1393,6 +1394,22 @@ mod tests {
         assert_eq!(keyboard_class(APEX_3_TKL), KeyboardClass::Apex3Tkl);
         assert_eq!(keyboard_class(APEX_3), KeyboardClass::Apex3);
         assert_eq!(keyboard_class(APEX_PRO_TKL_2023), KeyboardClass::ApexProTkl2023);
+        assert_eq!(
+            keyboard_class(crate::devices::product_ids::APEX),
+            KeyboardClass::ApexLegacy
+        );
+    }
+
+    #[test]
+    fn apex_legacy_zone_expansion_fills_missing_zones_with_the_last_colour() {
+        use crate::devices::keyboards::apex::ApexLegacy;
+        use crate::rgb::Color;
+        let expanded = ApexLegacy::expand_zone_colors(&[Color::RED, Color::BLUE]);
+        assert_eq!(
+            expanded,
+            [Color::RED, Color::BLUE, Color::BLUE, Color::BLUE, Color::BLUE]
+        );
+        assert_eq!(ApexLegacy::expand_zone_colors(&[]), [Color::BLACK; 5]);
     }
 
     #[test]

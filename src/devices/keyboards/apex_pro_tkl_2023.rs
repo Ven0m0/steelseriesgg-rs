@@ -2479,6 +2479,7 @@ mod tests {
         const WIRED_2023: Frame = Some((D40, 645, 84));
         const MINI: Frame = Some((D40, 513, 61));
         let rows: &[(u16, K, &str, Frame)] = &[
+            (0x1202, K::ApexLegacy, "Apex", None),
             (0x1610, K::ApexProTkl2023, "Apex Pro", GEN1),
             (0x1612, K::Apex7, "Apex 7", GEN1),
             (0x1614, K::ApexProTkl2023, "Apex Pro TKL", GEN1),

@@ -295,6 +295,25 @@ impl ZoneFallback {
         self.mappings
             .insert(product_ids::APEX_PRO_TKL_2023_WIRELESS, apex_tkl_2023_wireless);
 
+        // Legacy multi-zone Apex (0x1202): 5 physical zones (South, East, North, West, Logo).
+        let mut apex_legacy = ZoneMapping::new(product_ids::APEX, "Apex".to_string());
+        apex_legacy.add_zone(ZonePosition::MainKeys, "Zone 1 (South / Main)".to_string(), true, 50);
+        apex_legacy.add_zone(ZonePosition::Numpad, "Zone 2 (East / Numpad)".to_string(), false, 17);
+        apex_legacy.add_zone(
+            ZonePosition::FunctionRow,
+            "Zone 3 (North / Function & Top Macro)".to_string(),
+            false,
+            24,
+        );
+        apex_legacy.add_zone(
+            ZonePosition::LeftModifiers,
+            "Zone 4 (West / Left Macro)".to_string(),
+            false,
+            10,
+        );
+        apex_legacy.add_zone(ZonePosition::Custom(5), "Zone 5 (Logo)".to_string(), false, 1);
+        self.mappings.insert(product_ids::APEX, apex_legacy);
+
         // Apex 3 (0x161A): 10 vertical column zones, left to right. [EXPERIMENTAL] layout from GG's lighting UI via
         // the zfzfh fork (2026-11-27); untested on hardware.
         let mut apex_3 = ZoneMapping::new(product_ids::APEX_3, "Apex 3".to_string());
@@ -699,6 +718,11 @@ mod tests {
             panic!("no Apex 3 TKL mapping");
         };
         assert!(!tkl.column_zones);
+        let Some(legacy) = fallback.get_mapping(product_ids::APEX) else {
+            panic!("no legacy Apex mapping");
+        };
+        assert_eq!(legacy.zone_count, 5);
+        assert!(!legacy.column_zones);
     }
 
     #[test]

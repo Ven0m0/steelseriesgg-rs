@@ -4,7 +4,8 @@ use super::models::keyboard_model;
 use super::{GenericKeyboard, Keyboard};
 use crate::Result;
 use crate::devices::hid_reports::{
-    APEX_3_REPORT_SIZE, Apex3Brightness, Apex3Command, Apex8ZoneBrightnessCommand, HidDeviceType, HidReportBuilder,
+    APEX_3_REPORT_SIZE, APEX_LEGACY_REPORT_SIZE, Apex3Brightness, Apex3Command, Apex8ZoneBrightnessCommand,
+    ApexLegacyCommand, HidDeviceType, HidReportBuilder,
 };
 use crate::devices::key_mapping::{KeyAddress, KeyId, KeyMapping};
 use crate::devices::zone_mapping::{ZoneEffect, ZoneMapping};
@@ -209,6 +210,97 @@ crate::impl_keyboard_with_delegation!(Apex3, {
     async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
         let opcode = keyboard_model(self.info().product_id).map_or(Apex3Brightness::Opcode0A, |m| m.apex_3_brightness);
         self.send(Apex3Command::Brightness(opcode, brightness.min(100)))
+    }
+});
+
+/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`): five zones driven with GG's `led_color`
+/// (`00 08 <zone 1..=5> <r> <g> <b>`) and `global_brightness` (`00 05 00 <1..=8>`) in 33-byte output reports,
+/// from GG's decrypted device spec (`apex`, `docs/development/gg-keyboard-apis.md`), untested on hardware.
+/// Never sends APPLY: on this board `00 09 00` is `save_to_flash`.
+pub struct ApexLegacy {
+    inner: GenericKeyboard,
+}
+
+impl ApexLegacy {
+    /// Zones of the legacy Apex (`z1_color` .. `z5_color`).
+    pub const ZONE_COUNT: usize = 5;
+
+    /// Create from a generic keyboard.
+    pub fn new(keyboard: GenericKeyboard) -> Self {
+        Self { inner: keyboard }
+    }
+
+    /// Expand a slice of zone colours to the 5 zones, repeating the last colour (or black if empty).
+    #[must_use]
+    pub fn expand_zone_colors(colors: &[Color]) -> [Color; Self::ZONE_COUNT] {
+        let last = colors.last().copied().unwrap_or(Color::BLACK);
+        std::array::from_fn(|i| colors.get(i).copied().unwrap_or(last))
+    }
+
+    fn send(&self, command: ApexLegacyCommand) -> Result<()> {
+        let mut buf = [0u8; APEX_LEGACY_REPORT_SIZE];
+        let size = HidReportBuilder::new(HidDeviceType::Keyboard).build_report(command, &mut buf)?;
+        self.inner.write_profile_packet(&buf[..size])
+    }
+}
+
+impl Device for ApexLegacy {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn device_type(&self) -> DeviceType {
+        self.inner.device_type()
+    }
+
+    fn initialize(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<()> {
+        self.inner.close()
+    }
+
+    fn is_connected(&self) -> bool {
+        self.inner.is_connected()
+    }
+
+    fn send_raw(&mut self, data: &[u8]) -> Result<()> {
+        self.inner.send_raw(data)
+    }
+
+    fn receive_raw(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.inner.receive_raw(buf)
+    }
+}
+
+crate::impl_keyboard_with_delegation!(ApexLegacy, {
+    async fn apply(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn set_color(&mut self, color: Color) -> Result<()> {
+        for zone in 1..=(Self::ZONE_COUNT as u8) {
+            self.send(ApexLegacyCommand::ZoneColor { zone, color })?;
+        }
+        Ok(())
+    }
+
+    async fn set_zone_colors(&mut self, colors: &[Color]) -> Result<()> {
+        let expanded = Self::expand_zone_colors(colors);
+        for (idx, color) in expanded.into_iter().enumerate() {
+            self.send(ApexLegacyCommand::ZoneColor {
+                zone: (idx + 1) as u8,
+                color,
+            })?;
+        }
+        Ok(())
+    }
+
+    async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
+        self.send(ApexLegacyCommand::Brightness(
+            ApexLegacyCommand::brightness_from_percent(brightness),
+        ))
     }
 });
 
