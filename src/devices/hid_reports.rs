@@ -241,6 +241,10 @@ pub enum CommandCode {
     /// byte: the wire opcodes are `0x0A`/`0x0B` over the cable and `0x4A`/`0x4B` through the receiver (`4B` is the
     /// byte OpenRGB sent as its Gen 3 init, which no model sends any more). From the OpenGG fork (d31ce99d), untested.
     WirelessOled = 0xF1,
+    /// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`) lighting, see [`ApexLegacyCommand`]. A tag, never a wire
+    /// byte: the frames use `0x08` (per-zone colour) and `0x05` (global brightness). From GG's decrypted device spec,
+    /// untested on hardware.
+    ApexLegacyLighting = 0xEF,
 }
 
 impl fmt::Display for CommandCode {
@@ -303,6 +307,7 @@ impl fmt::Display for CommandCode {
             CommandCode::GameSenseOled => write!(f, "GAMESENSE_OLED_EXPERIMENTAL"),
             CommandCode::ScreenRelease => write!(f, "SCREEN_RELEASE_EXPERIMENTAL"),
             CommandCode::WirelessOled => write!(f, "WIRELESS_OLED_EXPERIMENTAL"),
+            CommandCode::ApexLegacyLighting => write!(f, "APEX_LEGACY_LIGHTING_EXPERIMENTAL"),
         }
     }
 }
@@ -716,6 +721,80 @@ impl HidCommand for Apex3Command {
         match self {
             Self::Colors(_) => "Apex 3 ten-zone colours".to_string(),
             Self::Brightness(_, level) => format!("Apex 3 brightness {level}"),
+        }
+    }
+}
+
+/// [EXPERIMENTAL] Report-ID byte plus the 32 data bytes of a legacy Apex (`0x1202`) output report
+/// (verified from the `0x1202` Interface 0 HID report descriptor: `95 20 91 02`).
+pub const APEX_LEGACY_REPORT_SIZE: usize = 33;
+
+/// [EXPERIMENTAL] Legacy multi-zone Apex (`0x1202`) lighting, 33-byte output reports, from GG's decrypted
+/// device spec (`apex`, `docs/development/gg-keyboard-apis.md`), untested on hardware. The spec's
+/// `save_to_flash` (`00 09 00`) is never sent automatically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApexLegacyCommand {
+    /// `00 08 <zone 1..=5> <r> <g> <b>` (GG `led_color`, `z1_color`..`z5_color`).
+    ZoneColor { zone: u8, color: Color },
+    /// `00 05 00 <1..=8>` (GG `global_brightness`, where 1 is off and 8 is maximum).
+    Brightness(u8),
+}
+
+impl ApexLegacyCommand {
+    /// Map a 0–100% brightness value to the legacy Apex `1..=8` scale (`0%` → `1` off, `1..=100%` → `2..=8`).
+    #[must_use]
+    pub fn brightness_from_percent(percent: u8) -> u8 {
+        let clamped = percent.min(100);
+        if clamped == 0 {
+            1
+        } else {
+            2 + ((u16::from(clamped - 1) * 6 + 49) / 99) as u8
+        }
+    }
+}
+
+impl HidCommand for ApexLegacyCommand {
+    fn command_code(&self) -> CommandCode {
+        CommandCode::ApexLegacyLighting
+    }
+
+    fn serialize(&self, buffer: &mut [u8], _device_type: HidDeviceType) -> Result<usize> {
+        self.validate()?;
+        check_report_buffer(buffer, APEX_LEGACY_REPORT_SIZE)?;
+        let report = &mut buffer[..APEX_LEGACY_REPORT_SIZE];
+        report.fill(0);
+        match self {
+            Self::ZoneColor { zone, color } => {
+                report[1] = 0x08;
+                report[2] = *zone;
+                report[3] = color.r;
+                report[4] = color.g;
+                report[5] = color.b;
+            }
+            Self::Brightness(level) => {
+                report[1] = 0x05;
+                report[3] = *level;
+            }
+        }
+        Ok(APEX_LEGACY_REPORT_SIZE)
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::ZoneColor { zone, .. } if !(1..=5).contains(zone) => Err(Error::InvalidConfig(format!(
+                "Legacy Apex zone {zone} out of range 1-5"
+            ))),
+            Self::Brightness(level) if !(1..=8).contains(level) => Err(Error::InvalidConfig(format!(
+                "Legacy Apex brightness {level} out of range 1-8"
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    fn description(&self) -> String {
+        match self {
+            Self::ZoneColor { zone, .. } => format!("Legacy Apex zone {zone} colour"),
+            Self::Brightness(level) => format!("Legacy Apex brightness {level}"),
         }
     }
 }
@@ -5628,6 +5707,55 @@ mod tests {
         let mut buffer = [0u8; APEX_3_REPORT_SIZE];
         assert!(
             Apex3Command::Brightness(Apex3Brightness::Opcode05, 101)
+                .serialize(&mut buffer, HidDeviceType::Keyboard)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn apex_legacy_frames_follow_the_spec_layout() {
+        let zone = keyboard_report(ApexLegacyCommand::ZoneColor {
+            zone: 3,
+            color: Color::new(0x11, 0x22, 0x33),
+        });
+        assert_eq!(zone.len(), APEX_LEGACY_REPORT_SIZE);
+        assert_eq!(&zone[..6], &[0x00, 0x08, 0x03, 0x11, 0x22, 0x33]);
+        assert!(zone[6..].iter().all(|&b| b == 0));
+
+        let bright = keyboard_report(ApexLegacyCommand::Brightness(8));
+        assert_eq!(bright.len(), APEX_LEGACY_REPORT_SIZE);
+        assert_eq!(&bright[..4], &[0x00, 0x05, 0x00, 8]);
+        assert!(bright[4..].iter().all(|&b| b == 0));
+
+        assert_eq!(ApexLegacyCommand::brightness_from_percent(0), 1);
+        assert_eq!(ApexLegacyCommand::brightness_from_percent(1), 2);
+        assert_eq!(ApexLegacyCommand::brightness_from_percent(50), 5);
+        assert_eq!(ApexLegacyCommand::brightness_from_percent(100), 8);
+
+        let mut buffer = [0u8; APEX_LEGACY_REPORT_SIZE];
+        assert!(
+            ApexLegacyCommand::ZoneColor {
+                zone: 0,
+                color: Color::RED,
+            }
+            .serialize(&mut buffer, HidDeviceType::Keyboard)
+            .is_err()
+        );
+        assert!(
+            ApexLegacyCommand::ZoneColor {
+                zone: 6,
+                color: Color::RED,
+            }
+            .serialize(&mut buffer, HidDeviceType::Keyboard)
+            .is_err()
+        );
+        assert!(
+            ApexLegacyCommand::Brightness(0)
+                .serialize(&mut buffer, HidDeviceType::Keyboard)
+                .is_err()
+        );
+        assert!(
+            ApexLegacyCommand::Brightness(9)
                 .serialize(&mut buffer, HidDeviceType::Keyboard)
                 .is_err()
         );

@@ -17,6 +17,7 @@ SUBSYSTEM=="input", ATTRS{idVendor}=="1038", GROUP="input", MODE="0660"
 # ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", RUN+="/etc/udev/rules.d/steelseries-perms.py '%E{DEVNAME}'"
 
 # ── Apex Keyboards ──────────────────────────────────────────────
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1202", GROUP="input", MODE="0660"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1610", GROUP="input", MODE="0660"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1612", GROUP="input", MODE="0660"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1614", GROUP="input", MODE="0660"
