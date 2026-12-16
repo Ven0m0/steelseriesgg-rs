@@ -60,7 +60,7 @@ async-trait = "0.1.92"
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
 
 # Date/time for diagnostic timestamps
-chrono = { version = "0.4.45", features = ["serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }
 
 # CLI
 clap = { version = "4.6.10", features = ["derive"] }
@@ -83,7 +83,7 @@ parking_lot = "0.13.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "charset", "system-proxy"], optional = true }
 
 # Serialization
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
 # System information for diagnostics
@@ -93,13 +93,13 @@ tabled = "0.22.0"
 # Error handling
 thiserror = "2.0.21"
 # Async runtime - only include needed features to reduce binary size
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "signal", "fs"] }
+tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "macros", "signal", "fs"] }
 toml = "1.2.3"
 tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
 
 # Logging
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 # Window, webview (WebView2 / WebKitGTK) and tray of ssgg-gui (feature `desktop`). Pulls the gtk-rs 0.18 stack on Linux
 # (RUSTSEC-2024-0370 proc-macro-error, RUSTSEC-2024-0429 glib: unfixable here, desktop builds only). Tauri 2.13 sits
 # on the wry 0.58 / tao 0.38 this crate used directly before.
