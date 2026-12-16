@@ -1,2 +1,3 @@
 - [ ] implement the oled capabilities from 'https://github.com/Lampadina17/OpenGG", including the System Monitor
 - [ ] include msi, appimage and deb builds like how "https://github.com/Lampadina17/OpenGG" does it
+- [ ] avoid packaging individual linux binary in the releases since the zst packages cover that already
