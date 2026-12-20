@@ -36,7 +36,7 @@ env:
 jobs:
   linux:
     name: deb and AppImage
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: write
