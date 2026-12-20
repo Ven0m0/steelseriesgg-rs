@@ -247,7 +247,9 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     let hotplug_stop_tx = setup_hotplug_monitoring(&mut manager, daemon_state.clone()).await?;
 
     // Discover and open devices initially
-    initialize_devices(&manager, daemon_state.clone()).await;
+    if !initialize_devices(&manager, daemon_state.clone()).await {
+        tokio::spawn(retry_unopened_devices(daemon_state.clone()));
+    }
 
     // Start GameSense server in background if enabled
     start_gamesense_server(&config, daemon_state.clone());
@@ -499,7 +501,49 @@ async fn setup_hotplug_monitoring(
     manager.start_hotplug_monitoring().await
 }
 
-async fn initialize_devices(manager: &DeviceManager, daemon_state: Arc<RwLock<DaemonState>>) {
+/// At login the service can start before udev gives the session access to the hidraw nodes, so the first open
+/// fails with `Permission denied` and no hot-plug event follows (the device never went). Try again for a minute.
+async fn retry_unopened_devices(daemon_state: Arc<RwLock<DaemonState>>) {
+    const ATTEMPTS: u32 = 30;
+    for _ in 0..ATTEMPTS {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let manager = match tokio::task::spawn_blocking(DeviceManager::new).await {
+            Ok(Ok(manager)) => manager,
+            _ => continue,
+        };
+        let mut state = daemon_state.write().await;
+        let open: Vec<u16> = state
+            .keyboards
+            .values()
+            .map(|(_, _, info)| info.product_id)
+            .chain(state.headsets.values().map(|(_, info)| info.product_id))
+            .collect();
+        let mut missing = false;
+        for info in deduped_devices(&manager) {
+            if open.contains(&info.product_id) {
+                continue;
+            }
+            let fingerprint = DeviceFingerprint::from_device_info(info);
+            let before = state.device_count();
+            match state.handle_device_added(&manager, &fingerprint, info).await {
+                Ok(()) if state.device_count() > before => info!("Opened {} on a later attempt", info.name),
+                Ok(()) => {}
+                Err(e) => {
+                    debug!("Still cannot open {}: {e}", info.name);
+                    missing = true;
+                }
+            }
+        }
+        if !missing {
+            return;
+        }
+    }
+    warn!("Some devices could not be opened: check the udev rules (assets/) and the hidraw permissions");
+}
+
+/// Open the plugged devices; `false` when one of them could not be opened.
+async fn initialize_devices(manager: &DeviceManager, daemon_state: Arc<RwLock<DaemonState>>) -> bool {
+    let mut all_opened = true;
     // Deduplicated, not manager.devices(): the raw list has one entry per HID collection (up to
     // 10 for a single Apex Pro TKL 2023 on Windows), which would open the same physical control
     // endpoint multiple times and register that many independent RgbController/DeviceId entries.
@@ -512,12 +556,14 @@ async fn initialize_devices(manager: &DeviceManager, daemon_state: Arc<RwLock<Da
             let fingerprint = DeviceFingerprint::from_device_info(info);
             if let Err(e) = state.handle_device_added(manager, &fingerprint, info).await {
                 warn!("Failed to add initial device {}: {}", info.name, e);
+                all_opened = false;
             }
         }
         let device_count = state.device_count();
         let device_names = state.device_names();
         info!("Initialized {} device(s): {}", device_count, device_names.join(", "));
     }
+    all_opened
 }
 
 fn start_gamesense_server(config: &Config, daemon_state: Arc<RwLock<DaemonState>>) {
