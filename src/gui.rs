@@ -50,6 +50,7 @@ use crate::{Error, Result};
 
 mod autostart;
 mod keyboard;
+mod oled;
 #[cfg(windows)]
 mod registry;
 mod settings;
@@ -63,6 +64,7 @@ const SHELL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/shell.js"));
 const KEYBOARD_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/keyboard.js"));
 const DEVICES_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/devices.js"));
 const SETTINGS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/settings.js"));
+const OLED_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/oled.js"));
 const PRODUCTS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/products.generated.js"));
 const STYLE_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/style.css"));
 
@@ -506,6 +508,9 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/keyboard/actuation", post(keyboard::actuation))
         .route("/api/settings", get(settings::get).post(settings::post))
         .route("/api/settings/autostart", post(settings::set_autostart))
+        .route("/api/oled/show", post(oled::show))
+        .route("/api/oled/animation", post(oled::animation))
+        .route("/api/oled/reset", post(oled::reset))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))
@@ -590,6 +595,7 @@ async fn asset(State(state): State<Arc<GuiState>>, headers: HeaderMap, uri: Uri)
         "/keyboard.js" => (JS, KEYBOARD_JS),
         "/devices.js" => (JS, DEVICES_JS),
         "/settings.js" => (JS, SETTINGS_JS),
+        "/oled.js" => (JS, OLED_JS),
         "/products.generated.js" => (JS, PRODUCTS_JS),
         "/style.css" => ("text/css; charset=utf-8", STYLE_CSS),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -1325,6 +1331,7 @@ mod tests {
             "keyboard.js",
             "devices.js",
             "settings.js",
+            "oled.js",
             "control.js",
             "headset.js",
             "mouse.js",

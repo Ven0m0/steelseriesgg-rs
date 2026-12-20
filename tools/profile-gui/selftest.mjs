@@ -3275,6 +3275,28 @@ ok('with no device the Devices page says so and the chip reads no keyboard; a re
     && bad === false && failing.ids.status.textContent === 'failed: forbidden';
 });
 
+const oledSandbox = {};
+vm.runInNewContext(readGui('oled.js'), oledSandbox, { filename: 'oled.js' });
+const oledPage = oledSandbox.SsggOled;
+ok('an OLED frame is 640 bytes, row-major, MSB = leftmost pixel: white lights it, black leaves it dark', () => {
+  const white = oledPage.monoFrame(new Array(128 * 40).fill(255), 0, false);
+  const black = oledPage.monoFrame(new Array(128 * 40).fill(0), 0, true);
+  const dot = new Array(128 * 40).fill(0);
+  dot[128 + 9] = 255;
+  const one = oledPage.monoFrame(dot, 0, false);
+  return white.length === 640 && white.every((b) => b === 0xff) && black.every((b) => b === 0)
+    && one[16 + 1] === 0x40 && one.filter((b) => b !== 0).length === 1;
+});
+ok('dithering a mid grey lights about half the pixels; a hard threshold lights all or none', () => {
+  const grey = new Array(128 * 40).fill(128);
+  const lit = (frame) => frame.reduce((n, b) => n + b.toString(2).split('1').length - 1, 0);
+  const dithered = lit(oledPage.monoFrame(grey, 0, true));
+  return dithered > 2000 && dithered < 3200 && lit(oledPage.monoFrame(grey, 0, false)) === 5120;
+});
+ok('OLED files: only the five picture types, at most 10 MB; hex is two digits a byte', () => oledPage.fileProblem({ type: 'image/png', size: 10 }) === null
+  && oledPage.fileProblem({ type: 'image/svg+xml', size: 10 }) !== null && oledPage.fileProblem({ type: 'image/gif', size: 11 * 1024 * 1024 }) !== null
+  && oledPage.hexOf([0, 15, 255]) === '000fff' && oledPage.MAX_FRAMES === 600);
+
 const setSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
 vm.runInNewContext(readGui('settings.js'), setSandbox, { filename: 'settings.js' });
 const settingsPage = setSandbox.SsggSettings;

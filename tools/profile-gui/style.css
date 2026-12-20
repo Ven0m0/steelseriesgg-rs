@@ -721,3 +721,4 @@ main.with-left { grid-template-columns: minmax(240px, 0.8fr) minmax(560px, 1.9fr
 /* Legacy editor inside the Keyboard page. */
 #keyboardView { min-width: 0; }
 #keyboardView[hidden], #kbMount[hidden] { display: none; }
+.oled-preview { width: 512px; max-width: 100%; height: auto; image-rendering: pixelated; background: #000; border: 1px solid var(--line, #333); margin: 8px 0; }

@@ -60,7 +60,7 @@
   }
 
   // Every page the shell shows, with the title over it. Devices and Settings hide the sidebar, as OpenGG does.
-  const PAGES = { devicesView: 'Devices', boardView: 'Keyboard', lightingView: 'Lighting', headsetView: 'Headset', mouseView: 'Mouse', settingsView: 'Settings' };
+  const PAGES = { devicesView: 'Devices', boardView: 'Keyboard', lightingView: 'Lighting', headsetView: 'Headset', mouseView: 'Mouse', oledView: 'OLED', settingsView: 'Settings' };
   const NO_SIDEBAR = ['devicesView', 'settingsView'];
 
   // Show one page and mark its sidebar tab. `tabs` is the device nav; pages without a tab (Devices, Settings) clear it.

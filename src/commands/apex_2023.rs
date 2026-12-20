@@ -186,6 +186,7 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
             switch_secs,
             dry_run,
         } => return cmd_oled_monitor(manager, *interval, *page, *switch_secs, *dry_run).await,
+        OledAction::Play { file, dry_run } => return cmd_oled_play(manager, file.clone(), *dry_run).await,
     };
     let command = match (&bitmap, &action) {
         (Some(frame), OledAction::Show { onboard: true, .. }) => Apex2022DisplayCommand::OnboardImage(frame),
@@ -195,7 +196,8 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
     let (OledAction::Show { dry_run, .. }
     | OledAction::TestPattern { dry_run, .. }
     | OledAction::Reset { dry_run }
-    | OledAction::Monitor { dry_run, .. }) = action;
+    | OledAction::Monitor { dry_run, .. }
+    | OledAction::Play { dry_run, .. }) = action;
 
     if dry_run {
         let mut buf = vec![0u8; PROFILE_CHUNK_REPORT_SIZE];
@@ -286,6 +288,59 @@ async fn cmd_oled_monitor(
         }
     };
     // Hand the screen back even when a frame failed.
+    if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::OledReset) {
+        eprintln!("Could not hand the OLED back: {e}");
+    }
+    result
+}
+
+/// `[EXPERIMENTAL]` `ssgg oled play`: the frames of an animation file on the OLED, 100 ms each in a loop (a single
+/// frame is sent once), until Ctrl-C; then the OLED goes back to the firmware. Untested on hardware.
+async fn cmd_oled_play(manager: &DeviceManager, file: Option<std::path::PathBuf>, dry_run: bool) -> Result<()> {
+    let path = match file {
+        Some(path) => path,
+        None => steelseries_gg::config::Config::data_dir()
+            .map(|dir| dir.join(oled::ANIMATION_FILE))
+            .ok_or_else(|| Error::Other("no data directory".to_string()))?,
+    };
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| Error::Other(format!("read {}: {e}", path.display())))?;
+    let frames = oled::animation_frames(&bytes)?;
+    if dry_run {
+        println!(
+            "dry run, nothing sent: {} frame(s) in {}; the first:",
+            frames.len(),
+            path.display()
+        );
+        for row in oled::render_rows_ascii(&frames[0]) {
+            println!("{row}");
+        }
+        return Ok(());
+    }
+
+    let mut keyboard = open_oled_keyboard(manager, true)?;
+    if let [frame] = frames.as_slice() {
+        keyboard.send_display_command(Apex2022DisplayCommand::Oled(frame))?;
+        println!("Sent");
+        return Ok(());
+    }
+    println!("Playing {} frames on the OLED; Ctrl-C to stop", frames.len());
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    let mut ticks = tokio::time::interval(oled::ANIMATION_FRAME_INTERVAL);
+    let mut next = frames.iter().cycle();
+    let result = loop {
+        tokio::select! {
+            stopped = &mut ctrl_c => break stopped.map_err(Error::from),
+            _ = ticks.tick() => {
+                let Some(frame) = next.next() else { break Ok(()) };
+                if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::Oled(frame)) {
+                    break Err(e);
+                }
+            }
+        }
+    };
     if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::OledReset) {
         eprintln!("Could not hand the OLED back: {e}");
     }

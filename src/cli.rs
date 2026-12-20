@@ -741,6 +741,18 @@ pub(crate) enum OledAction {
         dry_run: bool,
     },
 
+    /// `[EXPERIMENTAL]` Play the picture or animation the editor's OLED page saved (`oled-animation.bin`): an
+    /// animation at 100 ms per frame in a loop until Ctrl-C, then the OLED goes back to the firmware. Untested on
+    /// hardware
+    Play {
+        /// Raw row-major frames back to back, 640 bytes each, 1 to 600 (default: the file in the data directory)
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Print the first frame as ASCII art and the frame count; no keyboard is opened
+        #[arg(long)]
+        dry_run: bool,
+    },
+
     /// `[EXPERIMENTAL]` Show CPU, GPU, memory and temperature pages on the OLED until Ctrl-C, then hand the OLED
     /// back. Untested on hardware: the OLED write is confirmed on the Apex Pro TKL 2023 (0x1628) only; GPU readings
     /// exist on Linux only and the CPU temperature is usually missing on Windows
