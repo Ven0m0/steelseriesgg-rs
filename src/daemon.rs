@@ -518,15 +518,11 @@ async fn retry_unopened_devices(daemon_state: Arc<RwLock<DaemonState>>) {
             _ => continue,
         };
         let mut state = daemon_state.write().await;
-        let open: Vec<u16> = state
-            .keyboards
-            .values()
-            .map(|(_, _, info)| info.product_id)
-            .chain(state.headsets.values().map(|(_, info)| info.product_id))
-            .collect();
         let mut missing = false;
         for info in deduped_devices(&manager) {
-            if open.contains(&info.product_id) {
+            // The same key `handle_device_added` files devices under, so a second board of one model is retried too.
+            let serial = info.serial_number.as_deref().unwrap_or("unknown");
+            if state.keyboards.contains_key(serial) || state.headsets.contains_key(serial) {
                 continue;
             }
             let fingerprint = DeviceFingerprint::from_device_info(info);

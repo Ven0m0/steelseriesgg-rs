@@ -152,10 +152,10 @@
           status('failed: OLED intervals are whole seconds from 1 to 3600', 'error');
           return;
         }
-        await save({
-          gamesense_port: value,
-          oled: { mode: oledMode.value, page: oledPage.value, interval_secs: interval, switch_secs: switchSecs },
-        });
+        // The mode only when it changed here: the OLED tab's Use as screen sets it on the server meanwhile.
+        const oled = { page: oledPage.value, interval_secs: interval, switch_secs: switchSecs };
+        if (oledMode.value !== (oledNow.mode || 'off')) oled.mode = oledMode.value;
+        await save({ gamesense_port: value, oled });
       });
       cards.push(el('section', { class: 'set-card' }, [
         el('h3', { text: 'Daemon' }),

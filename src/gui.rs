@@ -107,6 +107,8 @@ pub struct KeyboardHandle {
     name: String,
     /// Where the lighting calls keep what the board shows for the daemon, as `ssgg rgb` does; `None` keeps nothing.
     device_id: Option<DeviceId>,
+    /// The model has an OLED that `ssgg` can draw on (`KeyboardModel::screen`).
+    has_screen: bool,
     device: Mutex<Box<dyn Keyboard>>,
 }
 
@@ -396,6 +398,8 @@ pub fn open_first_keyboard(manager: &DeviceManager) -> Option<KeyboardHandle> {
     Some(KeyboardHandle {
         name: info.name.to_string(),
         device_id: Some(DeviceId::from(info)),
+        has_screen: crate::devices::keyboards::models::keyboard_model(info.product_id)
+            .is_some_and(|model| model.screen.is_some()),
         device: Mutex::new(device),
     })
 }
@@ -624,6 +628,7 @@ async fn status(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Respo
         "keyboard": state.keyboard.as_ref().map(|k| k.name.as_str()),
         "headset": state.headset.as_ref().map(|h| h.name.as_str()),
         "mouse": state.mouse.as_ref().map(|m| m.name.as_str()),
+        "oled_screen": state.keyboard.as_ref().is_some_and(|k| k.has_screen),
     }))
     .into_response()
 }
@@ -2089,6 +2094,7 @@ mod tests {
         let keyboard = KeyboardHandle {
             name: info.name.to_string(),
             device_id: None,
+            has_screen: false,
             device: Mutex::new(Box::new(DirectKeyboard(info, std::sync::Arc::clone(&log)))),
         };
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");

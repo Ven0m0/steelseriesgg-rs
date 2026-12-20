@@ -3367,7 +3367,7 @@ ok('the daemon port and OLED intervals are checked before anything is sent, then
   t.find('Save').click();
   await settle();
   return refused && badSwitch && t.field('setOledInterval').value === '1'
-    && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled: { mode: 'monitor', page: 'gpu', interval_secs: 1, switch_secs: 10 } })
+    && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled: { page: 'gpu', interval_secs: 1, switch_secs: 10, mode: 'monitor' } })
     && t.message() === 'Daemon settings apply on the next daemon start.';
 });
 ok('start at login is offered only where it is supported, and its switch posts the new state', async () => {
