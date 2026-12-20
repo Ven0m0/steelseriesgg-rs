@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.0](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.12...v0.3.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **release:** the release assets ssgg-linux-x86_64, ssgg-gui-linux-x86_64, ssgg-linux-x86_64-v3 and ssgg-gui-linux-x86_64-v3 are no longer published. Use the .pkg.tar.zst, the deb or the AppImage instead; each installs ssgg and ssgg-gui.
+
+### Added
+
+* **apex:** add [EXPERIMENTAL] legacy Apex (0x1202) 5-zone keyboard driver ([c75b4a5](https://github.com/Ven0m0/steelseriesgg-rs/commit/c75b4a53edd6b7afed4cd60d1f8e12bed9967e97))
+* **apex:** use single-packet 00 07 00 all-zones frame and add ssgg rgb zones CLI ([a5151ba](https://github.com/Ven0m0/steelseriesgg-rs/commit/a5151ba6e893bb8eb7e175c45032943cba0f3120))
+* **daemon:** retry devices that failed to open at start ([a16d24b](https://github.com/Ven0m0/steelseriesgg-rs/commit/a16d24b369c32657d913b5d9da977ddbbcad3be0))
+* **oled:** picture and GIF mode in the editor, the daemon and ssgg oled play ([4c58d4b](https://github.com/Ven0m0/steelseriesgg-rs/commit/4c58d4b3feb8e852f74c485eec1fc5a21c86e896))
+* **oled:** system monitor pages with GG icons, GPU readings and [oled] config ([a43dd37](https://github.com/Ven0m0/steelseriesgg-rs/commit/a43dd377e1dffc08061420d0f083dc3e473d98ad))
+* **release:** drop the plain Linux binaries from releases ([f116539](https://github.com/Ven0m0/steelseriesgg-rs/commit/f116539dc02604c01e63af02bb672138823e9d2c))
+* **release:** MSI, deb and AppImage installers of ssgg-gui with the ssgg CLI ([9a1e911](https://github.com/Ven0m0/steelseriesgg-rs/commit/9a1e9118aad919d5eba797b0cc36903d5899fac0))
+
+
+### Fixed
+
+* **apex:** 0x1202 brightness waits for a colour, rgb zones refuses a sixth colour ([4ba7bc8](https://github.com/Ven0m0/steelseriesgg-rs/commit/4ba7bc83d011945e21805a11764721d254952abe))
+* **apex:** preserve saved static/zone colors and brightness across CLI calls ([f4509c7](https://github.com/Ven0m0/steelseriesgg-rs/commit/f4509c70a88050ae648532caec0615afc9c5ad5a))
+* **daemon:** clear saved zone colours when the effect changes ([fed1689](https://github.com/Ven0m0/steelseriesgg-rs/commit/fed16893e432850891fd81c3198f4973eb556728))
+* **oled,daemon:** review findings on the OLED tab and the device retry ([1567f0b](https://github.com/Ven0m0/steelseriesgg-rs/commit/1567f0bf76d064e6475651dd0177b570e9b7ea04))
+* **release:** review findings on the installers, dev-tools and the docs ([dc97675](https://github.com/Ven0m0/steelseriesgg-rs/commit/dc9767523744c203d05675da855e18b0b304c4d9))
+
+
+### Changed
+
+* update dependency ubuntu to v26 ([51044fa](https://github.com/Ven0m0/steelseriesgg-rs/commit/51044faeca97a353aed6fa2e80bd3419f46a413b))
+
+
+### Documentation
+
+* **apex:** mark the 0x1202 00 07 00 five-zone frame confirmed (Linux, 2026-12-14) ([e1c7fbc](https://github.com/Ven0m0/steelseriesgg-rs/commit/e1c7fbc7a535bcd7a7dd49a502ddef9e5ba27880))
+
 ## [0.2.12](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.11...v0.2.12) (2026-12-13)
 
 
