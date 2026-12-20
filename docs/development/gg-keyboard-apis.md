@@ -366,7 +366,8 @@ update is out of scope for ssgg and stays that way until a hardware-confirmed se
 | Apex 3 `0x161A` | `0x0B`, `0x0A` only |
 | Apex 3 TKL `0x1622` | `0x21`, `0x22`; `0x23` is a placeholder with the wrong range |
 | Apex M750 `0x0616` | One solid colour through the `0x8E` size byte |
-| Apex M650 `0x0615`, legacy multi-zone, Holtek small boards, M800 | No driver |
+| Legacy Apex `0x1202` | `00 07 00` five zones with brightness (class `ApexLegacy`) |
+| Apex M650 `0x0615`, the other legacy multi-zone boards (`0x1200`-`0x120A`), Holtek small boards, M800 | No driver |
 
 ---
 

@@ -128,7 +128,8 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
       - name: Run tests
-        run: cargo test --locked
+        # dev-tools: the helper binaries also compile on Windows.
+        run: cargo test --locked --features dev-tools
 
   profile-gui:
     name: Profile GUI selftest

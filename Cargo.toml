@@ -59,13 +59,14 @@ required-features = ["desktop"]
 [features]
 default = []
 audio = ["dep:libpulse-binding"]
-sonar = ["dep:reqwest"]
+sonar = ["dep:reqwest", "dep:anyhow"]
 # Linux-only evdev key remapper (grab + uinput); independent of audio and sonar
 remap = ["dep:evdev", "rustix/event"]
 # Developer helper binaries in src/bin (actuation probe, key-mapping check, benchmarks); no extra dependency
-dev-tools = []
+dev-tools = ["dep:anyhow"]
 # Tauri shell around the profile editor (`ssgg-gui`): WebView2 on Windows, WebKitGTK (Wayland via GTK) on Linux, tray icon
 desktop = [
+    "dep:anyhow",
     "dep:tauri",
     "dep:tauri-build",
     "dep:tauri-plugin-single-instance",
@@ -79,7 +80,8 @@ desktop = [
 ]
 
 [dependencies]
-anyhow = "1.0.105"
+# Only the helper binaries and ssgg-gui use it (the library and ssgg have their own Error)
+anyhow = { version = "1.0.105", optional = true }
 async-trait = "0.1.92"
 # HTTP server for GameSense API
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
@@ -156,6 +158,7 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [dev-dependencies]
+anyhow = "1.0.105"
 tempfile = "3.27.0"
 
 # build.rs minifies the profile editor that `ssgg-gui` embeds. Exact pins: every oxc 0.x minor and lightningcss
@@ -164,7 +167,7 @@ tempfile = "3.27.0"
 # so desktop builds compile two oxc copies. Renovate bumps them together in one PR that never automerges
 # (renovate.json); fix build.rs on that PR until the CI desktop build is green.
 [build-dependencies]
-tauri-build = { version = "2", default-features = false, optional = true , features = [] }
+tauri-build = { version = "2", default-features = false, optional = true }
 lightningcss = { version = "=1.0.0-alpha.72", optional = true }
 minify-html = { version = "=0.18.1", optional = true }
 oxc_allocator = { version = "=0.158.0", optional = true }
