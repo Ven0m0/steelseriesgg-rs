@@ -4,13 +4,14 @@ use crate::cli::parse_zone_number;
 use crate::deduped_devices;
 
 use steelseries_gg::Result;
-use steelseries_gg::config::{Config, HeadsetConfig};
+use steelseries_gg::config::{Config, HeadsetConfig, OledConfig, OledMode};
 use steelseries_gg::device_state::{DeviceId, DeviceStateStore, KeyboardState};
 use steelseries_gg::devices::headsets::Headset;
 use steelseries_gg::devices::hid_reports::Apex2022DisplayCommand;
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
 use steelseries_gg::devices::keyboards::models::keyboard_model;
+use steelseries_gg::devices::keyboards::oled::OLED_FRAME_LEN;
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType,
     discovery::{DeviceFingerprint, HotPlugEvent, print_device_summary},
@@ -18,7 +19,7 @@ use steelseries_gg::devices::{
 use steelseries_gg::gamesense::GameSenseServer;
 use steelseries_gg::profiles::ProfileManager;
 use steelseries_gg::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController};
-use steelseries_gg::stats::{self, StatsCollector};
+use steelseries_gg::stats::{self, MonitorPage, StatsCollector};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -266,9 +267,17 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     let daemon_state_anim = daemon_state.clone();
     let animation_task = tokio::spawn(run_animation_loop(daemon_state_anim));
     let headset_task = tokio::spawn(run_headset_watch(daemon_state.clone()));
-    let oled_task = config
-        .oled_monitor
-        .then(|| tokio::spawn(run_oled_monitor(daemon_state.clone())));
+    let oled_task = match config.oled.mode {
+        OledMode::Off => None,
+        OledMode::Monitor => Some(tokio::spawn(run_oled_monitor(
+            daemon_state.clone(),
+            config.oled.clone(),
+        ))),
+        OledMode::Image => {
+            warn!("[oled] mode = \"image\" is not supported by this build; the OLED is left alone");
+            None
+        }
+    };
 
     // Set up graceful shutdown on SIGTERM (systemd stop) and SIGINT (Ctrl+C)
     wait_for_shutdown().await?;
@@ -1038,13 +1047,10 @@ async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
     }
 }
 
-/// How often `oled_monitor` redraws the screen.
-const OLED_MONITOR_INTERVAL: Duration = Duration::from_secs(1);
-
-/// `[EXPERIMENTAL]` Show CPU load, CPU temperature and memory on the OLED of every keyboard that has a screen
-/// (`oled_monitor = true` in the config). A failed write is logged once per keyboard and tried again next tick.
+/// `[EXPERIMENTAL]` Show the system monitor pages on the OLED of every keyboard that has a screen
+/// (`[oled] mode = "monitor"` in the config). A failed write is logged once per keyboard and tried again next tick.
 /// Untested on hardware.
-async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>) {
+async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>, oled: OledConfig) {
     let mut collector = match StatsCollector::new() {
         Ok(collector) => collector,
         Err(e) => {
@@ -1054,25 +1060,37 @@ async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>) {
     };
     // GG redraws the OLED at start-up and on every profile switch, so it fights the monitor.
     crate::warn_if_gg_engine_running();
-    let mut interval = tokio::time::interval(OLED_MONITOR_INTERVAL);
+    let mut interval = tokio::time::interval(Duration::from_secs(oled.interval_secs.max(1)));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let started = Instant::now();
     let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();
     loop {
         interval.tick().await;
-        let frame = stats::render(&collector.snapshot());
-        let mut state = daemon_state.write().await;
-        for (serial, (keyboard, _, info)) in state.keyboards.iter_mut() {
-            if keyboard_model(info.product_id).and_then(|model| model.screen).is_none() {
-                continue;
+        let page = MonitorPage::at(oled.page, started.elapsed().as_secs() / oled.switch_secs.max(1));
+        let snapshot = tokio::task::block_in_place(|| collector.snapshot());
+        send_oled_frame(&daemon_state, &stats::render(page, &snapshot), &mut failed).await;
+    }
+}
+
+/// Send one row-major frame to the OLED of every keyboard with a screen; a failed write is logged once per keyboard
+/// until it works again.
+async fn send_oled_frame(
+    daemon_state: &RwLock<DaemonState>,
+    frame: &[u8; OLED_FRAME_LEN],
+    failed: &mut std::collections::HashSet<String>,
+) {
+    let mut state = daemon_state.write().await;
+    for (serial, (keyboard, _, info)) in state.keyboards.iter_mut() {
+        if keyboard_model(info.product_id).and_then(|model| model.screen).is_none() {
+            continue;
+        }
+        match keyboard.send_display_command(Apex2022DisplayCommand::Oled(frame)) {
+            Ok(()) => {
+                failed.remove(serial);
             }
-            match keyboard.send_display_command(Apex2022DisplayCommand::Oled(&frame)) {
-                Ok(()) => {
-                    failed.remove(serial);
-                }
-                Err(e) => {
-                    if failed.insert(serial.clone()) {
-                        warn!("OLED monitor: could not write to {}: {}", info.name, e);
-                    }
+            Err(e) => {
+                if failed.insert(serial.clone()) {
+                    warn!("OLED: could not write to {}: {}", info.name, e);
                 }
             }
         }

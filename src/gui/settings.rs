@@ -1,5 +1,5 @@
-//! Settings page API: the version and paths, the daemon settings kept in `config.toml` (GameSense port, OLED
-//! monitor), the editor's look (`[gui]`) and autostart of `ssgg-gui`. Daemon settings take effect when the daemon
+//! Settings page API: the version and paths, the daemon settings kept in `config.toml` (GameSense port, `[oled]`),
+//! the editor's look (`[gui]`) and autostart of `ssgg-gui`. Daemon settings take effect when the daemon
 //! next starts; nothing here talks to a device.
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::{GuiState, authorized, autostart, error_response};
-use crate::config::{Config, Theme};
+use crate::config::{Config, OledMode, OledPage, Theme};
 
 const SOURCE: &str = "https://github.com/Ven0m0/steelseriesgg-rs";
 const NOTE: &str = "Daemon settings apply on the next daemon start.";
@@ -21,9 +21,28 @@ const NOTE: &str = "Daemon settings apply on the next daemon start.";
 pub(super) struct SettingsBody {
     /// Read wide so an out-of-range number answers 400 with a message, not a JSON rejection.
     gamesense_port: Option<i64>,
-    oled_monitor: Option<bool>,
+    oled: Option<OledBody>,
     theme: Option<String>,
     system_accent: Option<bool>,
+}
+
+/// `[oled]` fields, each optional.
+#[derive(Deserialize)]
+pub(super) struct OledBody {
+    mode: Option<String>,
+    page: Option<String>,
+    interval_secs: Option<i64>,
+    switch_secs: Option<i64>,
+}
+
+/// An OLED monitor interval: 1 to 3600 seconds.
+fn seconds(name: &str, value: Option<i64>) -> Result<Option<u64>, String> {
+    value
+        .map(|secs| match u64::try_from(secs) {
+            Ok(secs @ 1..=3600) => Ok(secs),
+            _ => Err(format!("{name} must be 1-3600 seconds, not {secs}")),
+        })
+        .transpose()
 }
 
 #[derive(Deserialize)]
@@ -45,12 +64,23 @@ fn apply(config: &mut Config, body: &SettingsBody) -> Result<(), String> {
         .as_deref()
         .map(|text| Theme::parse(text).ok_or_else(|| format!("theme must be auto, light or dark, not {text:?}")))
         .transpose()?;
+    let mut oled = config.oled.clone();
+    if let Some(body) = &body.oled {
+        if let Some(text) = body.mode.as_deref() {
+            oled.mode = OledMode::parse(text)
+                .ok_or_else(|| format!("OLED mode must be off, monitor or image, not {text:?}"))?;
+        }
+        if let Some(text) = body.page.as_deref() {
+            oled.page = OledPage::parse(text)
+                .ok_or_else(|| format!("OLED page must be auto, cpu, gpu, ram or temp, not {text:?}"))?;
+        }
+        oled.interval_secs = seconds("interval_secs", body.interval_secs)?.unwrap_or(oled.interval_secs);
+        oled.switch_secs = seconds("switch_secs", body.switch_secs)?.unwrap_or(oled.switch_secs);
+    }
     if let Some(port) = port {
         config.gamesense.port = port;
     }
-    if let Some(on) = body.oled_monitor {
-        config.oled_monitor = on;
-    }
+    config.oled = oled;
     if let Some(theme) = theme {
         config.gui.theme = theme;
     }
@@ -85,7 +115,12 @@ fn describe(config: &Config) -> serde_json::Value {
         "config_path": Config::config_path().map(|path| path.display().to_string()).unwrap_or_default(),
         "source": SOURCE,
         "gamesense_port": config.gamesense.port,
-        "oled_monitor": config.oled_monitor,
+        "oled": {
+            "mode": config.oled.mode.as_str(),
+            "page": config.oled.page.as_str(),
+            "interval_secs": config.oled.interval_secs,
+            "switch_secs": config.oled.switch_secs,
+        },
         "theme": config.gui.theme.as_str(),
         "system_accent": config.gui.system_accent,
         "accent": system_accent(),
@@ -165,13 +200,35 @@ mod tests {
         apply(&mut config, &body(r#"{"gamesense_port":4000,"theme":"dark"}"#)).unwrap();
         assert_eq!(config.gamesense.port, 4000);
         assert_eq!(config.gui.theme, Theme::Dark);
-        assert!(!config.oled_monitor);
+        assert_eq!(config.oled.mode, OledMode::Off);
         assert!(config.gui.system_accent);
 
-        apply(&mut config, &body(r#"{"oled_monitor":true,"system_accent":false}"#)).unwrap();
+        apply(
+            &mut config,
+            &body(r#"{"oled":{"mode":"monitor","page":"gpu","switch_secs":10},"system_accent":false}"#),
+        )
+        .unwrap();
         assert_eq!(config.gamesense.port, 4000);
-        assert!(config.oled_monitor);
+        assert_eq!(config.oled.mode, OledMode::Monitor);
+        assert_eq!(config.oled.page, OledPage::Gpu);
+        assert_eq!(config.oled.switch_secs, 10);
+        assert_eq!(config.oled.interval_secs, 1);
         assert!(!config.gui.system_accent);
+    }
+
+    #[test]
+    fn oled_values_must_be_known_and_in_range() {
+        for bad in [
+            r#"{"oled":{"mode":"on"}}"#,
+            r#"{"oled":{"page":"disk"}}"#,
+            r#"{"oled":{"interval_secs":0}}"#,
+            r#"{"oled":{"switch_secs":3601}}"#,
+            r#"{"oled":{"switch_secs":-5}}"#,
+        ] {
+            let mut config = Config::default();
+            assert!(apply(&mut config, &body(bad)).is_err(), "{bad}");
+            assert_eq!(config.oled, crate::config::OledConfig::default(), "{bad}");
+        }
     }
 
     #[test]
@@ -201,11 +258,11 @@ mod tests {
         let before = config.gamesense.port;
         apply(
             &mut config,
-            &body(r#"{"gamesense_port":5000,"oled_monitor":true,"theme":"neon"}"#),
+            &body(r#"{"gamesense_port":5000,"oled":{"mode":"monitor"},"theme":"neon"}"#),
         )
         .unwrap_err();
         assert_eq!(config.gamesense.port, before);
-        assert!(!config.oled_monitor);
+        assert_eq!(config.oled.mode, OledMode::Off);
     }
 
     #[test]

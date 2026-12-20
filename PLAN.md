@@ -217,6 +217,9 @@ Still open:
   on a `0x1640`. `sysinfo` read CPU load as 0 on the Windows 11 dev machine (its performance counters are broken
   there), so the load needs a Linux check too; the Windows CPU temperature is usually absent. Not ported: OpenGG's
   Windows helper (.NET hosting of LibreHardwareMonitor, PawnIO driver, UAC).
+- OLED monitor parity (2026-12-20, OpenGG `src/stats/gpu.rs`, `src/screen/icons.rs`): CPU / GPU / RAM / TEMP pages
+  with GG's icons 27/28/29/43, `[oled]` config (`mode`, `page`, `interval_secs`, `switch_secs`; `oled_monitor = true`
+  migrates), Linux GPU via `nvidia-smi` or DRM sysfs. Untested: GPU readings (no Linux box), any page on hardware.
 - Skipped on purpose: Sarhan engine/control API (`src/engine`, good token and Host-check design to copy), PipeWire
   mixer, rebranding; Jaime Electron app, native PipeWire RPC service (unconditional `pipewire`/`libspa`
   deps), Snap/.deb, `apex_gen3.rs` (duplicates `0x1642`), branding.

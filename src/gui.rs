@@ -1,5 +1,5 @@
 //! The server behind `ssgg-gui`: the profile editor in `tools/profile-gui` and the loopback API its pages call (lighting, keyboard,
-//! headset, mouse, CLI, settings). `POST /api/settings` writes `[gui]`, the GameSense port and `oled_monitor` to
+//! headset, mouse, CLI, settings). `POST /api/settings` writes `[gui]`, the GameSense port and `[oled]` to
 //! `config.toml`. Animated effects stream from this process until the next lighting call, and every lighting change is kept in
 //! the device state store, where the daemon restores it, as `ssgg rgb` does.
 //!

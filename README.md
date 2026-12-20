@@ -290,14 +290,25 @@ ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
 
 ### OLED system monitor (EXPERIMENTAL)
 
-Show CPU load, CPU temperature and memory on the OLED of a keyboard with a screen. Untested on hardware. The
-temperature needs a CPU sensor (Linux `coretemp`, `k10temp`, ...); without one it shows `--C`.
+Four pages on the OLED of a keyboard with a screen, each with GG's icon: CPU (load, clock), GPU (load, clock or
+video memory), RAM (percent, used/total GB) and TEMP (CPU and GPU). Untested on hardware. GPU readings come from
+`nvidia-smi` or the amdgpu / xe DRM sysfs nodes and exist on Linux only; the CPU temperature needs a CPU sensor (Linux
+`coretemp`, `k10temp`, ...). A missing value shows as `N/A`.
 ```bash
-ssgg oled monitor --dry-run     # print one frame as text and the readings, send nothing
-ssgg oled monitor --interval 2  # until Ctrl-C, then the OLED goes back to the firmware
+ssgg oled monitor --dry-run                  # print the pages as text and the readings, send nothing
+ssgg oled monitor --page auto --switch 5     # each page for 5 s, until Ctrl-C; then the OLED goes back to the firmware
+ssgg oled monitor --page gpu --interval 2    # one page, a frame every 2 s
 ```
-The daemon does the same for every keyboard with a screen when `config.toml` has `oled_monitor = true`. The labels stay
-lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
+The daemon does the same for every keyboard with a screen with this in `config.toml` (`oled_monitor = true` from
+older versions still works and means `mode = "monitor"`):
+```toml
+[oled]
+mode = "monitor"   # off | monitor | image
+page = "auto"      # auto | cpu | gpu | ram | temp
+interval_secs = 1
+switch_secs = 5
+```
+The labels stay lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
 
 ### Audio mixer (feature `audio`)
 
