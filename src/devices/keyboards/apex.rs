@@ -220,7 +220,8 @@ crate::impl_keyboard_with_delegation!(Apex3, {
 /// `restore_cached_lighting`). Never sends APPLY: on this board `00 09 00` is `save_to_flash`.
 pub struct ApexLegacy {
     inner: GenericKeyboard,
-    zone_colors: [Color; Self::ZONE_COUNT],
+    /// `None` until a colour is set or restored: with no read-back there is nothing to dim before that.
+    zone_colors: Option<[Color; Self::ZONE_COUNT]>,
     brightness: u8,
 }
 
@@ -232,16 +233,33 @@ impl ApexLegacy {
     pub fn new(keyboard: GenericKeyboard) -> Self {
         Self {
             inner: keyboard,
-            zone_colors: [Color::WHITE; Self::ZONE_COUNT],
+            zone_colors: None,
             brightness: 8,
         }
     }
 
     /// Expand a slice of zone colours to the 5 zones, repeating the last colour (or black if empty).
-    #[must_use]
-    pub fn expand_zone_colors(colors: &[Color]) -> [Color; Self::ZONE_COUNT] {
+    ///
+    /// # Errors
+    /// More than 5 colours: the board has no zone for the rest.
+    pub fn expand_zone_colors(colors: &[Color]) -> Result<[Color; Self::ZONE_COUNT]> {
+        if colors.len() > Self::ZONE_COUNT {
+            return Err(crate::Error::InvalidConfig(format!(
+                "this keyboard has {} zones, got {} colours",
+                Self::ZONE_COUNT,
+                colors.len()
+            )));
+        }
         let last = colors.last().copied().unwrap_or(Color::BLACK);
-        std::array::from_fn(|i| colors.get(i).copied().unwrap_or(last))
+        Ok(std::array::from_fn(|i| colors.get(i).copied().unwrap_or(last)))
+    }
+
+    fn send_zones(&mut self, colors: [Color; Self::ZONE_COUNT]) -> Result<()> {
+        self.zone_colors = Some(colors);
+        self.send(ApexLegacyCommand::AllZones {
+            colors,
+            brightness: self.brightness,
+        })
     }
 
     fn send(&self, command: ApexLegacyCommand) -> Result<()> {
@@ -287,34 +305,29 @@ crate::impl_keyboard_with_delegation!(ApexLegacy, {
     }
 
     async fn set_color(&mut self, color: Color) -> Result<()> {
-        self.zone_colors = [color; Self::ZONE_COUNT];
-        self.send(ApexLegacyCommand::AllZones {
-            colors: self.zone_colors,
-            brightness: self.brightness,
-        })
+        self.send_zones([color; Self::ZONE_COUNT])
     }
 
     async fn set_zone_colors(&mut self, colors: &[Color]) -> Result<()> {
-        self.zone_colors = Self::expand_zone_colors(colors);
-        self.send(ApexLegacyCommand::AllZones {
-            colors: self.zone_colors,
-            brightness: self.brightness,
-        })
+        let colors = Self::expand_zone_colors(colors)?;
+        self.send_zones(colors)
     }
 
     async fn set_brightness(&mut self, brightness: u8) -> Result<()> {
         self.brightness = ApexLegacyCommand::brightness_from_percent(brightness);
-        self.send(ApexLegacyCommand::AllZones {
-            colors: self.zone_colors,
-            brightness: self.brightness,
-        })
+        // Brightness travels in the colour frame; sending one now would invent a colour.
+        let Some(colors) = self.zone_colors else {
+            tracing::warn!("No colour set yet; the brightness applies to the next colour");
+            return Ok(());
+        };
+        self.send_zones(colors)
     }
 
     fn restore_cached_lighting(&mut self, zone_colors: Option<&[Color]>, static_color: Option<Color>, brightness: u8) {
-        if let Some(colors) = zone_colors {
-            self.zone_colors = Self::expand_zone_colors(colors);
+        if let Some(colors) = zone_colors.and_then(|c| Self::expand_zone_colors(c).ok()) {
+            self.zone_colors = Some(colors);
         } else if let Some(color) = static_color {
-            self.zone_colors = [color; Self::ZONE_COUNT];
+            self.zone_colors = Some([color; Self::ZONE_COUNT]);
         }
         self.brightness = ApexLegacyCommand::brightness_from_percent(brightness);
     }

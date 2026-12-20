@@ -1404,12 +1404,19 @@ mod tests {
     fn apex_legacy_zone_expansion_fills_missing_zones_with_the_last_colour() {
         use crate::devices::keyboards::apex::ApexLegacy;
         use crate::rgb::Color;
-        let expanded = ApexLegacy::expand_zone_colors(&[Color::RED, Color::BLUE]);
+        let expanded = ApexLegacy::expand_zone_colors(&[Color::RED, Color::BLUE]).unwrap();
         assert_eq!(
             expanded,
             [Color::RED, Color::BLUE, Color::BLUE, Color::BLUE, Color::BLUE]
         );
-        assert_eq!(ApexLegacy::expand_zone_colors(&[]), [Color::BLACK; 5]);
+        assert_eq!(ApexLegacy::expand_zone_colors(&[]).unwrap(), [Color::BLACK; 5]);
+    }
+
+    #[test]
+    fn apex_legacy_zone_expansion_rejects_a_sixth_colour() {
+        use crate::devices::keyboards::apex::ApexLegacy;
+        use crate::rgb::Color;
+        assert!(ApexLegacy::expand_zone_colors(&[Color::RED; 6]).is_err());
     }
 
     #[test]
