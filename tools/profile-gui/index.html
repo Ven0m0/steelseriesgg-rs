@@ -16,6 +16,7 @@
 <script src="mouse.js" defer></script>
 <script src="devices.js" defer></script>
 <script src="settings.js" defer></script>
+<script src="oled.js" defer></script>
 </head>
 <body>
 <aside class="sidebar">
@@ -28,6 +29,7 @@
     <button type="button" class="btn seg" data-view="lightingView" aria-pressed="false" hidden>Lighting</button>
     <button type="button" class="btn seg" data-view="headsetView" aria-pressed="false" hidden>Headset</button>
     <button type="button" class="btn seg" data-view="mouseView" aria-pressed="false" hidden>Mouse</button>
+    <button type="button" class="btn seg" data-view="oledView" aria-pressed="false" hidden>OLED</button>
   </nav>
   <div class="side-bottom">
     <span id="deviceChip" class="device-chip">no keyboard</span>
@@ -107,6 +109,7 @@
   <section id="lightingView" class="page headset-view lighting-view" hidden></section>
   <section id="headsetView" class="page headset-view" hidden></section>
   <section id="mouseView" class="page headset-view" hidden></section>
+  <section id="oledView" class="page headset-view" hidden></section>
   <section id="settingsView" class="page" hidden></section>
 </div>
 <footer id="status" class="statusbar" role="status" aria-live="polite"></footer>

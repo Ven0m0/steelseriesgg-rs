@@ -29,6 +29,25 @@ pub fn frame_from_file(bytes: &[u8]) -> Result<[u8; OLED_FRAME_LEN]> {
     parse_pbm(bytes)
 }
 
+/// Most frames an OLED animation may hold: one minute at [`ANIMATION_FRAME_INTERVAL`], as in the OpenGG fork.
+pub const MAX_ANIMATION_FRAMES: usize = 600;
+/// Time each frame of an animation stays on screen.
+pub const ANIMATION_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+/// File in `Config::data_dir()` holding the picture or animation the editor saved: row-major frames back to back.
+pub const ANIMATION_FILE: &str = "oled-animation.bin";
+
+/// The frames of an animation file: 1 to [`MAX_ANIMATION_FRAMES`] whole row-major frames.
+pub fn animation_frames(bytes: &[u8]) -> Result<Vec<[u8; OLED_FRAME_LEN]>> {
+    let (frames, rest) = bytes.as_chunks::<OLED_FRAME_LEN>();
+    if !rest.is_empty() || frames.is_empty() || frames.len() > MAX_ANIMATION_FRAMES {
+        return Err(Error::InvalidConfig(format!(
+            "OLED animation: {} bytes is not 1 to {MAX_ANIMATION_FRAMES} frames of {OLED_FRAME_LEN} bytes",
+            bytes.len()
+        )));
+    }
+    Ok(frames.to_vec())
+}
+
 /// Draw `text` into a row-major frame with its top-left corner at pixel (`x`, `y`), in the 8x16 Unifont glyphs of
 /// [`oled_font`](super::oled_font). Pixels are set, never cleared. Anything past the 128x40 frame is clipped and a
 /// character outside space..tilde is drawn as `?`.
@@ -151,6 +170,15 @@ pub fn parse_pbm(bytes: &[u8]) -> Result<[u8; OLED_FRAME_LEN]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animation_files_hold_whole_frames_up_to_the_limit() {
+        assert_eq!(animation_frames(&[0u8; OLED_FRAME_LEN * 3]).unwrap().len(), 3);
+        assert!(animation_frames(&[]).is_err());
+        assert!(animation_frames(&[0u8; OLED_FRAME_LEN + 1]).is_err());
+        assert!(animation_frames(&vec![0u8; OLED_FRAME_LEN * (MAX_ANIMATION_FRAMES + 1)]).is_err());
+        assert!(animation_frames(&vec![0u8; OLED_FRAME_LEN * MAX_ANIMATION_FRAMES]).is_ok());
+    }
 
     /// Raster with pixels (0,0), (9,0) and (127,39) lit.
     fn three_pixels() -> [u8; OLED_FRAME_LEN] {

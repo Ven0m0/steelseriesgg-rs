@@ -11,7 +11,7 @@ use steelseries_gg::devices::hid_reports::Apex2022DisplayCommand;
 use steelseries_gg::devices::keyboards::Keyboard;
 use steelseries_gg::devices::keyboards::model_caps::model_caps;
 use steelseries_gg::devices::keyboards::models::keyboard_model;
-use steelseries_gg::devices::keyboards::oled::OLED_FRAME_LEN;
+use steelseries_gg::devices::keyboards::oled::{self, OLED_FRAME_LEN};
 use steelseries_gg::devices::{
     DeviceInfo, DeviceManager, DeviceType,
     discovery::{DeviceFingerprint, HotPlugEvent, print_device_summary},
@@ -273,10 +273,7 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
             daemon_state.clone(),
             config.oled.clone(),
         ))),
-        OledMode::Image => {
-            warn!("[oled] mode = \"image\" is not supported by this build; the OLED is left alone");
-            None
-        }
+        OledMode::Image => Some(tokio::spawn(run_oled_image(daemon_state.clone()))),
     };
 
     // Set up graceful shutdown on SIGTERM (systemd stop) and SIGINT (Ctrl+C)
@@ -1072,6 +1069,45 @@ async fn run_oled_monitor(daemon_state: Arc<RwLock<DaemonState>>, oled: OledConf
     }
 }
 
+/// How often a still picture is sent again, so it comes back after the firmware or GG drew over it.
+const OLED_STILL_REFRESH: Duration = Duration::from_secs(5);
+
+/// `[EXPERIMENTAL]` Play the picture or animation the editor saved (`oled-animation.bin`, `[oled] mode = "image"`)
+/// on the OLED of every keyboard with a screen: an animation at 100 ms per frame in a loop, a still picture again
+/// every 5 s. Untested on hardware.
+async fn run_oled_image(daemon_state: Arc<RwLock<DaemonState>>) {
+    let Some(path) = Config::data_dir().map(|dir| dir.join(oled::ANIMATION_FILE)) else {
+        warn!("OLED image: no data directory");
+        return;
+    };
+    let frames = match tokio::fs::read(&path).await {
+        Ok(bytes) => match oled::animation_frames(&bytes) {
+            Ok(frames) => frames,
+            Err(e) => {
+                warn!("OLED image not shown: {}: {e}", path.display());
+                return;
+            }
+        },
+        Err(e) => {
+            warn!("OLED image not shown: {}: {e}", path.display());
+            return;
+        }
+    };
+    crate::warn_if_gg_engine_running();
+    let pause = if frames.len() == 1 {
+        OLED_STILL_REFRESH
+    } else {
+        oled::ANIMATION_FRAME_INTERVAL
+    };
+    let mut interval = tokio::time::interval(pause);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for frame in frames.iter().cycle() {
+        interval.tick().await;
+        send_oled_frame(&daemon_state, frame, &mut failed).await;
+    }
+}
+
 /// Send one row-major frame to the OLED of every keyboard with a screen; a failed write is logged once per keyboard
 /// until it works again.
 async fn send_oled_frame(
@@ -1097,7 +1133,7 @@ async fn send_oled_frame(
     }
 }
 
-/// Hand the OLED of every keyboard with a screen back to its firmware, after `run_oled_monitor` stopped.
+/// Hand the OLED of every keyboard with a screen back to its firmware, after the OLED task stopped.
 async fn reset_oled(daemon_state: &RwLock<DaemonState>) {
     let mut state = daemon_state.write().await;
     for (keyboard, _, info) in state.keyboards.values_mut() {

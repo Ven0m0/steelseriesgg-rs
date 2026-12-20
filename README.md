@@ -310,6 +310,19 @@ switch_secs = 5
 ```
 The labels stay lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
 
+### OLED picture or animation (EXPERIMENTAL)
+
+The OLED tab of `ssgg-gui` turns a PNG, JPEG, WebP, BMP or GIF (up to 10 MB, 20 megapixels, 600 GIF frames) into
+128x40 one-bit frames, with a contrast slider and dithering. **Show now** sends the frame to the keyboard,
+**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so the
+daemon plays them from its next start (100 ms per frame, a still picture is resent every 5 s). Without the daemon:
+```bash
+ssgg oled play             # the saved file, until Ctrl-C
+ssgg oled play --file my.bin --dry-run
+```
+GIF frames need a webview with `ImageDecoder` (WebView2, Chromium); elsewhere only the first frame is used. Untested on
+hardware.
+
 ### Audio mixer (feature `audio`)
 
 View audio status:
