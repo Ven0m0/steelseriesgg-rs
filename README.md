@@ -119,7 +119,7 @@ They hold the windowed editor `ssgg-gui` with the `ssgg` CLI next to it.
   `assets/70-steelseries.rules` by hand (see [Device permissions](#device-permissions-udev)), or no device opens.
 - **MSI** (Windows 10/11): installs `ssgg-gui.exe` and `ssgg.exe` side by side and downloads WebView2 if it is missing.
 
-Build them yourself with `scripts/package.sh` (deb, AppImage) or `scripts/package.ps1` (MSI); both need tauri-cli 2.
+Build them yourself with `scripts/package.sh` (deb, AppImage) or `scripts/package.ps1` (MSI); both need tauri-cli 2 (2.13.1 in CI).
 
 ### Build from source
 
@@ -309,7 +309,7 @@ ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
 
 Four pages on the OLED of a keyboard with a screen, each with GG's icon: CPU (load, clock), GPU (load, clock or
 video memory), RAM (percent, used/total GB) and TEMP (CPU and GPU). Untested on hardware. GPU readings come from
-`nvidia-smi` or the amdgpu / xe DRM sysfs nodes and exist on Linux only; the CPU temperature needs a CPU sensor (Linux
+`nvidia-smi` or the amdgpu / i915 / xe DRM sysfs nodes and exist on Linux only; the CPU temperature needs a CPU sensor (Linux
 `coretemp`, `k10temp`, ...). A missing value shows as `N/A`.
 ```bash
 ssgg oled monitor --dry-run                  # print the pages as text and the readings, send nothing
@@ -485,8 +485,10 @@ debug = false
 - `audio` - Enable audio mixer with PulseAudio/PipeWire support
 - `sonar` - Enable SteelSeries Sonar API integration
 - `remap` - Enable the evdev key remapper (`ssgg remap run`, Linux only, experimental)
+- `desktop` - Build `ssgg-gui`, the Tauri window around the profile editor
+- `dev-tools` - Build the developer helper binaries (see below)
 
-By default, no optional features are enabled. The Arch package ships with default features only.
+By default, no optional features are enabled. The Arch package and the installers build with `desktop`.
 
 Build with audio support:
 ```bash
@@ -502,7 +504,9 @@ cargo build --release --all-features
 
 The project includes developer and testing utilities:
 
-- `discover_actuation` - Probe actuation firmware commands (development tool, `--features dev-tools`)
+- `discover_actuation` - Probe actuation firmware commands (`--features dev-tools`)
+- `verify_key_mapping` - Check key-mapping frames (`--features dev-tools`)
+- `benchmark_fragment`, `benchmark_rgb_alloc`, `benchmark_validation_io` - Timing benchmarks (`--features dev-tools`)
 - `sonar_control` - SteelSeries Sonar HTTP API exerciser (requires `sonar` feature)
 
 ## Dependencies

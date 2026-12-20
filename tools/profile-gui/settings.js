@@ -135,7 +135,7 @@
         input.value = String(value);
         return input;
       };
-      const oledMode = choice('setOledMode', [['off', 'Off'], ['monitor', 'System monitor'], ['image', 'Picture (OLED page)']], oledNow.mode || 'off');
+      const oledMode = choice('setOledMode', [['off', 'Off'], ['monitor', 'System monitor (experimental)'], ['image', 'Picture from the OLED page (experimental)']], oledNow.mode || 'off');
       const oledPage = choice('setOledPage', [['auto', 'Each in turn'], ['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['temp', 'Temperature']], oledNow.page || 'auto');
       const oledInterval = seconds('setOledInterval', oledNow.interval_secs || 1);
       const oledSwitch = seconds('setOledSwitch', oledNow.switch_secs || 5);

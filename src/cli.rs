@@ -766,7 +766,7 @@ pub(crate) enum OledAction {
         /// Seconds each page stays with `--page auto`
         #[arg(long = "switch", default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
         switch_secs: u64,
-        /// Print one rendered frame as ASCII art and the readings; no keyboard is opened
+        /// Print the rendered page (every page with `--page auto`) as ASCII art and the readings; no keyboard is opened
         #[arg(long)]
         dry_run: bool,
     },

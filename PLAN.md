@@ -214,7 +214,8 @@ Still open:
 - OLED system monitor (2026-12-12, from OpenGG `src/stats`, `src/screen/font.rs`): `ssgg oled monitor` and the
   daemon's `oled_monitor = true` draw `CPU nn% nnC` / `RAM nn%` with the Unifont 8x16 glyphs over the existing
   `1F 81` / `00 61` OLED frames. Untested on hardware: it needs one run on the `0x1628` (confirmed OLED write) and one
-  on a `0x1640`. `sysinfo` read CPU load as 0 on the Windows 11 dev machine (its performance counters are broken
+  on a `0x1640` (the two-line layout and `oled_monitor` were replaced by the 2026-12-20 entry below; the old key
+  still loads as `[oled] mode = "monitor"`). `sysinfo` read CPU load as 0 on the Windows 11 dev machine (its performance counters are broken
   there), so the load needs a Linux check too; the Windows CPU temperature is usually absent. Not ported: OpenGG's
   Windows helper (.NET hosting of LibreHardwareMonitor, PawnIO driver, UAC).
 - OLED monitor parity (2026-12-20, OpenGG `src/stats/gpu.rs`, `src/screen/icons.rs`): CPU / GPU / RAM / TEMP pages
@@ -222,7 +223,7 @@ Still open:
   migrates), Linux GPU via `nvidia-smi` or DRM sysfs. Untested: GPU readings (no Linux box), any page on hardware.
 - Skipped on purpose: Sarhan engine/control API (`src/engine`, good token and Host-check design to copy), PipeWire
   mixer, rebranding; Jaime Electron app, native PipeWire RPC service (unconditional `pipewire`/`libspa`
-  deps), Snap/.deb, `apex_gen3.rs` (duplicates `0x1642`), branding.
+  deps), Snap and Jaime's .deb packaging (ssgg builds its own deb since 2026-12-20), `apex_gen3.rs` (duplicates `0x1642`), branding.
 
 ## P8. Hardware checks owed by the 2026-10-21 branch
 
