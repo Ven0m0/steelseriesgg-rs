@@ -2,6 +2,7 @@
 //! settings and the OLED. Nothing here is confirmed on hardware.
 
 use colored::Colorize;
+use steelseries_gg::config::OledPage;
 use steelseries_gg::devices::hid_reports::{
     Apex2022DisplayCommand, HallLayer, HidReportBuilder, PROFILE_CHUNK_REPORT_SIZE,
 };
@@ -12,7 +13,7 @@ use steelseries_gg::devices::keyboards::model_caps::model_caps;
 use steelseries_gg::devices::keyboards::models::keyboard_model;
 use steelseries_gg::devices::keyboards::oled;
 use steelseries_gg::devices::{DeviceManager, DeviceType, HidDeviceType, KeyMappingDatabase, product_ids};
-use steelseries_gg::stats::{self, StatsCollector};
+use steelseries_gg::stats::{self, MonitorPage, StatsCollector};
 use steelseries_gg::{Error, Result};
 
 use crate::cli::{ActuationAction, OledAction, parse_key_name};
@@ -179,7 +180,12 @@ pub(crate) async fn cmd_oled(manager: &DeviceManager, action: OledAction) -> Res
             Some(oled::test_pattern())
         }
         OledAction::Reset { .. } => None,
-        OledAction::Monitor { interval, dry_run } => return cmd_oled_monitor(manager, *interval, *dry_run).await,
+        OledAction::Monitor {
+            interval,
+            page,
+            switch_secs,
+            dry_run,
+        } => return cmd_oled_monitor(manager, *interval, *page, *switch_secs, *dry_run).await,
     };
     let command = match (&bitmap, &action) {
         (Some(frame), OledAction::Show { onboard: true, .. }) => Apex2022DisplayCommand::OnboardImage(frame),
@@ -230,17 +236,32 @@ fn open_oled_keyboard(manager: &DeviceManager, require_screen: bool) -> Result<B
     Ok(keyboard)
 }
 
-/// `[EXPERIMENTAL]` `ssgg oled monitor`: CPU load, temperature and memory on the OLED, one frame per `interval`
-/// seconds, until Ctrl-C; then the OLED goes back to the firmware. Untested on hardware.
-async fn cmd_oled_monitor(manager: &DeviceManager, interval: u64, dry_run: bool) -> Result<()> {
+/// `[EXPERIMENTAL]` `ssgg oled monitor`: the CPU, GPU, RAM and TEMP pages on the OLED, one frame per `interval`
+/// seconds, `page` or with `auto` each page for `switch_secs`, until Ctrl-C; then the OLED goes back to the
+/// firmware. Untested on hardware.
+async fn cmd_oled_monitor(
+    manager: &DeviceManager,
+    interval: u64,
+    page: OledPage,
+    switch_secs: u64,
+    dry_run: bool,
+) -> Result<()> {
     let mut collector = StatsCollector::new()?;
     if dry_run {
         // CPU load is the change between two readings; a longer gap than sysinfo's minimum gives a steadier number.
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let snapshot = collector.snapshot();
+        let snapshot = tokio::task::block_in_place(|| collector.snapshot());
         println!("dry run, nothing sent: {snapshot:?}");
-        for row in oled::render_rows_ascii(&stats::render(&snapshot)) {
-            println!("{row}");
+        let pages = if page == OledPage::Auto {
+            MonitorPage::ALL.to_vec()
+        } else {
+            vec![MonitorPage::at(page, 0)]
+        };
+        for shown in pages {
+            println!("{shown:?}:");
+            for row in oled::render_rows_ascii(&stats::render(shown, &snapshot)) {
+                println!("{row}");
+            }
         }
         return Ok(());
     }
@@ -250,11 +271,14 @@ async fn cmd_oled_monitor(manager: &DeviceManager, interval: u64, dry_run: bool)
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
     let mut ticks = tokio::time::interval(std::time::Duration::from_secs(interval));
+    let started = std::time::Instant::now();
     let result = loop {
         tokio::select! {
             stopped = &mut ctrl_c => break stopped.map_err(Error::from),
             _ = ticks.tick() => {
-                let frame = stats::render(&collector.snapshot());
+                let shown = MonitorPage::at(page, started.elapsed().as_secs() / switch_secs.max(1));
+                let snapshot = tokio::task::block_in_place(|| collector.snapshot());
+                let frame = stats::render(shown, &snapshot);
                 if let Err(e) = keyboard.send_display_command(Apex2022DisplayCommand::Oled(&frame)) {
                     break Err(e);
                 }

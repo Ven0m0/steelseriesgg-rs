@@ -3280,7 +3280,7 @@ vm.runInNewContext(readGui('settings.js'), setSandbox, { filename: 'settings.js'
 const settingsPage = setSandbox.SsggSettings;
 const SETTINGS = {
   version: '0.2.10', config_path: '/home/u/.config/ssgg/config.toml', source: 'https://github.com/Ven0m0/steelseriesgg-rs',
-  gamesense_port: 27301, oled_monitor: false, theme: 'auto', system_accent: true, accent: [10, 20, 30], autostart: { can_autostart: true, enabled: false },
+  gamesense_port: 27301, oled: { mode: 'off', page: 'auto', interval_secs: 1, switch_secs: 5 }, theme: 'auto', system_accent: true, accent: [10, 20, 30], autostart: { can_autostart: true, enabled: false },
 };
 ok('the theme follows the setting, auto follows the system, and the accent needs both the switch and a colour', () => settingsPage.resolveTheme('light', false) === 'light'
   && settingsPage.resolveTheme('dark', true) === 'dark' && settingsPage.resolveTheme('auto', true) === 'light' && settingsPage.resolveTheme('auto', false) === 'dark'
@@ -3295,7 +3295,7 @@ async function mountSettings(answers = {}, info = SETTINGS) {
   setSandbox.SsggLive = server.live;
   const mounted = await settingsPage.mount(p.doc, server.live.call);
   const root = p.ids.settingsView;
-  const field = (id) => root.querySelectorAll('input').find((i) => i.getAttribute('id') === id);
+  const field = (id) => [...root.querySelectorAll('input'), ...root.querySelectorAll('select')].find((i) => i.getAttribute('id') === id);
   const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
   const sent = (path) => server.sent.filter((c) => c.path === path).map((c) => c.body);
   return { ...p, mounted, root, field, find, sent, message: () => p.ids.status.textContent };
@@ -3328,17 +3328,25 @@ ok('a theme button saves at once and repaints; a refused save says why and keeps
   return saved && p.ids.status.textContent === 'failed: config is read-only' && p.documentElement.getAttribute('data-theme') === 'dark'
     && find('Dark').getAttribute('aria-pressed') === 'true';
 });
-ok('the daemon port is checked before anything is sent, then goes with the monitor switch in one request', async () => {
+ok('the daemon port and OLED intervals are checked before anything is sent, then go with the OLED settings in one request', async () => {
   const t = await mountSettings({ '/api/settings': { ...SETTINGS, note: 'Daemon settings apply on the next daemon start.' } });
   t.field('setPort').value = '80';
   t.find('Save').click();
   await settle();
   const refused = t.sent('/api/settings').length === 1 && /1024 to 65535/.test(t.message()) && t.ids.status.getAttribute('data-kind') === 'error';
   t.field('setPort').value = '28000';
-  t.field('setOled').checked = true;
+  t.field('setOledSwitch').value = '0';
   t.find('Save').click();
   await settle();
-  return refused && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled_monitor: true }) && t.message() === 'Daemon settings apply on the next daemon start.';
+  const badSwitch = t.sent('/api/settings').length === 1 && /1 to 3600/.test(t.message());
+  t.field('setOledMode').value = 'monitor';
+  t.field('setOledPage').value = 'gpu';
+  t.field('setOledSwitch').value = '10';
+  t.find('Save').click();
+  await settle();
+  return refused && badSwitch && t.field('setOledInterval').value === '1'
+    && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled: { mode: 'monitor', page: 'gpu', interval_secs: 1, switch_secs: 10 } })
+    && t.message() === 'Daemon settings apply on the next daemon start.';
 });
 ok('start at login is offered only where it is supported, and its switch posts the new state', async () => {
   const t = await mountSettings();

@@ -145,14 +145,105 @@ pub struct Config {
     #[serde(default)]
     pub remap: RemapConfig,
 
-    /// `[EXPERIMENTAL]` Show CPU load, CPU temperature and memory on the OLED of every keyboard with a screen while
-    /// the daemon runs (`ssgg oled monitor` does the same for one run). Off by default; untested on hardware.
-    #[serde(default)]
+    /// Old name of `[oled] mode = "monitor"`: still read, never written.
+    #[serde(default, skip_serializing)]
     pub oled_monitor: bool,
+
+    /// `[EXPERIMENTAL]` What the daemon shows on the OLED of every keyboard with a screen. Untested on hardware.
+    #[serde(default)]
+    pub oled: OledConfig,
 
     /// Look of the profile editor (`ssgg-gui`)
     #[serde(default)]
     pub gui: GuiConfig,
+}
+
+/// What the daemon shows on the OLED.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OledMode {
+    /// The firmware's own screen.
+    #[default]
+    Off,
+    /// System statistics (`ssgg oled monitor` does the same for one run).
+    Monitor,
+    /// The picture or animation saved by the editor (`oled-animation.bin` in the data directory).
+    Image,
+}
+
+impl OledMode {
+    /// The lowercase name used in `config.toml` and by the editor's settings page.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Monitor => "monitor",
+            Self::Image => "image",
+        }
+    }
+
+    /// Parse one of `off`, `monitor`, `image`.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Off, Self::Monitor, Self::Image]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
+}
+
+/// Which statistics page the OLED monitor shows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OledPage {
+    /// Every page in turn, `switch_secs` each.
+    #[default]
+    Auto,
+    Cpu,
+    Gpu,
+    Ram,
+    Temp,
+}
+
+impl OledPage {
+    /// The lowercase name used in `config.toml`, by the CLI and by the editor's settings page.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Cpu => "cpu",
+            Self::Gpu => "gpu",
+            Self::Ram => "ram",
+            Self::Temp => "temp",
+        }
+    }
+
+    /// Parse one of `auto`, `cpu`, `gpu`, `ram`, `temp`.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Auto, Self::Cpu, Self::Gpu, Self::Ram, Self::Temp]
+            .into_iter()
+            .find(|page| page.as_str() == text)
+    }
+}
+
+/// `[oled]`: the daemon's use of the OLED.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct OledConfig {
+    pub mode: OledMode,
+    /// Monitor page.
+    pub page: OledPage,
+    /// Seconds between two monitor frames.
+    pub interval_secs: u64,
+    /// Seconds each page stays with `page = "auto"`.
+    pub switch_secs: u64,
+}
+
+impl Default for OledConfig {
+    fn default() -> Self {
+        Self {
+            mode: OledMode::Off,
+            page: OledPage::Auto,
+            interval_secs: 1,
+            switch_secs: 5,
+        }
+    }
 }
 
 /// Colour scheme of the profile editor.
@@ -303,11 +394,7 @@ impl Config {
         };
 
         match tokio::fs::read_to_string(&path).await {
-            Ok(content) => {
-                let config: Config = toml::from_str(&content)?;
-                config.remap.validate()?;
-                Ok(config)
-            }
+            Ok(content) => Self::parse(&content),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -325,8 +412,16 @@ impl Config {
         }
 
         let content = std::fs::read_to_string(&path)?;
-        let config: Config = toml::from_str(&content)?;
+        Self::parse(&content)
+    }
+
+    /// Parse and validate `config.toml`, moving the old `oled_monitor = true` to `[oled] mode = "monitor"`.
+    fn parse(content: &str) -> Result<Self> {
+        let mut config: Config = toml::from_str(content)?;
         config.remap.validate()?;
+        if std::mem::take(&mut config.oled_monitor) && config.oled.mode == OledMode::Off {
+            config.oled.mode = OledMode::Monitor;
+        }
         Ok(config)
     }
 
@@ -522,6 +617,28 @@ mod tests {
         let only_theme: GuiConfig = toml::from_str("theme = \"light\"").unwrap();
         assert_eq!(only_theme.theme, Theme::Light);
         assert!(only_theme.system_accent);
+    }
+
+    #[test]
+    fn old_oled_monitor_flag_loads_as_monitor_mode_and_is_not_written_back() {
+        let full = toml::to_string_pretty(&Config::default()).unwrap();
+        assert_eq!(Config::parse(&full).unwrap().oled, OledConfig::default());
+        let old = format!("oled_monitor = true\n{full}");
+        let config = Config::parse(&old).unwrap();
+        assert_eq!(config.oled.mode, OledMode::Monitor);
+        let text = toml::to_string_pretty(&config).unwrap();
+        assert!(!text.contains("oled_monitor"));
+        assert!(text.contains("mode = \"monitor\""));
+        let both = Config::parse(&old.replace("mode = \"off\"", "mode = \"image\"")).unwrap();
+        assert_eq!(both.oled.mode, OledMode::Image);
+    }
+
+    #[test]
+    fn oled_page_names_round_trip() {
+        for name in ["auto", "cpu", "gpu", "ram", "temp"] {
+            assert_eq!(OledPage::parse(name).map(OledPage::as_str), Some(name));
+        }
+        assert_eq!(OledPage::parse("disk"), None);
     }
 
     #[test]

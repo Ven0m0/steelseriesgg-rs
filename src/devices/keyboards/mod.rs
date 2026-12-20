@@ -14,6 +14,7 @@ pub mod model_caps;
 pub mod models;
 pub mod oled;
 pub mod oled_font;
+pub mod oled_icons;
 pub mod onboard;
 
 use super::diagnostics::{HidOperation, with_global_diagnostics};

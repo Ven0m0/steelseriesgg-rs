@@ -124,8 +124,21 @@
 
       const port = el('input', { type: 'number', id: 'setPort', min: MIN_PORT, max: MAX_PORT, step: 1 });
       port.value = String(settings.gamesense_port);
-      const oled = el('input', { type: 'checkbox', id: 'setOled', role: 'switch' });
-      oled.checked = Boolean(settings.oled_monitor);
+      const oledNow = settings.oled || {};
+      const choice = (id, options, value) => {
+        const select = el('select', { id }, options.map(([v, label]) => el('option', { value: v, text: label })));
+        select.value = value;
+        return select;
+      };
+      const seconds = (id, value) => {
+        const input = el('input', { type: 'number', id, min: 1, max: 3600, step: 1 });
+        input.value = String(value);
+        return input;
+      };
+      const oledMode = choice('setOledMode', [['off', 'Off'], ['monitor', 'System monitor'], ['image', 'Picture (OLED page)']], oledNow.mode || 'off');
+      const oledPage = choice('setOledPage', [['auto', 'Each in turn'], ['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['temp', 'Temperature']], oledNow.page || 'auto');
+      const oledInterval = seconds('setOledInterval', oledNow.interval_secs || 1);
+      const oledSwitch = seconds('setOledSwitch', oledNow.switch_secs || 5);
       const saveDaemon = el('button', { type: 'button', class: 'btn primary', id: 'setDaemonSave', text: 'Save' });
       saveDaemon.addEventListener('click', async () => {
         const value = parsePort(port.value);
@@ -133,12 +146,24 @@
           status(`failed: the GameSense port is a whole number from ${MIN_PORT} to ${MAX_PORT}`, 'error');
           return;
         }
-        await save({ gamesense_port: value, oled_monitor: oled.checked });
+        const interval = Number(oledInterval.value);
+        const switchSecs = Number(oledSwitch.value);
+        if (![interval, switchSecs].every((n) => Number.isInteger(n) && n >= 1 && n <= 3600)) {
+          status('failed: OLED intervals are whole seconds from 1 to 3600', 'error');
+          return;
+        }
+        await save({
+          gamesense_port: value,
+          oled: { mode: oledMode.value, page: oledPage.value, interval_secs: interval, switch_secs: switchSecs },
+        });
       });
       cards.push(el('section', { class: 'set-card' }, [
         el('h3', { text: 'Daemon' }),
         el('div', { class: 'set-row' }, [el('label', { for: 'setPort', text: 'GameSense port' }), port]),
-        el('div', { class: 'set-row' }, [el('label', { for: 'setOled', text: 'OLED system monitor' }), oled]),
+        el('div', { class: 'set-row' }, [el('label', { for: 'setOledMode', text: 'OLED' }), oledMode]),
+        el('div', { class: 'set-row' }, [el('label', { for: 'setOledPage', text: 'Monitor page' }), oledPage]),
+        el('div', { class: 'set-row' }, [el('label', { for: 'setOledInterval', text: 'Seconds between frames' }), oledInterval]),
+        el('div', { class: 'set-row' }, [el('label', { for: 'setOledSwitch', text: 'Seconds per page' }), oledSwitch]),
         el('p', { class: 'hint', text: 'Daemon settings apply the next time the daemon starts.' }),
         el('div', { class: 'btnrow' }, [saveDaemon]),
       ]));

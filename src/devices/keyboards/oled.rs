@@ -54,6 +54,21 @@ pub fn draw_text(frame: &mut [u8; OLED_FRAME_LEN], text: &str, x: usize, y: usiz
     }
 }
 
+/// Draw `icon` into a row-major frame with its top-left corner at pixel (`x`, `y`). Pixels are set, never cleared;
+/// anything past the frame is clipped.
+pub fn draw_icon(frame: &mut [u8; OLED_FRAME_LEN], icon: &super::oled_icons::Icon, x: usize, y: usize) {
+    for (row, bytes) in icon.rows.iter().enumerate() {
+        for (column, &byte) in bytes.iter().enumerate() {
+            for bit in 0..8 {
+                let (px, py) = (x + column * 8 + bit, y + row);
+                if byte & (0x80 >> bit) != 0 && px < OLED_WIDTH && py < OLED_HEIGHT {
+                    frame[py * OLED_WIDTH / 8 + px / 8] |= 0x80 >> (px % 8);
+                }
+            }
+        }
+    }
+}
+
 /// A row-major frame as text, one string per pixel row (`#` lit, `.` dark), for `--dry-run` output.
 pub fn render_rows_ascii(frame: &[u8; OLED_FRAME_LEN]) -> Vec<String> {
     frame
