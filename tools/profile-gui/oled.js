@@ -71,18 +71,34 @@
     return node;
   }
 
-  // The decoded pictures of a file: every GIF frame where the webview has `ImageDecoder`, else the first only.
-  async function decode(file) {
+  // Width and height of an ImageBitmap or of a VideoFrame (what `ImageDecoder` gives).
+  function sizeOf(image) {
+    return [image.displayWidth ?? image.width, image.displayHeight ?? image.height];
+  }
+
+  // The grey levels of every picture in a file, each converted and released as soon as it is decoded: every GIF
+  // frame where the webview has `ImageDecoder`, else the first only. Throws on a picture over 20 megapixels.
+  async function decode(file, toGrey) {
+    const take = (image) => {
+      try {
+        const [w, h] = sizeOf(image);
+        if (w * h > MAX_PIXELS) throw new Error('the picture is over 20 megapixels');
+        return toGrey(image, w, h);
+      } finally {
+        if (image.close) image.close();
+      }
+    };
     if (file.type === 'image/gif' && typeof ImageDecoder === 'function') {
       const decoder = new ImageDecoder({ data: await file.arrayBuffer(), type: file.type });
       await decoder.tracks.ready;
-      const count = Math.min(decoder.tracks.selectedTrack.frameCount, MAX_FRAMES);
-      const images = [];
-      for (let i = 0; i < count; i++) images.push((await decoder.decode({ frameIndex: i })).image);
-      return { images, note: decoder.tracks.selectedTrack.frameCount > MAX_FRAMES ? `only the first ${MAX_FRAMES} frames are kept` : '' };
+      const total = decoder.tracks.selectedTrack.frameCount;
+      const greys = [];
+      for (let i = 0; i < Math.min(total, MAX_FRAMES); i++) greys.push(take((await decoder.decode({ frameIndex: i })).image));
+      decoder.close();
+      return { greys, note: total > MAX_FRAMES ? `only the first ${MAX_FRAMES} frames are kept` : '' };
     }
-    const image = await createImageBitmap(file);
-    return { images: [image], note: file.type === 'image/gif' ? 'this webview cannot read GIF frames: only the first is used' : '' };
+    const greys = [take(await createImageBitmap(file))];
+    return { greys, note: file.type === 'image/gif' ? 'this webview cannot read GIF frames: only the first is used' : '' };
   }
 
   async function mount(doc) {
@@ -93,10 +109,15 @@
     if (!root || !tabs || !token) return false;
     const tab = tabs.querySelector('button[data-view="oledView"]');
     if (!tab) return false;
+    try {
+      if (!(await live.call(token, '/api/status')).oled_screen) return false;
+    } catch {
+      return false;
+    }
     const result = globalThis.SsggShell.resultSink(doc);
     const call = (path, body) => live.call(token, path, body);
 
-    let images = [];
+    let greys = [];
     let frames = [];
     let shown = 0;
     let timer = null;
@@ -110,12 +131,12 @@
     const info = el(doc, 'p', { class: 'hint', text: 'No picture yet.' });
 
     // Fit a picture into 128x40 on black, keeping its shape.
-    function greyFrom(image) {
+    function greyFrom(image, width, height) {
       const ctx = work.getContext('2d', { willReadFrequently: true });
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
-      const scale = Math.min(W / image.width, H / image.height);
-      const [w, h] = [image.width * scale, image.height * scale];
+      const scale = Math.min(W / width, H / height);
+      const [w, h] = [width * scale, height * scale];
       ctx.drawImage(image, (W - w) / 2, (H - h) / 2, w, h);
       return greyOf(ctx.getImageData(0, 0, W, H).data);
     }
@@ -133,7 +154,7 @@
     }
 
     function convert() {
-      frames = images.map((image) => monoFrame(greyFrom(image), contrast.value, dither.checked));
+      frames = greys.map((grey) => monoFrame(grey, contrast.value, dither.checked));
       shown = 0;
       if (timer) clearInterval(timer);
       timer = frames.length > 1 ? setInterval(() => { shown = (shown + 1) % frames.length; paint(); }, FRAME_MS) : null;
@@ -149,22 +170,17 @@
         return;
       }
       try {
-        const decoded = await decode(file);
-        const big = decoded.images.find((image) => image.width * image.height > MAX_PIXELS);
-        if (big) {
-          result.textContent = 'not loaded: the picture is over 20 megapixels';
-          return;
-        }
-        images = decoded.images;
-        info.textContent = `${images.length} frame(s)${decoded.note ? `; ${decoded.note}` : ''}`;
+        const decoded = await decode(file, greyFrom);
+        greys = decoded.greys;
+        info.textContent = `${greys.length} frame(s)${decoded.note ? `; ${decoded.note}` : ''}`;
         convert();
         result.textContent = `${file.name} loaded`;
       } catch (e) {
         result.textContent = `not loaded: ${e.message}`;
       }
     });
-    contrast.addEventListener('change', () => { if (images.length) convert(); });
-    dither.addEventListener('change', () => { if (images.length) convert(); });
+    contrast.addEventListener('change', () => { if (greys.length) convert(); });
+    dither.addEventListener('change', () => { if (greys.length) convert(); });
 
     async function send(path, body, done) {
       try {
