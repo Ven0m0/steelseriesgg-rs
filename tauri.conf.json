@@ -1,11 +1,50 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ssgg",
+  "mainBinaryName": "ssgg-gui",
   "identifier": "io.github.ven0m0.ssgg",
   "app": {
     "withGlobalTauri": false,
     "windows": [],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
-  "bundle": { "active": false, "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "msi",
+      "deb",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "SteelSeries keyboard, headset and mouse control",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "libudev1"
+        ],
+        "files": {
+          "/usr/lib/udev/rules.d/70-steelseries.rules": "assets/70-steelseries.rules",
+          "/usr/lib/systemd/user/ssgg.service": "assets/ssgg.service"
+        },
+        "postInstallScript": "packaging/linux/deb-postinst.sh",
+        "postRemoveScript": "packaging/linux/deb-postrm.sh"
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    }
+  }
 }

@@ -47,6 +47,7 @@ jobs:
           - "--features audio"
           - "--features remap"
           - "--features desktop"
+          - "--features dev-tools"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,6 +90,7 @@ jobs:
           - "--features sonar"
           - "--features remap"
           - "--features desktop"
+          - "--features dev-tools"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -185,6 +187,7 @@ jobs:
           - "--features audio"
           - "--features remap"
           - "--features desktop"
+          - "--features dev-tools"
     steps:
       - uses: actions/checkout@v7
         with:
