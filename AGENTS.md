@@ -33,7 +33,7 @@ src/devices/mice/              rivalcfg Modern family mice (modern.rs, dpi_table
 src/gamesense/server.rs        Axum HTTP server (port 27301)
 src/audio/                     feature `audio` (pulse.rs) and `sonar` (sonar.rs)
 src/gui.rs                     editor + device and settings API server, served by `ssgg-gui` (lib module); submodules in src/gui/
-src/bin/                       helper binaries, not part of `ssgg` (discover_actuation probes actuation firmware;
+src/bin/                       helper binaries, not part of `ssgg` (feature `dev-tools`: discover_actuation probes actuation firmware;
                                ssgg-gui = native window around the editor, feature `desktop`)
 examples/                      device_readback.rs (hardware read-back example)
 scripts/capture-device.ps1     Windows USBPcap capture helper for new-device reports (see docs/development/adding-hardware.md)

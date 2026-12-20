@@ -9,6 +9,8 @@ edition = "2024"
 rust-version = "1.100.1"
 keywords = ["steelseries", "rgb", "gaming", "linux", "audio"]
 categories = ["hardware-support", "games"]
+# Tauri's bundler (scripts/package.*) takes this as the app binary; `cargo run --bin ssgg` for the CLI.
+default-run = "ssgg-gui"
 
 [lib]
 name = "steelseries_gg"
@@ -18,10 +20,31 @@ path = "src/lib.rs"
 name = "ssgg"
 path = "src/main.rs"
 
-# Discovery and diagnostics binaries
+# Developer helpers, kept out of the installers (Tauri bundles every enabled bin): `--features dev-tools`.
 [[bin]]
 name = "discover_actuation"
 path = "src/bin/discover_actuation.rs"
+required-features = ["dev-tools"]
+
+[[bin]]
+name = "verify_key_mapping"
+path = "src/bin/verify_key_mapping.rs"
+required-features = ["dev-tools"]
+
+[[bin]]
+name = "benchmark_fragment"
+path = "src/bin/benchmark_fragment.rs"
+required-features = ["dev-tools"]
+
+[[bin]]
+name = "benchmark_rgb_alloc"
+path = "src/bin/benchmark_rgb_alloc.rs"
+required-features = ["dev-tools"]
+
+[[bin]]
+name = "benchmark_validation_io"
+path = "src/bin/benchmark_validation_io.rs"
+required-features = ["dev-tools"]
 
 [[bin]]
 name = "sonar_control"
@@ -39,6 +62,8 @@ audio = ["dep:libpulse-binding"]
 sonar = ["dep:reqwest"]
 # Linux-only evdev key remapper (grab + uinput); independent of audio and sonar
 remap = ["dep:evdev", "rustix/event"]
+# Developer helper binaries in src/bin (actuation probe, key-mapping check, benchmarks); no extra dependency
+dev-tools = []
 # Tauri shell around the profile editor (`ssgg-gui`): WebView2 on Windows, WebKitGTK (Wayland via GTK) on Linux, tray icon
 desktop = [
     "dep:tauri",
@@ -139,7 +164,7 @@ tempfile = "3.27.0"
 # so desktop builds compile two oxc copies. Renovate bumps them together in one PR that never automerges
 # (renovate.json); fix build.rs on that PR until the CI desktop build is green.
 [build-dependencies]
-tauri-build = { version = "2", default-features = false, optional = true }
+tauri-build = { version = "2", default-features = false, optional = true , features = [] }
 lightningcss = { version = "=1.0.0-alpha.72", optional = true }
 minify-html = { version = "=0.18.1", optional = true }
 oxc_allocator = { version = "=0.158.0", optional = true }

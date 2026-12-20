@@ -1,0 +1,121 @@
+name: Installers
+
+# MSI, deb and AppImage of ssgg-gui with the ssgg CLI next to it (Tauri bundler, see tauri.conf.json and
+# scripts/package.sh / package.ps1). Generic x86-64 only. Without a tag the installers are kept as workflow
+# artifacts; with one they are also uploaded to that release as ssgg-<version>-x86_64.{msi,deb,AppImage}.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to upload the installers to (e.g., v0.2.13). Leave empty to keep them as artifacts only.'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Overrides the x86-64-v3 default in .cargo/config.toml.
+  RUSTFLAGS: -Ctarget-cpu=x86-64
+
+jobs:
+  linux:
+    name: deb and AppImage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libudev-dev \
+            librsvg2-dev file libfuse2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Install tauri-cli
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Build installers
+        run: scripts/package.sh deb,appimage
+      - name: Collect
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          version="${version:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}"
+          mkdir -p out
+          cp target/release/bundle/deb/*.deb "out/ssgg-${version}-x86_64.deb"
+          cp target/release/bundle/appimage/*.AppImage "out/ssgg-${version}-x86_64.AppImage"
+          dpkg -c out/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-linux
+          path: out/*
+      - name: Upload to release
+        if: ${{ inputs.tag != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd out
+          sha256sum * > sha256sums-installers-linux.txt
+          gh release upload "$TAG" * --clobber --repo "$GITHUB_REPOSITORY"
+
+  windows:
+    name: MSI
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Install tauri-cli
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/package.ps1
+      - name: Collect
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $version = $env:TAG -replace '^v', ''
+          if (-not $version) { $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName "out/ssgg-$version-x86_64.msi"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-windows
+          path: out/*
+      - name: Upload to release
+        if: ${{ inputs.tag != '' }}
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          Set-Location out
+          Get-ChildItem *.msi | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Out-File -Encoding ascii sha256sums-installers-windows.txt
+          gh release upload "$env:TAG" (Get-ChildItem).Name --clobber --repo "$env:GITHUB_REPOSITORY"

@@ -104,6 +104,20 @@ systemctl --user enable --now ssgg.service   # optional
 For boot without login: `sudo loginctl enable-linger $USER`. The daemon then runs outside a login session and
 needs the `input` group (see [Device permissions](#device-permissions-udev)).
 
+### Installers: deb, AppImage, MSI (generic x86-64)
+
+Each release carries `ssgg-<version>-x86_64.deb`, `.AppImage` and `.msi` with their `sha256sums-installers-*.txt`.
+They hold the windowed editor `ssgg-gui` with the `ssgg` CLI next to it.
+
+- **deb** (Debian, Ubuntu 22.04 and later): `sudo apt install ./ssgg-<version>-x86_64.deb`. Installs `/usr/bin/ssgg`,
+  `/usr/bin/ssgg-gui`, the udev rule (`/usr/lib/udev/rules.d/70-steelseries.rules`, reloaded on install) and the
+  `ssgg.service` user unit; enable it with `systemctl --user enable --now ssgg.service`.
+- **AppImage**: `chmod +x ssgg-*.AppImage` and run it. It carries no udev rule and no service: install
+  `assets/70-steelseries.rules` by hand (see [Device permissions](#device-permissions-udev)), or no device opens.
+- **MSI** (Windows 10/11): installs `ssgg-gui.exe` and `ssgg.exe` side by side and downloads WebView2 if it is missing.
+
+Build them yourself with `scripts/package.sh` (deb, AppImage) or `scripts/package.ps1` (MSI); both need tauri-cli 2.
+
 ### Build from source
 
 ```bash
@@ -485,7 +499,7 @@ cargo build --release --all-features
 
 The project includes developer and testing utilities:
 
-- `discover_actuation` - Probe actuation firmware commands (development tool)
+- `discover_actuation` - Probe actuation firmware commands (development tool, `--features dev-tools`)
 - `sonar_control` - SteelSeries Sonar HTTP API exerciser (requires `sonar` feature)
 
 ## Dependencies

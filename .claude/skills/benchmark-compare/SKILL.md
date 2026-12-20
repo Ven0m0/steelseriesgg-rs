@@ -15,9 +15,9 @@ Compare performance before/after a change using the three benchmark binaries in 
    - If comparing against a specific commit/branch: check it out in a worktree rather than switching the working tree out from under uncommitted work.
 3. Build and run in release mode — debug-mode timings are not representative:
    ```
-   cargo run --release --bin benchmark_rgb_alloc
-   cargo run --release --bin benchmark_fragment
-   cargo run --release --bin benchmark_validation_io
+   cargo run --release --features dev-tools --bin benchmark_rgb_alloc
+   cargo run --release --features dev-tools --bin benchmark_fragment
+   cargo run --release --features dev-tools --bin benchmark_validation_io
    ```
 4. Capture "after" output the same way, on the current working tree.
 5. Diff the two runs and report the delta as a percentage change per benchmark, not just raw numbers — call out any regression greater than ~5-10% explicitly.

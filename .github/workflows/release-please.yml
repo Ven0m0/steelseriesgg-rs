@@ -141,6 +141,16 @@ jobs:
             "sha256sums-linux${{ matrix.suffix }}.txt" \
             --clobber
 
+  installers:
+    name: Installers (MSI, deb, AppImage)
+    needs: [release-please, create-tag]
+    if: ${{ always() && (needs.release-please.outputs.release_created == 'true' || needs.create-tag.outputs.tag_name != '') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/bundle.yml
+    with:
+      tag: ${{ needs.create-tag.outputs.tag_name || needs.release-please.outputs.tag_name }}
+
   build-windows:
     name: Build Windows x86_64${{ matrix.suffix }}
     needs: [release-please, create-tag]
