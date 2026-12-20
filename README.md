@@ -92,6 +92,9 @@ sudo pacman -U ssgg-*.pkg.tar.zst
 
 What you get: `/usr/bin/ssgg`, systemd user unit, udev rules, docs.
 
+Each release carries `ssgg-linux-x86_64.pkg.tar.zst` (generic x86-64) and `ssgg-linux-x86_64-v3.pkg.tar.zst`
+(x86-64-v3). There are no plain Linux binaries: use this package, the deb or the AppImage.
+
 The AUR package `ssgg-git` is maintained outside this repository and can lag behind it. The `PKGBUILD` in this repository is the reference: it installs the udev file as `70-steelseries.rules`, builds `ssgg-gui` with `--features desktop` (needs `gtk3`, `webkit2gtk-4.1` and `libayatana-appindicator`) and ships `ssgg.install`. If the AUR package differs, build from this `PKGBUILD` and report the difference to the AUR maintainer.
 
 After install:
