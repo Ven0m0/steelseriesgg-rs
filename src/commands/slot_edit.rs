@@ -400,4 +400,90 @@ mod tests {
             "ssgg onboard slot-restore --slot 2 --active 5 --from \"b.bin\" --yes"
         );
     }
+
+    fn edit_args() -> OnboardSlotEditArgs {
+        OnboardSlotEditArgs {
+            slot: 2,
+            active: 1,
+            remap: vec![],
+            meta: vec![],
+            actuation: vec![],
+            second: vec![],
+            rapid_trigger: vec![],
+            yes: false,
+            activate: false,
+            dry_run: true,
+        }
+    }
+
+    #[test]
+    fn parse_changes_builds_every_kind_in_flag_order() {
+        let pid = steelseries_gg::devices::product_ids::APEX_PRO_2024;
+        let args = OnboardSlotEditArgs {
+            remap: vec!["CAPSLOCK=ESCAPE".to_string()],
+            meta: vec!["W=consumer:cd".to_string()],
+            actuation: vec!["A=1.8".to_string()],
+            second: vec!["A=off".to_string(), "W=1.8".to_string()],
+            rapid_trigger: vec!["W=on".to_string()],
+            ..edit_args()
+        };
+        assert_eq!(
+            parse_changes(&args, pid).ok(),
+            Some(vec![
+                SlotChange::Remap { key: 0x39, to: 0x29 },
+                SlotChange::Meta {
+                    key: 0x1A,
+                    target: MetaTarget::Media(0xCD)
+                },
+                SlotChange::Actuation {
+                    key: 0x04,
+                    point: (46, 42)
+                },
+                SlotChange::Second {
+                    key: 0x04,
+                    point: SECOND_POINT_OFF
+                },
+                SlotChange::Second {
+                    key: 0x1A,
+                    point: (46, 42)
+                },
+                SlotChange::RapidTrigger { key: 0x1A, on: true },
+            ])
+        );
+    }
+
+    #[test]
+    fn parse_changes_refuses_empty_and_malformed_flags() {
+        let pid = steelseries_gg::devices::product_ids::APEX_PRO_2024;
+        let bad = |args: OnboardSlotEditArgs| parse_changes(&args, pid).is_err();
+        assert!(bad(edit_args()), "no flag at all");
+        assert!(bad(OnboardSlotEditArgs {
+            remap: vec!["CAPSLOCK".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            remap: vec!["CAPSLOCK=NOSUCHKEY".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            meta: vec!["W=consumer:zz".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            actuation: vec!["A=9.9".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            second: vec!["A=far".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            rapid_trigger: vec!["W=maybe".to_string()],
+            ..edit_args()
+        }));
+        assert!(bad(OnboardSlotEditArgs {
+            actuation: vec!["0xFF=1.0".to_string()],
+            ..edit_args()
+        }));
+    }
 }

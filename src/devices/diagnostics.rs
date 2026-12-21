@@ -420,3 +420,146 @@ where
         func(&mut diag)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok() -> Result<()> {
+        Ok(())
+    }
+
+    fn fail() -> Result<()> {
+        Err(Error::Other("boom".to_string()))
+    }
+
+    #[test]
+    fn record_operation_ignores_calls_when_disabled() {
+        let mut diag = HidDiagnostics::new(false);
+        diag.record_operation(HidOperation::Send, &[0x00, 0x40], Duration::from_millis(1), &ok());
+        assert!(diag.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn record_operation_stores_outcome_data_and_duration() {
+        let mut diag = HidDiagnostics::new(true);
+        diag.record_operation(HidOperation::Send, &[0x00, 0x40, 0x01], Duration::from_millis(7), &ok());
+        diag.record_operation(HidOperation::Query, &[], Duration::from_millis(2), &fail());
+        // More than 48 hex characters, so the console preview is truncated.
+        diag.record_operation(HidOperation::Receive, &[0xAB; 64], Duration::ZERO, &ok());
+
+        assert_eq!(diag.diagnostics.len(), 3);
+        let first = &diag.diagnostics[0];
+        assert!(first.success);
+        assert!(first.error.is_none());
+        assert_eq!(first.data, vec![0x00, 0x40, 0x01]);
+        assert_eq!(first.duration, Duration::from_millis(7));
+        assert_eq!(first.operation.to_string(), "SEND");
+
+        let second = &diag.diagnostics[1];
+        assert!(!second.success);
+        assert_eq!(second.error.as_deref(), Some("boom"));
+        assert!(second.data.is_empty());
+        assert_eq!(second.operation.to_string(), "QUERY");
+
+        assert_eq!(diag.diagnostics[2].data.len(), 64);
+    }
+
+    #[test]
+    fn record_operation_appends_a_line_to_the_log_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("diag.log");
+        let mut diag = HidDiagnostics::new(true);
+        diag.file_handle = Some(std::fs::File::create(&path).expect("log file"));
+
+        diag.record_operation(HidOperation::Send, &[0x00, 0x40], Duration::from_millis(3), &ok());
+        diag.record_operation(HidOperation::Initialize, &[0x01], Duration::from_millis(1), &fail());
+        drop(diag);
+
+        let log = std::fs::read_to_string(&path).expect("read log");
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains("SEND") && lines[0].contains("3.00ms") && lines[0].contains("OK 2 00 40"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains("INIT") && lines[1].contains("FAIL 1 01 boom"),
+            "{}",
+            lines[1]
+        );
+    }
+
+    #[test]
+    fn validate_report_structure_is_a_no_op_when_disabled() {
+        let mut diag = HidDiagnostics::new(false);
+        assert!(diag.validate_report_structure(&[0xFF; 3]));
+    }
+
+    #[test]
+    fn validate_report_structure_checks_length() {
+        let mut diag = HidDiagnostics::new(true);
+        for len in [65usize, 645] {
+            let mut report = vec![0u8; len];
+            report[1] = 0x40;
+            assert!(diag.validate_report_structure(&report), "length {len}");
+        }
+        for len in [0usize, 1, 2, 64, 66, 644] {
+            let mut report = vec![0u8; len];
+            if len >= 2 {
+                report[1] = 0x40;
+            }
+            assert!(!diag.validate_report_structure(&report), "length {len}");
+        }
+    }
+
+    #[test]
+    fn validate_report_structure_only_warns_on_report_id_and_command() {
+        let mut diag = HidDiagnostics::new(true);
+
+        let mut bad_id = vec![0u8; 65];
+        bad_id[0] = 0x07;
+        bad_id[1] = 0x40;
+        assert!(diag.validate_report_structure(&bad_id));
+
+        let mut unknown_command = vec![0u8; 65];
+        unknown_command[1] = 0xFF; // no command in this crate parses as 0xFF
+        assert!(diag.validate_report_structure(&unknown_command));
+    }
+
+    #[test]
+    fn analyze_timing_patterns_of_nothing_is_all_zero() {
+        let analysis = HidDiagnostics::new(true).analyze_timing_patterns();
+        assert_eq!(analysis.total_operations, 0);
+        assert_eq!(analysis.failed_operations, 0);
+        assert_eq!(analysis.avg_send_time, Duration::ZERO);
+        assert_eq!(analysis.max_send_time, Duration::ZERO);
+        assert_eq!(analysis.avg_receive_time, Duration::ZERO);
+        assert_eq!(analysis.max_receive_time, Duration::ZERO);
+    }
+
+    #[test]
+    fn analyze_timing_patterns_averages_sends_and_receives_separately() {
+        let mut diag = HidDiagnostics::new(true);
+        let ms = Duration::from_millis;
+        diag.record_operation(HidOperation::Send, &[0x00], ms(10), &ok());
+        diag.record_operation(HidOperation::Send, &[0x00], ms(30), &ok());
+        diag.record_operation(HidOperation::Receive, &[0x00], ms(20), &fail());
+        // Neither initialise nor query calls count toward the send or receive times.
+        diag.record_operation(HidOperation::Initialize, &[0x00], ms(500), &ok());
+        diag.record_operation(HidOperation::Query, &[0x00], ms(500), &ok());
+
+        let analysis = diag.analyze_timing_patterns();
+        assert_eq!(analysis.total_operations, 5);
+        assert_eq!(analysis.failed_operations, 1);
+        assert_eq!(analysis.avg_send_time, ms(20));
+        assert_eq!(analysis.max_send_time, ms(30));
+        assert_eq!(analysis.avg_receive_time, ms(20));
+        assert_eq!(analysis.max_receive_time, ms(20));
+
+        let summary = diag.get_summary();
+        assert!(summary.contains("Total Operations: 5"), "{summary}");
+        assert!(summary.contains("Failed Operations: 1 (20.0%)"), "{summary}");
+    }
+}

@@ -3850,4 +3850,216 @@ mod tests {
             "the dry-run plan names the settle the send path takes, got: {last}"
         );
     }
+
+    #[test]
+    fn function_names_cover_every_selector() {
+        let names = [
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x30, 0x31, 0x32, 0x33, 0x34, 0x51, 0x61, 0x62, 0x71,
+        ]
+        .map(function_name);
+        assert_eq!(
+            names,
+            [
+                "deactivated",
+                "mouse_left",
+                "mouse_right",
+                "mouse_middle",
+                "mouse_button_4",
+                "mouse_button_5",
+                "mouse_button_6",
+                "mouse_button_7",
+                "mouse_button_8",
+                "cpi",
+                "wheel_up",
+                "wheel_down",
+                "ac_pan_left",
+                "ac_pan_right",
+                "combo_key",
+                "media_key",
+                "meta",
+                "macro",
+            ]
+        );
+        assert_eq!(function_name(0x99), "unknown");
+    }
+
+    #[test]
+    fn write_stats_count_frames_bytes_pushes_and_acks() {
+        let plan = OnboardWritePlan {
+            profile: 0,
+            fs_id: 0,
+            payload_len: 8,
+            region_bytes: 8,
+            checksum: 0,
+            frames: vec![
+                OnboardWriteFrame::FileOpen { fs_id: 1 },
+                OnboardWriteFrame::BufferWrite {
+                    buffer_offset: 0,
+                    data: vec![0; 3],
+                },
+                OnboardWriteFrame::BufferWrite {
+                    buffer_offset: 3,
+                    data: vec![0; 5],
+                },
+                OnboardWriteFrame::Push {
+                    fs_id: 1,
+                    file_offset: 0,
+                    size: 8,
+                },
+                OnboardWriteFrame::Commit { profile: 1 },
+            ],
+        };
+        assert_eq!(
+            write_stats(&plan),
+            WriteStats {
+                frames_sent: 5,
+                bytes_written: 8,
+                pushes: 1,
+                acks: 2,
+            }
+        );
+        let none = OnboardWritePlan { frames: vec![], ..plan };
+        assert_eq!(write_stats(&none), WriteStats::default());
+
+        let real = write_plan(0, &synthetic_payload(SCHEMA_B)).expect("plans");
+        let stats = write_stats(&real);
+        assert_eq!(stats.frames_sent, real.frames.len());
+        assert_eq!(stats.pushes, real.push_count());
+        assert_eq!(stats.acks, stats.pushes + 1, "one open ack and one per push");
+    }
+
+    #[test]
+    fn macro_lines_describe_records_bindings_and_empty_blocks() {
+        let profile = decode(&synthetic_payload(SCHEMA_B)).expect("decodes");
+        let lines = macro_lines(&profile);
+        assert!(
+            lines[0].starts_with("  macro records [EXPERIMENTAL]: 2 record(s)"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains("record 0 (ordinal 0") && lines[1].contains("(mode 0x04), id 9"),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[2].starts_with("      keys: press key 0x04 for 1 ms > release key 0x04"),
+            "{}",
+            lines[2]
+        );
+        assert!(lines[3].starts_with("      raw:  77 04 09 00"), "{}", lines[3]);
+        let bound = |at: usize| {
+            lines
+                .iter()
+                .find(|l| l.contains(&format!("bound at META mapping {at}:")))
+        };
+        assert!(
+            bound(30).is_some_and(|l| l.contains("index 7 -> record 7 (ordinal 1)")),
+            "{lines:#?}"
+        );
+        assert!(
+            bound(31).is_some_and(|l| l.contains("index 11 -> record 7")),
+            "{lines:#?}"
+        );
+        assert!(
+            bound(22).is_some_and(|l| l.contains("ordinal 3, past the 2 record(s)") && l.contains("deleted macro")),
+            "{lines:#?}"
+        );
+
+        let mut empty = profile.clone();
+        empty.macros.clear();
+        assert!(macro_lines(&empty)[0].starts_with("  macro records: the block is empty ("));
+        empty.macro_note = Some("stopped at offset 7".to_string());
+        assert_eq!(
+            macro_lines(&empty),
+            ["  macro records [EXPERIMENTAL]: stopped at offset 7".to_string()]
+        );
+    }
+
+    fn report_of(schema: u16) -> serde_json::Value {
+        let profile = decode(&synthetic_payload(schema)).expect("decodes");
+        serde_json::from_str(&profile_json(&profile).expect("json")).expect("valid JSON")
+    }
+
+    fn encode_error(value: &serde_json::Value) -> String {
+        encode_json(&value.to_string())
+            .expect_err("the report is refused")
+            .to_string()
+    }
+
+    #[test]
+    fn encode_json_refuses_a_report_that_does_not_fit_its_schema() {
+        assert!(encode_json("not json").is_err());
+
+        let mut value = report_of(SCHEMA_B);
+        value["schema"] = json!(0x0009);
+        assert!(encode_json(&value.to_string()).is_err(), "unknown schema");
+
+        let mut value = report_of(SCHEMA_B);
+        value["name_hex"] = json!("41 ".repeat(NAME_LEN + 1));
+        assert!(encode_error(&value).contains("the field holds"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["oled"].as_object_mut().unwrap().remove("bytes_hex");
+        assert!(encode_error(&value).contains("no bytes_hex"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["oled"]["offset"] = json!(1);
+        assert!(encode_error(&value).contains("OLED block is described at offset 1"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["macro_data"]["len"] = json!(10);
+        assert!(encode_error(&value).contains("macro block is described at offset"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["macro_data"]["bytes_hex"] = json!("00 00");
+        assert!(encode_error(&value).contains("macro block carries 2 bytes"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["guid_padding"] = json!("00");
+        assert!(encode_error(&value).contains("no padding behind the GUID"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["guid"] = json!("00");
+        assert!(encode_json(&value.to_string()).is_err(), "a GUID of the wrong length");
+
+        let mut value = report_of(SCHEMA_B);
+        value["button_mappings"].as_array_mut().unwrap().pop();
+        assert!(encode_error(&value).contains("entries"));
+    }
+
+    #[test]
+    fn encode_json_checks_rapid_tap_against_the_schema() {
+        let mut value = report_of(SCHEMA_B);
+        value.as_object_mut().unwrap().remove("rapid_tap");
+        assert!(encode_error(&value).contains("schema b carries a Rapid Tap block"));
+
+        let mut value = report_of(SCHEMA_B);
+        value["rapid_tap"]["pairs"].as_array_mut().unwrap().pop();
+        assert!(encode_error(&value).contains("9 pairs, 10 expected"));
+
+        let mut value = report_of(SCHEMA_A);
+        value["rapid_tap"] = report_of(SCHEMA_B)["rapid_tap"].clone();
+        assert!(encode_error(&value).contains("schema a has no Rapid Tap block"));
+    }
+
+    #[test]
+    fn encode_json_packs_records_when_the_report_has_no_block_bytes() {
+        let data = synthetic_payload(SCHEMA_B);
+        let mut value = report_of(SCHEMA_B);
+        value["macro_data"].as_object_mut().unwrap().remove("bytes_hex");
+        assert_eq!(
+            encode_json(&value.to_string()).expect("records are the only source"),
+            data,
+            "the records alone rebuild the block"
+        );
+
+        let mut outside = value.clone();
+        outside["macros"][0]["offset"] = json!(0);
+        assert!(encode_error(&outside).contains("is outside the macro block"));
+
+        let mut overlap = value.clone();
+        overlap["macros"][1]["offset"] = json!(MACRO_OFFSET_B + 4);
+        assert!(encode_error(&overlap).contains("not in payload order"));
+    }
 }

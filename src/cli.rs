@@ -1805,4 +1805,134 @@ mod tests {
         use clap::CommandFactory;
         Cli::command().debug_assert();
     }
+
+    #[test]
+    fn parse_key_name_resolves_every_name_and_alias() {
+        use KeyId::*;
+        let mut table = vec![
+            ("1", Key1),
+            ("2", Key2),
+            ("3", Key3),
+            ("4", Key4),
+            ("5", Key5),
+            ("6", Key6),
+            ("7", Key7),
+            ("8", Key8),
+            ("9", Key9),
+            ("0", Key0),
+            ("F1", F1),
+            ("F2", F2),
+            ("F3", F3),
+            ("F4", F4),
+            ("F5", F5),
+            ("F6", F6),
+            ("F7", F7),
+            ("F8", F8),
+            ("F9", F9),
+            ("F10", F10),
+            ("F11", F11),
+            ("F12", F12),
+            ("enter", Enter),
+            ("return", Enter),
+            ("space", Space),
+            ("spacebar", Space),
+            ("esc", Escape),
+            ("escape", Escape),
+            ("tab", Tab),
+            ("shift", LeftShift),
+            ("ctrl", LeftCtrl),
+            ("alt", LeftAlt),
+            ("win", LeftWin),
+            ("windows", LeftWin),
+            ("caps", CapsLock),
+            ("capslock", CapsLock),
+            ("backspace", Backspace),
+            ("up", ArrowUp),
+            ("arrowup", ArrowUp),
+            ("down", ArrowDown),
+            ("arrowdown", ArrowDown),
+            ("left", ArrowLeft),
+            ("arrowleft", ArrowLeft),
+            ("right", ArrowRight),
+            ("arrowright", ArrowRight),
+            (";", Semicolon),
+            ("semicolon", Semicolon),
+            ("'", Quote),
+            ("quote", Quote),
+            (",", Comma),
+            ("comma", Comma),
+            (".", Period),
+            ("period", Period),
+            ("/", Slash),
+            ("slash", Slash),
+            ("[", LeftBracket),
+            ("leftbracket", LeftBracket),
+            ("]", RightBracket),
+            ("rightbracket", RightBracket),
+            ("\\", Backslash),
+            ("backslash", Backslash),
+            ("#", NonUsHash),
+            ("nonushash", NonUsHash),
+            ("isohash", NonUsHash),
+            ("ISO\\", NonUsBackslash),
+            ("nonusbackslash", NonUsBackslash),
+            ("isobackslash", NonUsBackslash),
+            ("-", Minus),
+            ("minus", Minus),
+            ("=", Equal),
+            ("equal", Equal),
+            ("`", Backtick),
+            ("backtick", Backtick),
+        ];
+        let letters = [
+            A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+        ];
+        let letter_names: Vec<String> = ('a'..='z').map(String::from).collect();
+        for (name, key) in letter_names.iter().zip(letters) {
+            table.push((name.as_str(), key));
+        }
+        for (name, key) in table {
+            assert_eq!(parse_key_name(name), Some(key), "{name}");
+            assert_eq!(parse_key_name(&name.to_ascii_uppercase()), Some(key), "{name} upper");
+        }
+        assert_eq!(parse_key_name("nope"), None);
+        assert_eq!(parse_key_name(""), None);
+    }
+
+    #[test]
+    fn parse_rapid_tap_pair_reads_keys_mode_and_both_flag() {
+        let pair = |text: &str| parse_rapid_tap_pair(text).expect(text);
+        let minimal = pair("04:07");
+        assert_eq!(
+            (minimal.hid_1, minimal.hid_2, minimal.mode, minimal.report_both),
+            (4, 7, 0, false)
+        );
+        let moded = pair("0x04:0x07:2");
+        assert_eq!(
+            (moded.hid_1, moded.hid_2, moded.mode, moded.report_both),
+            (4, 7, 2, false)
+        );
+        let both = pair("04:07:1:both");
+        assert_eq!((both.mode, both.report_both), (1, true));
+        assert!(pair("04:07:3:BOTH").report_both);
+    }
+
+    #[test]
+    fn parse_rapid_tap_pair_rejects_malformed_text() {
+        assert!(parse_rapid_tap_pair("04").unwrap_err().contains("expected KEY1:KEY2"));
+        assert!(parse_rapid_tap_pair("").unwrap_err().contains("expected KEY1:KEY2"));
+        assert!(
+            parse_rapid_tap_pair("04:07:1:both:x")
+                .unwrap_err()
+                .contains("expected KEY1:KEY2")
+        );
+        assert!(parse_rapid_tap_pair("zz:07").unwrap_err().contains("Invalid hex value"));
+        assert!(parse_rapid_tap_pair("04:zz").unwrap_err().contains("Invalid hex value"));
+        assert!(parse_rapid_tap_pair("04:07:x").unwrap_err().starts_with("mode:"));
+        assert!(
+            parse_rapid_tap_pair("04:07:1:all")
+                .unwrap_err()
+                .contains("can only be `both`")
+        );
+    }
 }

@@ -4252,6 +4252,57 @@ pub mod recovery {
             }
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn categorize_error_sorts_hid_api_messages_by_keyword() {
+            let recovery = HidErrorRecovery::new();
+            let category = |message: &str| {
+                recovery.categorize_error(&HidError::HidApiError {
+                    message: message.to_string(),
+                })
+            };
+            for gone in ["No device present", "Device DISCONNECTED", "path not found"] {
+                assert_eq!(category(gone), ErrorCategory::Disconnected, "{gone}");
+            }
+            for retry in ["Timeout waiting", "resource busy", "try again"] {
+                assert_eq!(category(retry), ErrorCategory::Transient, "{retry}");
+            }
+            assert_eq!(category("access denied"), ErrorCategory::Permanent);
+            assert_eq!(category(""), ErrorCategory::Permanent);
+        }
+
+        #[test]
+        fn categorize_error_maps_every_other_variant() {
+            let recovery = HidErrorRecovery::new();
+            let cases = [
+                (HidError::HidApiErrorEmpty, ErrorCategory::Transient),
+                (HidError::InitializationError, ErrorCategory::Permanent),
+                (HidError::InvalidZeroSizeData, ErrorCategory::Permanent),
+                (
+                    HidError::IncompleteSendError { sent: 1, all: 2 },
+                    ErrorCategory::Transient,
+                ),
+                (
+                    HidError::SetBlockingModeError { mode: "blocking" },
+                    ErrorCategory::Permanent,
+                ),
+                (HidError::FromWideCharError { wide_char: 0 }, ErrorCategory::Permanent),
+                (
+                    HidError::IoError {
+                        error: std::io::Error::other("io"),
+                    },
+                    ErrorCategory::Transient,
+                ),
+            ];
+            for (error, expected) in cases {
+                assert_eq!(recovery.categorize_error(&error), expected, "{error}");
+            }
+        }
+    }
 }
 
 // Re-export recovery types for convenience
@@ -4985,6 +5036,150 @@ mod tests {
         assert!(recovery.health().is_healthy());
         assert_eq!(recovery.health().consecutive_failures, 0);
         assert!(recovery.should_attempt_recovery());
+    }
+
+    #[test]
+    fn command_code_display_labels_every_variant() {
+        use CommandCode::*;
+        let table = [
+            (Apply, "APPLY"),
+            (RgbControl, "RGB_CTRL"),
+            (Brightness, "BRIGHTNESS"),
+            (ReactiveMode, "REACTIVE"),
+            (ColorShift, "COLOR_SHIFT"),
+            (PerKeyRgb, "PERKEY_RGB_EXPERIMENTAL"),
+            (Apex2023Direct, "APEX2023_DIRECT_EXPERIMENTAL"),
+            (Apex2023DirectWireless, "APEX2023_DIRECT_WIRELESS_EXPERIMENTAL"),
+            (ApexGen1Direct, "APEX_GEN1_DIRECT_EXPERIMENTAL"),
+            (ApexMDirect, "APEX_M_DIRECT_EXPERIMENTAL"),
+            (ApexMEnable, "APEX_M_ENABLE_EXPERIMENTAL"),
+            (ActuationControl, "ACTUATION_CTRL_EXPERIMENTAL"),
+            (ProfileChunk, "PROFILE_CHUNK_EXPERIMENTAL"),
+            (OnboardPayloadPull, "ONBOARD_PULL"),
+            (OnboardPayloadPush, "ONBOARD_PUSH"),
+            (OnboardFileOpen, "ONBOARD_FILE_OPEN"),
+            (OnboardFileCommit, "ONBOARD_COMMIT"),
+            (OnboardBufferRead, "ONBOARD_PAYLOAD_READ"),
+            (OnboardFirmwareVersion, "FIRMWARE_VERSION"),
+            (OnboardDriverMode, "DRIVER_MODE_EXPERIMENTAL"),
+            (OnboardProfileDeploy, "LOAD_PROFILE"),
+            (HeadsetSidetone, "HEADSET_SIDETONE_EXPERIMENTAL"),
+            (HeadsetMicVolume, "HEADSET_MIC_VOLUME_EXPERIMENTAL"),
+            (HeadsetAutoOff, "HEADSET_AUTO_OFF_EXPERIMENTAL"),
+            (HeadsetStatus, "HEADSET_STATUS_EXPERIMENTAL"),
+            (HeadsetProBattery, "HEADSET_PRO_BATTERY_EXPERIMENTAL"),
+            (MousePollRate, "MOUSE_POLL_RATE_EXPERIMENTAL"),
+            (MouseBattery, "MOUSE_BATTERY_EXPERIMENTAL"),
+            (MousePollRateQuery, "MOUSE_POLL_RATE_QUERY_EXPERIMENTAL"),
+            (MouseDpi, "MOUSE_DPI_EXPERIMENTAL"),
+            (MouseColor, "MOUSE_COLOR_EXPERIMENTAL"),
+            (MouseDpiStages, "MOUSE_DPI_STAGES_EXPERIMENTAL"),
+            (Rival600Dpi, "RIVAL600_DPI_EXPERIMENTAL"),
+            (Rival600PollRate, "RIVAL600_POLL_RATE_EXPERIMENTAL"),
+            (Rival600Color, "RIVAL600_COLOR_EXPERIMENTAL"),
+            (Rival600Save, "RIVAL600_SAVE_EXPERIMENTAL"),
+            (Apex3Lighting, "APEX_3_LIGHTING_EXPERIMENTAL"),
+            (AnalogKeys, "ANALOG_KEYS_EXPERIMENTAL"),
+            (Gen3ProfileRead, "GEN3_PROFILE_READ"),
+            (Apex2023DirectClear, "APEX2023_DIRECT_CLEAR"),
+            (Apex2023Oled, "APEX2023_OLED"),
+            (KeyMappingWrite, "KEY_MAPPING_WRITE_EXPERIMENTAL"),
+            (KeyMappingRead, "KEY_MAPPING_READ_EXPERIMENTAL"),
+            (MetaToggle, "META_TOGGLE_EXPERIMENTAL"),
+            (MacroRead, "MACRO_READ_EXPERIMENTAL"),
+            (DeviceLayout, "DEVICE_LAYOUT_EXPERIMENTAL"),
+            (DeviceRegion, "DEVICE_REGION_EXPERIMENTAL"),
+            (RegionWrite, "REGION_WRITE_EXPERIMENTAL"),
+            (ProfileErase, "PROFILE_ERASE_EXPERIMENTAL"),
+            (ProfileCommit, "PROFILE_COMMIT_EXPERIMENTAL"),
+            (LoadProfile, "LOAD_PROFILE_EXPERIMENTAL"),
+            (SetProfileVolatile, "SET_PROFILE_VOLATILE_EXPERIMENTAL"),
+            (GameSenseOled, "GAMESENSE_OLED_EXPERIMENTAL"),
+            (ScreenRelease, "SCREEN_RELEASE_EXPERIMENTAL"),
+            (WirelessOled, "WIRELESS_OLED_EXPERIMENTAL"),
+            (ApexLegacyLighting, "APEX_LEGACY_LIGHTING_EXPERIMENTAL"),
+        ];
+        for (code, label) in table {
+            assert_eq!(code.to_string(), label, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn from_report_byte_maps_every_wire_opcode() {
+        use CommandCode::*;
+        let table = [
+            (0x09, Apply),
+            (0x21, RgbControl),
+            (0x22, Brightness),
+            (0x25, ReactiveMode),
+            (0x26, ColorShift),
+            (0x23, PerKeyRgb),
+            (0x2A, PerKeyRgb),
+            (0x40, Apex2023Direct),
+            (0x61, Apex2023DirectWireless),
+            (0x3A, ApexGen1Direct),
+            (0x2D, ActuationControl),
+            (0x03, ProfileChunk),
+            (0x02, ProfileErase),
+            (0xB1, ProfileCommit),
+            (0xB2, LoadProfile),
+            (0x34, SetProfileVolatile),
+            (0x85, OnboardPayloadPull),
+            (0x05, OnboardPayloadPush),
+            (0x88, OnboardFileOpen),
+            (0xEB, OnboardFileCommit),
+            (0x83, OnboardBufferRead),
+            (0x90, OnboardFirmwareVersion),
+            (0x6C, OnboardDriverMode),
+            (0x89, OnboardProfileDeploy),
+            (0x39, HeadsetSidetone),
+            (0x37, HeadsetMicVolume),
+            (0xA3, HeadsetAutoOff),
+            (0xB0, HeadsetStatus),
+            (0xB7, HeadsetProBattery),
+            (0x2B, MousePollRate),
+            (0x92, MouseBattery),
+            (0xAB, MousePollRateQuery),
+            (0x38, AnalogKeys),
+            (0x41, Apex2023DirectClear),
+            (0x1F, Apex2023Oled),
+            (0x36, KeyMappingWrite),
+            (0xB6, KeyMappingRead),
+            (0x35, MetaToggle),
+            (0x75, RegionWrite),
+            (0x69, ScreenRelease),
+            (0xF2, DeviceLayout),
+            (0xF5, DeviceRegion),
+        ];
+        for (byte, code) in table {
+            assert_eq!(CommandCode::from_report_byte(byte), Some(code), "{byte:#04x}");
+        }
+        for unknown in [0x00, 0x01, 0xFF, 0xF0] {
+            assert_eq!(CommandCode::from_report_byte(unknown), None, "{unknown:#04x}");
+        }
+    }
+
+    #[test]
+    fn analog_key_command_descriptions_name_the_frame_and_its_size() {
+        let hall = AnalogKeyCommand::HallThresholds {
+            layer: HallLayer::Second,
+            keys: &[(0x04, 1, 2), (0x05, 3, 4)],
+        };
+        assert_eq!(hall.description(), "Hall thresholds (Second layer), 2 keys");
+        assert_eq!(
+            AnalogKeyCommand::ReleaseMode(&[(0x04, 2)]).description(),
+            "Release mode, 1 keys"
+        );
+        assert_eq!(
+            AnalogKeyCommand::RapidTriggerSensitivity(&[(0x04, 5), (0x05, 6), (0x06, 7)]).description(),
+            "Rapid trigger sensitivity, 3 keys"
+        );
+        assert_eq!(AnalogKeyCommand::RapidTapEnable(true).description(), "Rapid tap on");
+        assert_eq!(AnalogKeyCommand::RapidTapEnable(false).description(), "Rapid tap off");
+        assert_eq!(
+            AnalogKeyCommand::RapidTapPairs(&[]).description(),
+            "Rapid tap pairs, 0 pairs"
+        );
     }
 
     #[test]

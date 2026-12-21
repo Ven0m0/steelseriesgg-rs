@@ -824,6 +824,105 @@ mod tests {
     }
 
     #[test]
+    fn device_name_from_product_id_names_every_headset_and_mouse() {
+        use product_ids::*;
+
+        let table = [
+            (ARCTIS_PRO, "Arctis Pro"),
+            (ARCTIS_PRO_WIRELESS, "Arctis Pro Wireless"),
+            (ARCTIS_5, "Arctis 5"),
+            (ARCTIS_1, "Arctis 1 / Arctis 7 (2018)"),
+            (ARCTIS_1_WIRELESS, "Arctis 1 Wireless"),
+            (ARCTIS_9, "Arctis 9"),
+            (ARCTIS_NOVA_PRO_WIRED, "Arctis Nova Pro"),
+            (ARCTIS_7_2019, "Arctis 7 (2019) / Nova Pro Xbox bootloader"),
+            (ARCTIS_NOVA_PRO, "Arctis Nova Pro Wireless (TX)"),
+            (ARCTIS_NOVA_PRO_WIRELESS, "Arctis Nova Pro Wireless"),
+            (ARCTIS_NOVA_3, "Arctis Nova 3"),
+            (ARCTIS_NOVA_5, "Arctis Nova 5"),
+            (ARCTIS_NOVA_1, "Arctis Nova 1"),
+            (ARCTIS_NOVA_7_RX, "Arctis Nova 7 (RX)"),
+            (ARCTIS_NOVA_7_TX, "Arctis Nova 7 (TX)"),
+            (ARCTIS_NOVA_7X_RX, "Arctis Nova 7X (RX)"),
+            (ARCTIS_NOVA_7X_TX, "Arctis Nova 7X (TX)"),
+            (ARCTIS_NOVA_7P_RX, "Arctis Nova 7P (RX)"),
+            (ARCTIS_NOVA_7P_TX, "Arctis Nova 7P (TX)"),
+            (ARCTIS_NOVA_5_RX, "Arctis Nova 5 (RX)"),
+            (ARCTIS_NOVA_5_TX, "Arctis Nova 5 (TX)"),
+            (ARCTIS_NOVA_PRO_OMNI, "Arctis Nova Pro Omni"),
+            (ARCTIS_NOVA_3_WIRELESS_RX, "Arctis Nova 3 Wireless (RX)"),
+            (ARCTIS_NOVA_3_WIRELESS_TX, "Arctis Nova 3 Wireless (TX)"),
+            (ARCTIS_NOVA_7_22A1, "Arctis Nova 7"),
+            (ARCTIS_NOVA_7_DIABLO_IV, "Arctis Nova 7 Diablo IV"),
+            (ARCTIS_NOVA_7X_V2, "Arctis Nova 7X v2"),
+            (ARCTIS_NOVA_7_WOW, "Arctis Nova 7 World of Warcraft"),
+            (ARCTIS_NOVA_7_WIRELESS_GEN2, "Arctis Nova 7 Wireless Gen 2"),
+            (ARCTIS_NOVA_7P_GEN2, "Arctis Nova 7P Gen 2"),
+            (ARCTIS_NOVA_7X_GEN2, "Arctis Nova 7X Gen 2"),
+            (ARCTIS_NOVA_7X_ALT, "Arctis Nova 7X (alt)"),
+            (ARCTIS_NOVA_7X_ALT_V2, "Arctis Nova 7X (alt v2)"),
+            (ARCTIS_NOVA_7P_V2, "Arctis Nova 7P v2"),
+            (ARCTIS_NOVA_7_DIABLO_IV_V2, "Arctis Nova 7 Diablo IV v2"),
+            (ARCTIS_NOVA_7X_V2_ALT, "Arctis Nova 7X v2 (alt)"),
+            (ARCTIS_7_PLUS, "Arctis 7+"),
+            (ARCTIS_7P_PLUS, "Arctis 7P+"),
+            (ARCTIS_7X_PLUS, "Arctis 7X+"),
+            (ARCTIS_7_PLUS_DESTINY_2, "Arctis 7+ Destiny 2"),
+            (ARCTIS_NOVA_4, "Arctis Nova 4"),
+            (ARCTIS_NOVA_4X, "Arctis Nova 4X"),
+            (ARCTIS_NOVA_7_WOW_UPGRADE, "Arctis Nova 7 World of Warcraft (upgrade)"),
+            (ARCTIS_NOVA_5X, "Arctis Nova 5X"),
+            (ARCTIS_NOVA_5X_WHITE, "Arctis Nova 5X White"),
+            (ARCTIS_NOVA_3X_WIRELESS, "Arctis Nova 3X Wireless"),
+            (ARCTIS_NOVA_PRO_XBOX, "Arctis Nova Pro (Xbox)"),
+            (ARCTIS_NOVA_PRO_V2, "Arctis Nova Pro v2"),
+            (ARCTIS_NOVA_PRO_WIRELESS_XBOX, "Arctis Nova Pro Wireless (Xbox, TX)"),
+            (
+                ARCTIS_NOVA_PRO_WIRELESS_XBOX_WHITE,
+                "Arctis Nova Pro Wireless White (Xbox, TX)",
+            ),
+            (AEROX_3, "Aerox 3"),
+            (AEROX_3_WIRELESS, "Aerox 3 Wireless (wired)"),
+            (AEROX_3_WIRELESS_DONGLE, "Aerox 3 Wireless (2.4 GHz)"),
+            (AEROX_3_WIRELESS_CS2, "Aerox 3 Wireless CS2 Dragon Lore Edition (wired)"),
+            (
+                AEROX_3_WIRELESS_CS2_DONGLE,
+                "Aerox 3 Wireless CS2 Dragon Lore Edition (2.4 GHz)",
+            ),
+            (AEROX_5, "Aerox 5"),
+            (AEROX_5_WIRELESS, "Aerox 5 Wireless (wired)"),
+            (AEROX_5_WIRELESS_DONGLE, "Aerox 5 Wireless (2.4 GHz)"),
+            (AEROX_5_WIRELESS_DESTINY_2, "Aerox 5 Wireless Destiny 2 Edition (wired)"),
+            (
+                AEROX_5_WIRELESS_DESTINY_2_DONGLE,
+                "Aerox 5 Wireless Destiny 2 Edition (2.4 GHz)",
+            ),
+            (AEROX_5_WIRELESS_DIABLO_IV, "Aerox 5 Wireless Diablo IV Edition (wired)"),
+            (
+                AEROX_5_WIRELESS_DIABLO_IV_DONGLE,
+                "Aerox 5 Wireless Diablo IV Edition (2.4 GHz)",
+            ),
+            (AEROX_9_WIRELESS, "Aerox 9 Wireless (wired)"),
+            (AEROX_9_WIRELESS_DONGLE, "Aerox 9 Wireless (2.4 GHz)"),
+            (AEROX_9_WIRELESS_WOW, "Aerox 9 Wireless WOW Edition (wired)"),
+            (AEROX_9_WIRELESS_WOW_DONGLE, "Aerox 9 Wireless WOW Edition (2.4 GHz)"),
+            (PRIME_MINI, "Prime Mini"),
+            (PRIME_MINI_WIRELESS, "Prime Mini Wireless (wired)"),
+            (PRIME_MINI_WIRELESS_DONGLE, "Prime Mini Wireless (2.4 GHz)"),
+            (PRIME_WIRELESS, "Prime Wireless (wired)"),
+            (PRIME_WIRELESS_DONGLE, "Prime Wireless (2.4 GHz)"),
+            (RIVAL_3_GEN_2, "Rival 3 Gen 2"),
+            (RIVAL_5, "Rival 5"),
+            (RIVAL_5_DESTINY, "Rival 5 Destiny Edition"),
+            (RIVAL_600, "Rival 600"),
+            (RIVAL_600_DOTA_2, "Rival 600 Dota 2 Edition"),
+        ];
+        for (product_id, name) in table {
+            assert_eq!(device_name_from_product_id(product_id), name, "{product_id:#06x}");
+        }
+    }
+
+    #[test]
     fn test_nova_7_family_pids_are_named_headsets() {
         for entry in headsets::nova7::NOVA7_MODELS {
             assert_eq!(device_type_from_product_id(entry.product_id), DeviceType::Headset);

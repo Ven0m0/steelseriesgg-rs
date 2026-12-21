@@ -1457,6 +1457,448 @@ mod tests {
         }
     }
 
+    /// Colours of a zone engine's first compute with `speed` 0, so only the effect shape matters, not the clock.
+    fn zone_colors(effect: Effect, zones: usize) -> Vec<Color> {
+        EffectEngine::new(effect, zones).compute().to_vec()
+    }
+
+    #[test]
+    fn effect_engine_breathing_and_spectrum_at_rest() {
+        let breathing = Effect::Breathing {
+            color: Color::RED,
+            speed: 0.0,
+        };
+        // sin(0) = 0, so half brightness on every zone.
+        assert_eq!(zone_colors(breathing, 3), vec![Color::new(127, 0, 0); 3]);
+
+        // Hue 0 is red.
+        assert_eq!(zone_colors(Effect::Spectrum { speed: 0.0 }, 2), vec![Color::RED; 2]);
+    }
+
+    #[test]
+    fn effect_engine_reactive_idles_at_a_fifth_of_the_colour() {
+        let reactive = Effect::Reactive {
+            color: Color::RED,
+            duration: 1.0,
+        };
+        assert_eq!(zone_colors(reactive, 2), vec![Color::new(51, 0, 0); 2]);
+    }
+
+    #[test]
+    fn effect_engine_saved_frame_renders_black() {
+        assert_eq!(zone_colors(Effect::SavedFrame, 3), vec![Color::BLACK; 3]);
+    }
+
+    #[test]
+    fn effect_engine_gradient_with_one_zone_is_its_start() {
+        let gradient = Effect::Gradient {
+            start: Color::RED,
+            end: Color::BLUE,
+        };
+        assert_eq!(zone_colors(gradient, 1), vec![Color::RED]);
+    }
+
+    #[test]
+    fn effect_engine_gradient_with_no_zones_is_empty() {
+        let gradient = Effect::Gradient {
+            start: Color::RED,
+            end: Color::BLUE,
+        };
+        assert!(zone_colors(gradient, 0).is_empty());
+    }
+
+    #[test]
+    fn effect_engine_wave_without_colours_is_black() {
+        let wave = Effect::Wave {
+            colors: vec![],
+            speed: 1.0,
+            direction: WaveDirection::LeftToRight,
+        };
+        assert_eq!(zone_colors(wave, 4), vec![Color::BLACK; 4]);
+    }
+
+    #[test]
+    fn effect_engine_wave_directions() {
+        let wave = |direction| Effect::Wave {
+            colors: vec![Color::RED, Color::GREEN, Color::BLUE],
+            speed: 0.0,
+            direction,
+        };
+        let (r, mid) = (Color::RED, Color::new(0, 127, 127));
+        let (rg, br) = (Color::new(63, 191, 0), Color::new(63, 0, 191));
+
+        // Zone i sits at i / 4 of the cycle.
+        assert_eq!(zone_colors(wave(WaveDirection::LeftToRight), 4), vec![r, rg, mid, br]);
+        // Mirrored: zone i sits at 1 - i / 4, and zone 0 wraps to the start.
+        assert_eq!(zone_colors(wave(WaveDirection::RightToLeft), 4), vec![r, br, mid, rg]);
+        // Distance from the middle zone (2) and its complement agree on the symmetric 4-zone grid.
+        assert_eq!(zone_colors(wave(WaveDirection::CenterOut), 4), vec![r, mid, r, mid]);
+        assert_eq!(zone_colors(wave(WaveDirection::OutCenter), 4), vec![r, mid, r, mid]);
+
+        // On 6 zones the two differ, and both are mirror images around the centre zone.
+        let out = zone_colors(wave(WaveDirection::CenterOut), 6);
+        let inward = zone_colors(wave(WaveDirection::OutCenter), 6);
+        assert_eq!((out[1], out[2]), (out[5], out[4]));
+        assert_eq!((inward[1], inward[2]), (inward[5], inward[4]));
+        assert_ne!(out[2], inward[2]);
+        assert_eq!((out[0], out[3]), (r, r));
+        assert_eq!((inward[0], inward[3]), (r, r));
+    }
+
+    /// Five keys at known positions: A (0.4, 0.0), W (0.6, 0.0), 1 (0.0, 0.2), F1 (0.8, 0.8), Up (0.2, 0.4).
+    fn five_key_mapping() -> KeyMapping {
+        use crate::devices::key_mapping::{KeyAddress, KeyboardLayout};
+
+        let mut mapping = KeyMapping::new(0, KeyboardLayout::TenKeyLess, "test".to_string(), Vec::new());
+        for (key, hid) in [
+            (KeyId::A, 0x04),
+            (KeyId::W, 0x1A),
+            (KeyId::Key1, 0x1E),
+            (KeyId::F1, 0x3A),
+            (KeyId::ArrowUp, 0x52),
+        ] {
+            mapping.add_key(key, KeyAddress::new(hid));
+        }
+        mapping
+    }
+
+    fn apply(effect: &PerKeyEffect, key: KeyId, elapsed_secs: f32) -> Color {
+        let mut color = Color::new(9, 9, 9); // proves the effect overwrites it
+        let reactive = HashMap::new();
+        PerKeyEffectEngine::apply_effect_static(effect, key, &mut color, &five_key_mapping(), &reactive, elapsed_secs);
+        color
+    }
+
+    /// Channels within 2 of the expected colour (truncation and f32 noise).
+    fn assert_near(actual: Color, expected: Color, what: &str) {
+        let close = |a: u8, b: u8| a.abs_diff(b) <= 2;
+        assert!(
+            close(actual.r, expected.r) && close(actual.g, expected.g) && close(actual.b, expected.b),
+            "{what}: {actual:?}, expected {expected:?}"
+        );
+    }
+
+    #[test]
+    fn key_position_follows_hid_row_and_column() {
+        let pos = PerKeyEffectEngine::get_key_position_static;
+        // (hid code, x = last digit / 10, y = row / 5)
+        for (hid, x, y) in [
+            (0x04, 0.4, 0.0), // letters: row 0
+            (0x1D, 0.9, 0.0),
+            (0x1E, 0.0, 0.2), // number row
+            (0x28, 0.0, 0.4), // enter row
+            (0x30, 0.8, 0.6), // bottom row
+            (0x36, 0.4, 0.8), // function area
+            (0xFF, 0.5, 0.4), // anything else sits in the middle row
+        ] {
+            let (px, py) = pos(hid);
+            assert!(
+                (px - x).abs() < 1e-6 && (py - y).abs() < 1e-6,
+                "hid {hid:#04x}: ({px}, {py}), expected ({x}, {y})"
+            );
+        }
+    }
+
+    #[test]
+    fn per_key_static_breathing_spectrum_and_off() {
+        let key = KeyId::W;
+        assert_eq!(
+            apply(&PerKeyEffect::Static { color: Color::BLUE }, key, 5.0),
+            Color::BLUE
+        );
+        assert_eq!(apply(&PerKeyEffect::Off, key, 5.0), Color::BLACK);
+
+        let breathing = PerKeyEffect::Breathing {
+            color: Color::RED,
+            speed: 1.0,
+        };
+        assert_eq!(apply(&breathing, key, 0.0), Color::new(127, 0, 0)); // sin 0
+        assert_eq!(apply(&breathing, key, 0.25), Color::RED); // sine peak
+        assert_eq!(apply(&breathing, key, 0.75), Color::BLACK); // sine trough
+
+        let spectrum = PerKeyEffect::Spectrum { speed: 1.0 };
+        assert_eq!(apply(&spectrum, key, 0.0), Color::RED); // hue 0
+        assert_eq!(apply(&spectrum, key, 0.5), Color::CYAN); // hue 180
+    }
+
+    #[test]
+    fn per_key_wave_directions() {
+        let wave = |direction| PerKeyEffect::Wave {
+            colors: vec![Color::RED, Color::GREEN, Color::BLUE],
+            speed: 0.0,
+            direction,
+        };
+        for (direction, key, expected) in [
+            (KeyWaveDirection::LeftToRight, KeyId::A, Color::new(0, 204, 51)),
+            (KeyWaveDirection::LeftToRight, KeyId::Key1, Color::RED), // x = 0
+            (KeyWaveDirection::RightToLeft, KeyId::A, Color::new(0, 51, 204)),
+            (KeyWaveDirection::TopToBottom, KeyId::W, Color::RED), // y = 0
+            (KeyWaveDirection::TopToBottom, KeyId::F1, Color::new(102, 0, 153)),
+            (KeyWaveDirection::BottomToTop, KeyId::F1, Color::new(102, 153, 0)),
+            (KeyWaveDirection::Diagonal, KeyId::F1, Color::new(102, 0, 153)),
+            (KeyWaveDirection::Diagonal, KeyId::A, Color::new(102, 153, 0)),
+            (KeyWaveDirection::CenterOut, KeyId::W, Color::new(0, 120, 135)),
+            (KeyWaveDirection::OutCenter, KeyId::W, Color::new(0, 135, 120)),
+        ] {
+            assert_near(
+                apply(&wave(direction), key, 0.0),
+                expected,
+                &format!("{direction:?} {key:?}"),
+            );
+        }
+    }
+
+    #[test]
+    fn per_key_wave_moves_with_time_and_handles_gaps() {
+        let wave = PerKeyEffect::Wave {
+            colors: vec![Color::RED, Color::BLUE],
+            speed: 1.0,
+            direction: KeyWaveDirection::LeftToRight,
+        };
+        // Key1 sits at x = 0: red at t = 0, half a cycle on it is blue.
+        assert_eq!(apply(&wave, KeyId::Key1, 0.0), Color::RED);
+        assert_eq!(apply(&wave, KeyId::Key1, 0.5), Color::BLUE);
+
+        // A key the board does not have, and an empty palette, are dark.
+        assert_eq!(apply(&wave, KeyId::Space, 0.0), Color::BLACK);
+        let empty = PerKeyEffect::Wave {
+            colors: vec![],
+            speed: 1.0,
+            direction: KeyWaveDirection::LeftToRight,
+        };
+        assert_eq!(apply(&empty, KeyId::W, 0.0), Color::BLACK);
+    }
+
+    #[test]
+    fn per_key_ripple_from_the_centre_of_the_board() {
+        let ripple = PerKeyEffect::Ripple {
+            color: Color::RED,
+            speed: 1.0,
+            center_keys: vec![],
+        };
+        // W is 0.51 from the centre, so the ring reaches it at t = 1.53; 2.0 s is on the ring, 3.0 s past it.
+        let lit = apply(&ripple, KeyId::W, 2.0);
+        assert!(lit.r >= 250 && lit.g == 0 && lit.b == 0, "{lit:?}");
+        assert_eq!(apply(&ripple, KeyId::W, 3.0), Color::BLACK);
+        // A key the board does not have never lights.
+        assert_eq!(apply(&ripple, KeyId::Space, 2.0), Color::BLACK);
+    }
+
+    #[test]
+    fn per_key_ripple_from_chosen_keys() {
+        let ripple = PerKeyEffect::Ripple {
+            color: Color::RED,
+            speed: 1.0,
+            center_keys: vec![KeyId::W],
+        };
+        // The origin key peaks first (sin(pi / 2) at t = 0.5); a key further away is still on its way up.
+        assert_eq!(apply(&ripple, KeyId::W, 0.5), Color::RED);
+        let far = apply(&ripple, KeyId::F1, 0.5);
+        assert!(far.r > 200 && far.r < 255 && far.g == 0 && far.b == 0, "{far:?}");
+        // Past the first half cycle the ring has left the origin key.
+        assert_eq!(apply(&ripple, KeyId::W, 1.5), Color::BLACK);
+    }
+
+    #[test]
+    fn per_key_reactive_highlights_active_and_triggered_keys() {
+        let reactive_effect = PerKeyEffect::Reactive {
+            base_color: Color::BLUE,
+            highlight_color: Color::WHITE,
+            duration: 1.0,
+            active_keys: vec![KeyId::A],
+        };
+        let triggered = HashMap::from([(KeyId::W, 0.5)]);
+        let mapping = five_key_mapping();
+        let colour_of = |key| {
+            let mut color = Color::BLACK;
+            PerKeyEffectEngine::apply_effect_static(&reactive_effect, key, &mut color, &mapping, &triggered, 0.0);
+            color
+        };
+        assert_eq!(colour_of(KeyId::A), Color::WHITE);
+        assert_eq!(colour_of(KeyId::W), Color::WHITE);
+        assert_eq!(colour_of(KeyId::F1), Color::BLUE);
+    }
+
+    #[test]
+    fn per_key_gradient_directions() {
+        let gradient = |direction| PerKeyEffect::Gradient {
+            start: Color::BLACK,
+            end: Color::WHITE,
+            direction,
+        };
+        let grey = |v: u8| Color::new(v, v, v);
+        for (direction, key, expected) in [
+            (GradientDirection::Horizontal, KeyId::Key1, grey(0)), // x = 0
+            (GradientDirection::Horizontal, KeyId::W, grey(153)),  // x = 0.6
+            (GradientDirection::Vertical, KeyId::W, grey(0)),      // y = 0
+            (GradientDirection::Vertical, KeyId::F1, grey(204)),   // y = 0.8
+            (GradientDirection::Diagonal, KeyId::A, grey(51)),     // (0.4 + 0) / 2
+            (GradientDirection::Diagonal, KeyId::F1, grey(204)),   // (0.8 + 0.8) / 2
+            (GradientDirection::Radial, KeyId::W, grey(130)),      // 0.51 from the centre
+            (GradientDirection::Radial, KeyId::F1, grey(108)),     // 0.42 from the centre
+        ] {
+            assert_near(
+                apply(&gradient(direction), key, 0.0),
+                expected,
+                &format!("{direction:?} {key:?}"),
+            );
+        }
+        assert_eq!(
+            apply(&gradient(GradientDirection::Horizontal), KeyId::Space, 0.0),
+            Color::BLACK
+        );
+    }
+
+    #[test]
+    fn per_key_custom_and_game_zone() {
+        let custom = PerKeyEffect::Custom {
+            key_colors: HashMap::from([(KeyId::W, Color::GREEN)]),
+        };
+        assert_eq!(apply(&custom, KeyId::W, 0.0), Color::GREEN);
+        assert_eq!(apply(&custom, KeyId::A, 0.0), Color::BLACK);
+
+        let zones = PerKeyEffect::GameZone {
+            wasd_color: Color::RED,
+            arrow_keys_color: Color::GREEN,
+            function_keys_color: Color::BLUE,
+            number_row_color: Color::YELLOW,
+            default_color: Color::WHITE,
+        };
+        for (key, expected) in [
+            (KeyId::W, Color::RED),
+            (KeyId::A, Color::RED),
+            (KeyId::ArrowUp, Color::GREEN),
+            (KeyId::F1, Color::BLUE),
+            (KeyId::Key1, Color::YELLOW),
+            (KeyId::Space, Color::WHITE),
+        ] {
+            assert_eq!(apply(&zones, key, 0.0), expected, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn per_key_engine_compute_fills_every_key() {
+        let mut engine = PerKeyEffectEngine::new(PerKeyEffect::Static { color: Color::RED }, five_key_mapping());
+        let colors = engine.compute();
+        assert_eq!(colors.len(), 5);
+        assert!(colors.values().all(|&c| c == Color::RED));
+    }
+
+    #[test]
+    fn per_key_engine_compute_renders_a_non_static_effect_then_updates_in_place() {
+        let custom = |color| PerKeyEffect::Custom {
+            key_colors: HashMap::from([(KeyId::W, color)]),
+        };
+        let mut engine = PerKeyEffectEngine::new(custom(Color::GREEN), five_key_mapping());
+
+        // First run builds the map through the per-key path.
+        let colors = engine.compute();
+        assert_eq!(colors.len(), 5);
+        assert_eq!(colors[&KeyId::W], Color::GREEN);
+        assert_eq!(colors[&KeyId::A], Color::BLACK);
+
+        // set_effect resets the cache clock, so the next compute rewrites the existing entries.
+        engine.set_effect(custom(Color::BLUE));
+        let colors = engine.compute();
+        assert_eq!(colors.len(), 5);
+        assert_eq!(colors[&KeyId::W], Color::BLUE);
+        assert_eq!(colors[&KeyId::A], Color::BLACK);
+        assert_eq!(engine.get_key_color(KeyId::W), Color::BLUE);
+        assert_eq!(engine.get_key_color(KeyId::Space), Color::BLACK); // not on this board
+    }
+
+    #[test]
+    fn per_key_engine_reactive_highlight_expires() {
+        let mut engine = PerKeyEffectEngine::new(
+            PerKeyEffect::Reactive {
+                base_color: Color::BLUE,
+                highlight_color: Color::WHITE,
+                duration: 0.001,
+                active_keys: vec![],
+            },
+            five_key_mapping(),
+        );
+        engine.trigger_reactive(&[KeyId::W], 0.001);
+
+        // The first compute has no elapsed time, so the trigger is still live.
+        let colors = engine.compute();
+        assert_eq!(colors[&KeyId::W], Color::WHITE);
+        assert_eq!(colors[&KeyId::A], Color::BLUE);
+
+        // Past the 16 ms cache window the 1 ms trigger has run out.
+        std::thread::sleep(Duration::from_millis(40));
+        let colors = engine.compute();
+        assert_eq!(colors[&KeyId::W], Color::BLUE);
+    }
+
+    #[test]
+    fn controller_compute_key_colors_applies_brightness_in_key_order() {
+        let mapping = five_key_mapping();
+        let keys = mapping.get_all_keys().to_vec();
+        let mut controller = PerKeyRgbController::new(mapping);
+        controller.set_effect(PerKeyEffect::Static { color: Color::RED });
+
+        let frame = controller.compute_key_colors().to_vec();
+        assert_eq!(frame, keys.iter().map(|&k| (k, Color::RED)).collect::<Vec<_>>());
+
+        controller.set_brightness(0.5);
+        let frame = controller.compute_key_colors().to_vec();
+        assert_eq!(
+            frame,
+            keys.iter().map(|&k| (k, Color::new(127, 0, 0))).collect::<Vec<_>>()
+        );
+
+        controller.set_brightness(0.0);
+        assert!(controller.compute_key_colors().iter().all(|(_, c)| *c == Color::BLACK));
+    }
+
+    #[test]
+    fn controller_compute_key_colors_keeps_each_keys_own_colour() {
+        let mut controller = PerKeyRgbController::new(five_key_mapping());
+        controller.set_effect(PerKeyEffect::Custom {
+            key_colors: HashMap::from([(KeyId::W, Color::RED), (KeyId::A, Color::BLUE)]),
+        });
+        let frame = controller.compute_key_colors().to_vec();
+        assert_eq!(frame.len(), 5);
+        for (key, color) in frame {
+            let expected = match key {
+                KeyId::W => Color::RED,
+                KeyId::A => Color::BLUE,
+                _ => Color::BLACK,
+            };
+            assert_eq!(color, expected, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn controller_with_performance_manager_caches_and_scales() {
+        let mapping = five_key_mapping();
+        let keys = mapping.get_all_keys().to_vec();
+        let mut controller = PerKeyRgbController::new_with_performance(mapping);
+        controller.set_effect(PerKeyEffect::Static { color: Color::RED });
+        controller.set_brightness(0.5);
+
+        // The first frame is always a cache miss: it computes the frame and records one timing.
+        let first = controller.compute_key_colors().to_vec();
+        assert_eq!(
+            first,
+            keys.iter().map(|&k| (k, Color::new(127, 0, 0))).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            controller.get_performance_stats().map(|s| s.total_computations),
+            Some(1)
+        );
+
+        // Later frames are hits or misses depending on the clock, but never change the picture.
+        for _ in 0..20 {
+            assert_eq!(controller.compute_key_colors().to_vec(), first);
+        }
+
+        controller.disable_performance_optimization();
+        assert!(controller.get_performance_stats().is_none());
+        assert_eq!(controller.compute_key_colors().to_vec(), first);
+    }
+
     #[test]
     #[ignore]
     fn test_per_key_performance_benchmark() {

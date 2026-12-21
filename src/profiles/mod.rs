@@ -435,4 +435,59 @@ mod tests {
         }
         println!("Deleted {} profiles in {:?}", num_profiles, start.elapsed());
     }
+
+    #[test]
+    fn save_writes_a_sanitized_file_and_refuses_an_empty_name() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let manager = ProfileManager::with_dir(temp_dir.path().to_path_buf());
+
+        manager.save(&Profile::new("a/b:c")).unwrap();
+        let text = std::fs::read_to_string(temp_dir.path().join("a_b_c.json")).unwrap();
+        let saved: Profile = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            saved.name, "a/b:c",
+            "the file name is sanitized, the profile name is not"
+        );
+
+        assert!(manager.save(&Profile::new("  ")).is_err());
+        assert_eq!(std::fs::read_dir(temp_dir.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn load_all_reads_json_profiles_and_skips_the_rest() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let dir = temp_dir.path();
+        let saver = ProfileManager::with_dir(dir.to_path_buf());
+        let mut described = Profile::new("gaming");
+        described.description = Some("fast".to_string());
+        saver.save(&described).unwrap();
+        saver.save(&Profile::new("work")).unwrap();
+        std::fs::write(dir.join("broken.json"), "{ not json").unwrap();
+        std::fs::write(dir.join("notes.txt"), "ignored").unwrap();
+
+        let mut manager = ProfileManager::with_dir(dir.to_path_buf());
+        manager.set(Profile::new("stale")).unwrap();
+        std::fs::remove_file(dir.join("stale.json")).unwrap();
+        manager.load_all().await.unwrap();
+
+        let mut names = manager.list();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["gaming", "work"],
+            "stale entries are dropped, bad files skipped"
+        );
+        assert_eq!(
+            manager.get("gaming").and_then(|p| p.description.as_deref()),
+            Some("fast")
+        );
+    }
+
+    #[tokio::test]
+    async fn load_all_on_a_missing_directory_is_empty() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut manager = ProfileManager::with_dir(temp_dir.path().join("absent"));
+        manager.load_all().await.unwrap();
+        assert!(manager.list().is_empty());
+    }
 }

@@ -871,4 +871,71 @@ mod tests {
         assert_eq!(estimate_memory_usage(), expected);
         assert_eq!(estimate_memory_usage(), 9_961_472);
     }
+
+    /// Monitor at `complexity` whose history holds `frames` frames of `frame_ms` / `computation_us` each.
+    fn monitor_with_history(
+        complexity: EffectComplexity,
+        frames: usize,
+        frame_ms: u64,
+        computation_us: u64,
+    ) -> PerformanceMonitor {
+        let mut monitor = PerformanceMonitor::new();
+        monitor.set_effect_complexity(complexity);
+        for _ in 0..frames {
+            monitor.record_frame_timing(Duration::from_millis(frame_ms), Duration::from_micros(computation_us));
+        }
+        monitor
+    }
+
+    #[test]
+    fn optimal_timing_without_history_shortens_the_interval() {
+        // No history assumes 1 ms of computation: under 10% of the 16.67 ms budget, so x0.8 -> 13 ms.
+        assert_eq!(
+            PerformanceMonitor::new().calculate_optimal_timing(),
+            Duration::from_millis(13)
+        );
+    }
+
+    #[test]
+    fn optimal_timing_follows_computation_load() {
+        // (computation per frame, expected interval) at Medium (16.67 ms budget), frames on time (16 ms).
+        for (computation_us, expected_ms) in [
+            (1_000, 13),  // ratio 0.06: very light, x0.8
+            (5_000, 16),  // ratio 0.30: normal, x1.0
+            (10_000, 20), // ratio 0.60: moderate, x1.2
+            (15_000, 25), // ratio 0.90: loaded, x1.5
+        ] {
+            let monitor = monitor_with_history(EffectComplexity::Medium, 5, 16, computation_us);
+            assert_eq!(
+                monitor.calculate_optimal_timing(),
+                Duration::from_millis(expected_ms),
+                "computation {computation_us} us"
+            );
+        }
+    }
+
+    #[test]
+    fn optimal_timing_penalises_dropped_frames() {
+        // 50 ms frames exceed the 16.67 + 20 ms drop limit, so every frame counts as dropped: x1.0 x1.3.
+        let monitor = monitor_with_history(EffectComplexity::Medium, 5, 50, 5_000);
+        assert_eq!(monitor.calculate_optimal_timing(), Duration::from_millis(21));
+
+        // 1 dropped frame in 20 is 5%, under the 10% penalty threshold.
+        let mut monitor = monitor_with_history(EffectComplexity::Medium, 19, 16, 5_000);
+        monitor.record_frame_timing(Duration::from_millis(50), Duration::from_micros(5_000));
+        assert_eq!(monitor.calculate_optimal_timing(), Duration::from_millis(16));
+    }
+
+    #[test]
+    fn optimal_timing_scales_with_complexity_and_is_clamped() {
+        let ms = |complexity| monitor_with_history(complexity, 5, 1, 5_000).calculate_optimal_timing();
+        // Simple 33 ms with 5 ms computation: ratio 0.15, normal.
+        assert_eq!(ms(EffectComplexity::Simple), Duration::from_millis(33));
+        // Critical 4.17 ms with 5 ms computation: ratio 1.2, x1.5 = 6.2 ms.
+        assert_eq!(ms(EffectComplexity::Critical), Duration::from_millis(6));
+
+        // Critical with 0.1 ms computation: ratio 0.02, x0.8 = 3.3 ms, raised to the 4 ms floor.
+        let monitor = monitor_with_history(EffectComplexity::Critical, 5, 1, 100);
+        assert_eq!(monitor.calculate_optimal_timing(), Duration::from_millis(4));
+    }
 }

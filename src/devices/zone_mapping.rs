@@ -897,6 +897,153 @@ mod tests {
     }
 
     #[test]
+    fn compute_colors_gradient_with_at_most_one_zone() {
+        let effect = ZoneEffect::Gradient {
+            start: Color::RED,
+            end: Color::BLUE,
+        };
+        assert!(effect.compute_colors(0, 0.0).is_empty());
+        assert_eq!(effect.compute_colors(1, 0.0), vec![Color::RED]);
+        assert_eq!(effect.compute_colors(2, 0.0), vec![Color::RED, Color::BLUE]);
+    }
+
+    #[test]
+    fn compute_colors_empty_palettes_are_black() {
+        let effects = [
+            ZoneEffect::Alternating(vec![]),
+            ZoneEffect::Wave {
+                colors: vec![],
+                offset: 0.3,
+            },
+            ZoneEffect::Breathing {
+                colors: vec![],
+                phase_offset: 0.3,
+            },
+        ];
+        for effect in effects {
+            assert_eq!(effect.compute_colors(3, 1.0), vec![Color::BLACK; 3], "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn compute_colors_wave_steps_through_the_palette_and_moves_with_time() {
+        let wave = |offset| ZoneEffect::Wave {
+            colors: vec![Color::RED, Color::GREEN],
+            offset,
+        };
+        let (r, g) = (Color::RED, Color::GREEN);
+        assert_eq!(wave(0.0).compute_colors(4, 0.0), vec![r, r, g, g]);
+        // A phase offset of half a cycle swaps the halves, and so does 1 s of time (0.5 cycles per second).
+        assert_eq!(wave(0.5).compute_colors(4, 0.0), vec![g, g, r, r]);
+        assert_eq!(wave(0.0).compute_colors(4, 1.0), vec![g, g, r, r]);
+        // A full cycle (2 s) returns to the start.
+        assert_eq!(wave(0.0).compute_colors(4, 2.0), vec![r, r, g, g]);
+    }
+
+    #[test]
+    fn compute_colors_breathing_pulses_each_zone_from_its_own_phase() {
+        let breathing = |phase_offset| ZoneEffect::Breathing {
+            colors: vec![Color::RED, Color::BLUE],
+            phase_offset,
+        };
+        // Phase 0: sin = 0, half brightness; the palette repeats per zone.
+        assert_eq!(
+            breathing(0.0).compute_colors(3, 0.0),
+            vec![Color::new(127, 0, 0), Color::new(0, 0, 127), Color::new(127, 0, 0)]
+        );
+        // Zone 0 at the sine peak (full colour), zone 1 a half turn later at the trough (off).
+        let colors = breathing(std::f32::consts::PI).compute_colors(2, std::f32::consts::FRAC_PI_4);
+        assert_eq!(colors, vec![Color::RED, Color::BLACK]);
+    }
+
+    #[test]
+    fn compute_colors_reactive_highlights_only_zones_in_range() {
+        let effect = ZoneEffect::Reactive {
+            base: Color::BLUE,
+            highlight: Color::WHITE,
+            zones: vec![1, 7],
+        };
+        assert_eq!(
+            effect.compute_colors(3, 0.0),
+            vec![Color::BLUE, Color::WHITE, Color::BLUE]
+        );
+    }
+
+    #[test]
+    fn compute_colors_custom_is_padded_or_truncated_to_the_zone_count() {
+        let effect = ZoneEffect::Custom(vec![Color::RED, Color::GREEN, Color::BLUE]);
+        assert_eq!(
+            effect.compute_colors(5, 0.0),
+            vec![Color::RED, Color::GREEN, Color::BLUE, Color::BLACK, Color::BLACK]
+        );
+        assert_eq!(effect.compute_colors(2, 0.0), vec![Color::RED, Color::GREEN]);
+        assert_eq!(effect.compute_colors(3, 0.0).len(), 3);
+    }
+
+    #[test]
+    fn map_key_to_zone_picks_the_first_zone_of_the_keys_position() {
+        use crate::devices::KeyId;
+
+        let fallback = ZoneFallback::new();
+        let Some(tkl) = fallback.get_mapping(product_ids::APEX_PRO_TKL_2023) else {
+            panic!("no Apex Pro TKL 2023 mapping");
+        };
+        // Zones: 0 function row, 1-3 main keys (the first wins), 4 left and 5 right modifiers, 6 navigation,
+        // 7 arrows, 8 logo; no numpad.
+        for (key, zone) in [
+            (KeyId::Escape, Some(0)),
+            (KeyId::F12, Some(0)),
+            (KeyId::A, Some(1)),
+            (KeyId::W, Some(1)),
+            (KeyId::P, Some(1)),
+            (KeyId::Space, Some(1)),
+            (KeyId::LeftCtrl, Some(4)),
+            (KeyId::LeftAlt, Some(4)),
+            (KeyId::RightAlt, Some(5)),
+            (KeyId::Menu, Some(5)),
+            (KeyId::Insert, Some(6)),
+            (KeyId::PageDown, Some(6)),
+            (KeyId::ArrowUp, Some(7)),
+            (KeyId::ArrowRight, Some(7)),
+            (KeyId::SteelSeriesKey, Some(8)),
+            (KeyId::VolumeWheel, Some(8)),
+            (KeyId::Num5, None),
+            (KeyId::NumEnter, None),
+        ] {
+            assert_eq!(fallback.map_key_to_zone(key, tkl), zone, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn map_key_to_zone_is_none_when_the_board_has_no_such_zone() {
+        use crate::devices::KeyId;
+
+        let fallback = ZoneFallback::new();
+        // Legacy Apex: 0 main, 1 numpad, 2 function row, 3 left modifiers, 4 custom logo; no right modifiers.
+        let Some(legacy) = fallback.get_mapping(product_ids::APEX) else {
+            panic!("no legacy Apex mapping");
+        };
+        for (key, zone) in [
+            (KeyId::Num5, Some(1)),
+            (KeyId::NumLock, Some(1)),
+            (KeyId::F1, Some(2)),
+            (KeyId::LeftWin, Some(3)),
+            (KeyId::RightCtrl, None),
+            (KeyId::SteelSeriesKey, None),
+            (KeyId::ArrowLeft, None),
+        ] {
+            assert_eq!(fallback.map_key_to_zone(key, legacy), zone, "{key:?}");
+        }
+
+        // Single-zone boards put every key mapped to the main area in zone 0 and leave the rest dark.
+        let Some(single) = fallback.get_mapping(product_ids::APEX_5) else {
+            panic!("no single zone mapping");
+        };
+        assert_eq!(fallback.map_key_to_zone(KeyId::A, single), Some(0));
+        assert_eq!(fallback.map_key_to_zone(KeyId::F1, single), None);
+    }
+
+    #[test]
     fn test_pattern_to_zone_effect_all() {
         let fallback = ZoneFallback::new();
         let patterns = ["rainbow", "breathing", "gradient", "solid", "alternating"];

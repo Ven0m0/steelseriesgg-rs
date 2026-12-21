@@ -346,3 +346,145 @@ async fn cmd_oled_play(manager: &DeviceManager, file: Option<std::path::PathBuf>
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use steelseries_gg::devices::hid_reports::RapidTapPair;
+
+    use super::*;
+
+    const NO_TABLE: HallTable = [(0, 0); 40];
+
+    fn setting(action: &ActuationAction) -> Result<(AnalogSetting, bool)> {
+        setting_for(action, product_ids::APEX_PRO_TKL_2023, &NO_TABLE)
+    }
+
+    #[test]
+    fn key_change_maps_a_key_name_and_distance() {
+        assert_eq!(key_change("W=1.0").ok(), Some((0x1A, 10)));
+        assert_eq!(key_change("a=0.1").ok(), Some((0x04, 1)));
+        assert_eq!(key_change("W=4.0").ok(), Some((0x1A, 40)));
+    }
+
+    #[test]
+    fn key_change_refuses_bad_pairs() {
+        assert!(key_change("W").is_err(), "no =");
+        assert!(key_change("NOSUCHKEY=1.0").is_err(), "unknown name");
+        assert!(key_change("W=abc").is_err(), "not a number");
+        assert!(key_change("W=0.0").is_err(), "below 0.1");
+        assert!(key_change("W=4.1").is_err(), "above 4.0");
+    }
+
+    #[test]
+    fn setting_for_actuation_picks_the_layer_and_checks_the_range() {
+        let set = |mm, second| ActuationAction::Set {
+            mm,
+            second,
+            dry_run: false,
+        };
+        assert_eq!(
+            setting(&set(1.2, false)).ok(),
+            Some((
+                AnalogSetting::Actuation {
+                    layer: HallLayer::Primary,
+                    tenths_mm: Some(12)
+                },
+                false
+            ))
+        );
+        assert_eq!(
+            setting(&ActuationAction::Set {
+                mm: 4.0,
+                second: true,
+                dry_run: true
+            })
+            .ok(),
+            Some((
+                AnalogSetting::Actuation {
+                    layer: HallLayer::Second,
+                    tenths_mm: Some(40)
+                },
+                true
+            ))
+        );
+        assert!(setting(&set(0.0, false)).is_err());
+        assert!(setting(&set(4.1, false)).is_err());
+
+        let value = |value, second| ActuationAction::SetValue {
+            value,
+            second,
+            dry_run: false,
+        };
+        assert_eq!(
+            setting(&value(25, true)).ok(),
+            Some((
+                AnalogSetting::Actuation {
+                    layer: HallLayer::Second,
+                    tenths_mm: Some(25)
+                },
+                false
+            ))
+        );
+        assert!(setting(&value(0, false)).is_err());
+        assert!(setting(&value(41, false)).is_err());
+    }
+
+    #[test]
+    fn setting_for_clear_and_flag_actions() {
+        assert_eq!(
+            setting(&ActuationAction::ClearSecond { dry_run: true }).ok(),
+            Some((
+                AnalogSetting::Actuation {
+                    layer: HallLayer::Second,
+                    tenths_mm: None
+                },
+                true
+            ))
+        );
+        let mode = |mode: &str| ActuationAction::ReleaseMode {
+            mode: mode.to_string(),
+            dry_run: false,
+        };
+        assert_eq!(setting(&mode("3")).ok(), Some((AnalogSetting::ReleaseMode(3), false)));
+        assert!(setting(&mode("fast")).is_err());
+        assert_eq!(
+            setting(&ActuationAction::RapidTrigger {
+                sensitivity: 2,
+                dry_run: true
+            })
+            .ok(),
+            Some((AnalogSetting::RapidTriggerSensitivity(2), true))
+        );
+        let tap = |state: &str| ActuationAction::RapidTap {
+            state: state.to_string(),
+            dry_run: false,
+        };
+        assert_eq!(setting(&tap("on")).ok(), Some((AnalogSetting::RapidTap(true), false)));
+        assert_eq!(setting(&tap("off")).ok(), Some((AnalogSetting::RapidTap(false), false)));
+        let pair = RapidTapPair {
+            hid_1: 0x04,
+            hid_2: 0x07,
+            mode: 1,
+            report_both: true,
+        };
+        assert_eq!(
+            setting(&ActuationAction::RapidTapPairs {
+                pairs: vec![pair],
+                dry_run: false
+            })
+            .ok(),
+            Some((AnalogSetting::RapidTapPairs(vec![pair]), false))
+        );
+    }
+
+    #[test]
+    fn set_key_refuses_a_bad_pair_before_looking_for_a_saved_frame() {
+        let set_key = |keys: &[&str]| ActuationAction::SetKey {
+            keys: keys.iter().map(ToString::to_string).collect(),
+            second: false,
+            dry_run: true,
+        };
+        assert!(setting(&set_key(&["W=9.0"])).is_err());
+        assert!(setting(&set_key(&["W=1.0", "NOSUCHKEY=1.0"])).is_err());
+    }
+}

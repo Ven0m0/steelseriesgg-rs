@@ -566,3 +566,38 @@ pub(crate) async fn cmd_verify_performance(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_map_is_empty_when_no_keyboard_gives_stats() {
+        // Enumeration only; it needs no device, and skips the test where hidapi cannot start.
+        let Ok(manager) = DeviceManager::new() else { return };
+        let empty = StatsMapSerializer {
+            manager: &manager,
+            keyboards: &[],
+        };
+        assert_eq!(serde_json::to_string(&empty).ok().as_deref(), Some("{}"));
+
+        // A device that is not a keyboard cannot be opened as one, so it is left out.
+        let not_a_keyboard = DeviceInfo {
+            name: "Not a keyboard".into(),
+            device_type: DeviceType::Mouse,
+            vendor_id: 0,
+            product_id: 0,
+            interface_number: 0,
+            usage_page: 0,
+            usage: 0,
+            serial_number: None,
+            manufacturer: None,
+            path: String::new(),
+        };
+        let skipped = StatsMapSerializer {
+            manager: &manager,
+            keyboards: &[&not_a_keyboard],
+        };
+        assert_eq!(serde_json::to_string(&skipped).ok().as_deref(), Some("{}"));
+    }
+}

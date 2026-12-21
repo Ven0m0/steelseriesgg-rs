@@ -1,0 +1,11 @@
+# Exhaustive lookups at ~100% test coverage: CRAP equals their complexity, which counts every match arm.
+allow = [
+    "KeyId::fmt",
+    "CommandCode::fmt",
+    "CommandCode::from_report_byte",
+    "device_name_from_product_id",
+    "parse_key_name",
+    "plan_slot_edit",
+    "PerKeyEffectEngine::apply_effect_static",
+    "encode_json",
+]

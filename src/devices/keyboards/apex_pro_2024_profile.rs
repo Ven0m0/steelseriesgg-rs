@@ -867,4 +867,140 @@ mod tests {
         assert!(region_from_chunks(&short).is_err());
         assert!(region_from_chunks(&chunks[..39]).is_err());
     }
+
+    fn with_entry(mut data: Vec<u8>, at: usize, bytes: [u8; ENTRY_LEN]) -> Vec<u8> {
+        data[at..at + ENTRY_LEN].copy_from_slice(&bytes);
+        seal(&mut data);
+        data
+    }
+
+    #[test]
+    fn meta_changes_that_do_nothing_or_are_not_admitted_are_refused() {
+        let original = region();
+        let meta = |key, target| SlotChange::Meta { key, target };
+        let refused = |region: &[u8], change| plan_slot_edit(region, &[change]).is_err();
+
+        assert!(
+            refused(&original, meta(0xE5, MetaTarget::Off)),
+            "an empty entry switched off is no change"
+        );
+        assert!(
+            refused(&original, meta(0xF0, MetaTarget::Key(0x46))),
+            "the key has no normal slot"
+        );
+        assert!(
+            refused(&original, meta(0xE5, MetaTarget::Key(0xF0))),
+            "not a normal key"
+        );
+        assert!(
+            refused(&original, meta(0xE5, MetaTarget::Media(0x01))),
+            "not one of GG's media keys"
+        );
+
+        let at = META_MAPPING + ENTRY_LEN * slot_of(0xE5).unwrap();
+        let gg_action = with_entry(original.clone(), at, [0x62, 0x01, 0, 0, 0]);
+        assert!(
+            refused(&gg_action, meta(0xE5, MetaTarget::Key(0x46))),
+            "a GG META action is left alone"
+        );
+
+        let tail = with_entry(original.clone(), at, [0x00, 0, 0x07, 0, 0]);
+        assert!(
+            refused(&tail, meta(0xE5, MetaTarget::Key(0x46))),
+            "an empty entry with a non-zero tail would lose the tail"
+        );
+    }
+
+    #[test]
+    fn a_meta_off_next_to_a_real_change_is_skipped_without_a_plan_line() {
+        let original = region();
+        let plan = plan_slot_edit(
+            &original,
+            &[
+                SlotChange::Meta {
+                    key: 0xE5,
+                    target: MetaTarget::Off,
+                },
+                SlotChange::Remap { key: 0x04, to: 0x05 },
+            ],
+        )
+        .unwrap();
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(plan.entries[0].field, "binding");
+    }
+
+    #[test]
+    fn the_same_key_may_change_in_different_fields() {
+        let original = region();
+        let plan = plan_slot_edit(
+            &original,
+            &[
+                SlotChange::Remap { key: 0x04, to: 0x05 },
+                SlotChange::Actuation {
+                    key: 0x04,
+                    point: (128, 118),
+                },
+                SlotChange::RapidTrigger { key: 0x04, on: true },
+            ],
+        )
+        .unwrap();
+        let fields: Vec<_> = plan.entries.iter().map(|e| e.field).collect();
+        assert_eq!(fields, ["binding", "actuation", "Rapid Trigger"]);
+        let lines: Vec<_> = plan.entries.iter().map(PlanEntry::line).collect();
+        assert!(lines[1].contains("2e 2a (1.8 mm) -> 80 76 (3.0 mm)"), "{}", lines[1]);
+    }
+
+    #[test]
+    fn second_point_edits_check_the_key_the_point_and_the_dual_entry() {
+        let original = region();
+        let second = |key, point| SlotChange::Second { key, point };
+
+        assert!(
+            plan_slot_edit(&original, &[second(0x29, (46, 42))]).is_err(),
+            "Esc has no analog switch"
+        );
+        assert!(
+            plan_slot_edit(&original, &[second(0x04, (47, 42))]).is_err(),
+            "not a GG step"
+        );
+
+        let at = DUAL_MAPPING + ENTRY_LEN * 29;
+        let gg_action = with_entry(original.clone(), at, [0x62, 0x01, 0, 0, 0]);
+        assert!(plan_slot_edit(&gg_action, &[second(0x04, (46, 42))]).is_err());
+
+        let dual = with_entry(original.clone(), at, [0x51, 0x05, 0, 0, 0]);
+        let plan = plan_slot_edit(&dual, &[second(0x04, (128, 118))]).unwrap();
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(
+            (plan.image[SECOND_FIRE + 29], plan.image[SECOND_RESET + 29]),
+            (128, 118)
+        );
+
+        let plan = plan_slot_edit(&original, &[second(0x04, (128, 118))]).unwrap();
+        assert_eq!(plan.entries[0].old, [255, 255], "from off");
+        assert!(
+            plan.entries[0].line().contains("ff ff (off) -> 80 76 (3.0 mm)"),
+            "{}",
+            plan.entries[0].line()
+        );
+        assert!(
+            plan_slot_edit(&original, &[second(0x04, SECOND_POINT_OFF)]).is_err(),
+            "already off"
+        );
+    }
+
+    #[test]
+    fn rapid_trigger_turns_off_again_and_needs_an_analog_key() {
+        let original = region();
+        let on = plan_slot_edit(&original, &[SlotChange::RapidTrigger { key: 0x04, on: true }]).unwrap();
+        assert_eq!(on.image[RELEASE + 29], RELEASE_RAPID_TRIGGER);
+        let off = plan_slot_edit(&on.image, &[SlotChange::RapidTrigger { key: 0x04, on: false }]).unwrap();
+        assert_eq!(off.image[RELEASE + 29], RELEASE_OFF);
+        assert_eq!(off.entries[0].old, [RELEASE_RAPID_TRIGGER]);
+        assert!(plan_slot_edit(&original, &[SlotChange::RapidTrigger { key: 0x29, on: true }]).is_err());
+        assert!(
+            plan_slot_edit(&original, &[SlotChange::RapidTrigger { key: 0x04, on: false }]).is_err(),
+            "already off"
+        );
+    }
 }
