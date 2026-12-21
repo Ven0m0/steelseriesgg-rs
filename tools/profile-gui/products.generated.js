@@ -5,7 +5,7 @@
 // `--check` (and `selftest.mjs`) fails when Rust moved and this file did not.
 globalThis.SsggProducts = {
   generatedFrom: ["src/devices/mod.rs","src/devices/keyboards/models.rs","src/devices/keyboards/onboard.rs"],
-  sourceHash: "4d28f3db11804e68",
+  sourceHash: "35db000f297f553e",
   productCount: 103,
   namedCount: 103,
   nameFallback: "Unknown SteelSeries Device",
