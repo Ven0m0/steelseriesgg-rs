@@ -544,7 +544,7 @@ impl EffectEngine {
             Effect::Gradient { start, end } => {
                 // Pre-allocate capacity and calculate division once
                 self.cached_colors.reserve(self.zone_count);
-                let divisor = ((self.zone_count - 1).max(1)) as f32;
+                let divisor = self.zone_count.saturating_sub(1).max(1) as f32;
 
                 for i in 0..self.zone_count {
                     let t = i as f32 / divisor;
