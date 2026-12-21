@@ -107,10 +107,10 @@ systemctl --user enable --now ssgg.service   # optional
 For boot without login: `sudo loginctl enable-linger $USER`. The daemon then runs outside a login session and
 needs the `input` group (see [Device permissions](#device-permissions-udev)).
 
-### Installers: deb, AppImage, MSI (generic x86-64)
+### Installers: deb, AppImage, MSI
 
-Each release carries `ssgg-<version>-x86_64.deb`, `.AppImage` and `.msi` with their `sha256sums-installers-*.txt`.
-They hold the windowed editor `ssgg-gui` with the `ssgg` CLI next to it.
+Each release carries `ssgg-<version>-x86_64.deb`, `.AppImage` and `.msi` (generic x86-64) with their
+`sha256sums-installers-*.txt`, plus `ssgg-<version>-x86_64-v3.msi` for x86-64-v3 CPUs (AVX2). They hold the windowed editor `ssgg-gui` with the `ssgg` CLI next to it.
 
 - **deb** (Debian, Ubuntu 22.04 and later): `sudo apt install ./ssgg-<version>-x86_64.deb`. Installs `/usr/bin/ssgg`,
   `/usr/bin/ssgg-gui`, the udev rule (`/usr/lib/udev/rules.d/70-steelseries.rules`, reloaded on install) and the

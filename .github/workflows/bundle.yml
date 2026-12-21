@@ -1,8 +1,9 @@
 name: Installers
 
 # MSI, deb and AppImage of ssgg-gui with the ssgg CLI next to it (Tauri bundler, see tauri.conf.json and
-# scripts/package.sh / package.ps1). Generic x86-64 only. Without a tag the installers are kept as workflow
-# artifacts; with one they are also uploaded to that release as ssgg-<version>-x86_64.{msi,deb,AppImage}.
+# scripts/package.sh / package.ps1). Generic x86-64; the MSI is also built for x86-64-v3 (ssgg-<version>-x86_64-v3.msi).
+# Without a tag the installers are kept as workflow artifacts; with one they are also uploaded to that release as
+# ssgg-<version>-x86_64.{msi,deb,AppImage}.
 # Pull requests that touch the packaging build them too, so a release is not the first run.
 
 on:
@@ -83,11 +84,21 @@ jobs:
           gh release upload "$TAG" * --clobber --repo "$GITHUB_REPOSITORY"
 
   windows:
-    name: MSI
+    name: MSI${{ matrix.suffix }}
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86-64
+            suffix: ""
+          - cpu: x86-64-v3
+            suffix: "-v3"
+    env:
+      RUSTFLAGS: -Ctarget-cpu=${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,6 +109,8 @@ jobs:
           toolchain: 1.100.1
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.cpu }}
       - name: Install tauri-cli
         run: cargo install tauri-cli --version 2.13.1 --locked
       - name: Build installer
@@ -107,14 +120,15 @@ jobs:
         shell: pwsh
         env:
           TAG: ${{ inputs.tag }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           $version = $env:TAG -replace '^v', ''
           if (-not $version) { $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value }
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName "out/ssgg-$version-x86_64.msi"
+          Copy-Item (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName "out/ssgg-$version-x86_64$env:SUFFIX.msi"
       - uses: actions/upload-artifact@v7
         with:
-          name: installers-windows
+          name: installers-windows${{ matrix.suffix }}
           path: out/*
       - name: Upload to release
         if: ${{ inputs.tag != '' }}
@@ -122,8 +136,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           Set-Location out
           Get-ChildItem *.msi | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
-            Out-File -Encoding ascii sha256sums-installers-windows.txt
+            Out-File -Encoding ascii "sha256sums-installers-windows$env:SUFFIX.txt"
           gh release upload "$env:TAG" (Get-ChildItem).Name --clobber --repo "$env:GITHUB_REPOSITORY"
