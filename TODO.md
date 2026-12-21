@@ -1,0 +1,1 @@
+- [ ] fix the release builds. There is no v3 build gor ssgg-0.3.0-x86_64.msi and the gui binaries arent build
