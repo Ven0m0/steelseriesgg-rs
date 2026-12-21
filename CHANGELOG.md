@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.1](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.0...v0.3.1) (2026-12-21)
+
+
+### Fixed
+
+* **rgb:** no underflow for a gradient on a board with no zones ([1c7ec56](https://github.com/Ven0m0/steelseriesgg-rs/commit/1c7ec56ca9fb513fb78c6a553c8704268607855d))
+
 ## [0.3.0](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.2.12...v0.3.0) (2026-12-20)
 
 
