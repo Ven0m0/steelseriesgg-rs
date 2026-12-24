@@ -6,7 +6,7 @@ repository = "https://github.com/Ven0m0/steelseriesgg-rs"
 readme = "README.md"
 license = "MIT"
 edition = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 keywords = ["steelseries", "rgb", "gaming", "linux", "audio"]
 categories = ["hardware-support", "games"]
 # Tauri's bundler (scripts/package.*) takes this as the app binary; `cargo run --bin ssgg` for the CLI.
