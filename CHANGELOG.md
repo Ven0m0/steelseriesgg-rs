@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.2](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.1...v0.3.2) (2026-12-24)
+
+
+### Changed
+
+* bump the cargo-all group with 2 updates ([f51f5b8](https://github.com/Ven0m0/steelseriesgg-rs/commit/f51f5b89e29154f55d68a32963099ace21b48e1a))
+* update dependency rust to v1.101.0 ([7805ec1](https://github.com/Ven0m0/steelseriesgg-rs/commit/7805ec17f911b06b0678297fd59865fbbf68b896))
+
 ## [0.3.1](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.0...v0.3.1) (2026-12-21)
 
 
