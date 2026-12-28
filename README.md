@@ -44,7 +44,8 @@ systemctl --user enable --now ssgg.service
 - Apex 3 / Apex 3 TKL
 - Apex 5
 - Apex 7 / Apex 7 TKL
-- Experimental, never run on hardware (community-fork protocol data): Apex 9 TKL / Mini, Apex M750 (solid colour only),
+- Experimental, never run on hardware (community-fork protocol data): legacy Apex siblings `0x1204`, `0x1206`,
+  `0x1208`, `0x120A`, Apex 9 TKL / Mini, Apex M750 (solid colour only),
   Apex 5 / Apex 7 TKL / Apex Pro TKL lighting
 
 ### Mice (`ssgg mouse`)

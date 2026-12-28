@@ -367,7 +367,7 @@ update is out of scope for ssgg and stays that way until a hardware-confirmed se
 | Apex 3 TKL `0x1622` | `0x21`, `0x22`; `0x23` is a placeholder with the wrong range |
 | Apex M750 `0x0616` | One solid colour through the `0x8E` size byte |
 | Legacy Apex `0x1202` | `00 07 00` five zones with brightness (class `ApexLegacy`) |
-| Legacy siblings `0x1204`, `0x1206`, `0x1208`, `0x120A` | Same class and frame since 2026-12-28, `[EXPERIMENTAL]`, untested |
+| Legacy siblings `0x1204`, `0x1206`, `0x1208`, `0x120A` | Same class and frame since 2026-12-28 on the assumption that they share the `apex` frames (only apex-350 and apex-300 are documented as including apex-raw), `[EXPERIMENTAL]`, untested; `0x1206` may need driver mode `00 02 00` |
 | Apex M650 `0x0615`, apex-raw `0x1200` (brightness `00 05 01`, layout undocumented), Holtek small boards, M800 | No driver |
 
 ---
