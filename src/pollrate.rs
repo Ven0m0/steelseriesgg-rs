@@ -385,9 +385,93 @@ fn windows_hid_poll_ioctl(device_type: DeviceType, set_ms: Option<u32>) -> Resul
     result
 }
 
+/// Where `ssgg pollrate --persistent` writes the usbhid options on Linux.
+pub const MODPROBE_CONF: &str = "/etc/modprobe.d/ssgg-usbhid.conf";
+
+/// [EXPERIMENTAL] The `modprobe.d` text that makes the kernel load `usbhid` with the saved rates, or `None` when
+/// neither rate is set. `usbhid` reads `mousepoll` / `kbpoll` when it loads, so the file applies from the next boot
+/// (an initramfs rebuild may be needed if `usbhid` loads from it). Untested on a Linux system.
+pub fn modprobe_conf(mouse_hz: Option<u32>, keyboard_hz: Option<u32>) -> Result<Option<String>> {
+    let mut options = Vec::new();
+    if let Some(hz) = mouse_hz {
+        options.push(format!("mousepoll={}", PollRate::from_hz(hz)?.to_sysfs_value()?));
+    }
+    if let Some(hz) = keyboard_hz {
+        options.push(format!("kbpoll={}", PollRate::from_hz(hz)?.to_sysfs_value()?));
+    }
+    Ok((!options.is_empty()).then(|| {
+        format!(
+            "# Written by `ssgg pollrate --persistent`.\noptions usbhid {}\n",
+            options.join(" ")
+        )
+    }))
+}
+
+/// [EXPERIMENTAL] Unbind and rebind every `usbhid` interface of a SteelSeries device (vendor `0x1038`) so the kernel
+/// reads `mousepoll` / `kbpoll` again and a new rate applies without a replug. Returns the interface names it
+/// rebound. The device's hidraw and evdev nodes disappear and come back, so a program that holds them (the daemon,
+/// `ssgg remap run`) loses them. `sysfs` is `/sys` in production; a test passes a copy of its layout. Untested on a
+/// Linux system.
+pub fn rebind_steelseries_interfaces(sysfs: &std::path::Path) -> Result<Vec<String>> {
+    let driver = sysfs.join("bus/usb/drivers/usbhid");
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&driver)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        // Interface entries look like `1-2:1.0`; the device they belong to is the part before the colon.
+        let Some((device, _)) = name.split_once(':') else {
+            continue;
+        };
+        let vendor = std::fs::read_to_string(sysfs.join("bus/usb/devices").join(device).join("idVendor"));
+        let is_steelseries = vendor
+            .ok()
+            .and_then(|text| u16::from_str_radix(text.trim(), 16).ok())
+            .is_some_and(|id| id == crate::STEELSERIES_VENDOR_ID);
+        if is_steelseries {
+            names.push(name);
+        }
+    }
+    names.sort();
+    for name in &names {
+        std::fs::write(driver.join("unbind"), name)?;
+        std::fs::write(driver.join("bind"), name)?;
+    }
+    Ok(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_modprobe_file_lists_only_the_rates_that_are_set() {
+        assert_eq!(modprobe_conf(None, None).unwrap(), None);
+        let both = modprobe_conf(Some(500), Some(1000)).unwrap().unwrap();
+        assert!(both.ends_with("options usbhid mousepoll=2 kbpoll=1\n"), "{both}");
+        let keyboard = modprobe_conf(None, Some(125)).unwrap().unwrap();
+        assert!(keyboard.ends_with("options usbhid kbpoll=8\n"), "{keyboard}");
+        assert!(modprobe_conf(Some(4000), None).is_err());
+    }
+
+    // The interface entries are named `1-2:1.0`; a colon is not a valid file name on Windows.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rebind_touches_only_steelseries_interfaces() {
+        let root = tempfile::tempdir().unwrap();
+        let driver = root.path().join("bus/usb/drivers/usbhid");
+        let devices = root.path().join("bus/usb/devices");
+        std::fs::create_dir_all(&driver).unwrap();
+        for (device, vendor) in [("1-2", "1038\n"), ("1-3", "046d\n")] {
+            std::fs::create_dir_all(devices.join(device)).unwrap();
+            std::fs::write(devices.join(device).join("idVendor"), vendor).unwrap();
+            std::fs::write(driver.join(format!("{device}:1.0")), "").unwrap();
+        }
+        // Not an interface entry: the driver directory also holds `bind`, `unbind` and the like.
+        std::fs::write(driver.join("module"), "").unwrap();
+        let names = rebind_steelseries_interfaces(root.path()).unwrap();
+        assert_eq!(names, ["1-2:1.0"]);
+        assert_eq!(std::fs::read_to_string(driver.join("unbind")).unwrap(), "1-2:1.0");
+        assert_eq!(std::fs::read_to_string(driver.join("bind")).unwrap(), "1-2:1.0");
+    }
 
     #[test]
     fn test_poll_rate_conversion() {

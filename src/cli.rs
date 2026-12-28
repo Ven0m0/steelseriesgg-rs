@@ -1270,9 +1270,16 @@ pub(crate) enum PollrateAction {
         /// Note: Rates above 1000Hz cannot be set through the Linux kernel parameter
         rate: u32,
 
-        /// Save to config and apply on daemon startup
+        /// Save to config and apply on daemon startup; on Linux also write /etc/modprobe.d/ssgg-usbhid.conf
+        /// so the kernel loads usbhid with the saved rates (EXPERIMENTAL, untested)
         #[arg(long)]
         persistent: bool,
+
+        /// Linux: unbind and rebind every SteelSeries usbhid interface so the new rate applies at once. The
+        /// device's hidraw and evdev nodes vanish for a moment: the daemon and `remap run` lose them (EXPERIMENTAL,
+        /// untested)
+        #[arg(long)]
+        rebind: bool,
     },
 
     /// Set keyboard polling rate
@@ -1281,9 +1288,16 @@ pub(crate) enum PollrateAction {
         /// Note: Rates above 1000Hz cannot be set through the Linux kernel parameter
         rate: u32,
 
-        /// Save to config and apply on daemon startup
+        /// Save to config and apply on daemon startup; on Linux also write /etc/modprobe.d/ssgg-usbhid.conf
+        /// so the kernel loads usbhid with the saved rates (EXPERIMENTAL, untested)
         #[arg(long)]
         persistent: bool,
+
+        /// Linux: unbind and rebind every SteelSeries usbhid interface so the new rate applies at once. The
+        /// device's hidraw and evdev nodes vanish for a moment: the daemon and `remap run` lose them (EXPERIMENTAL,
+        /// untested)
+        #[arg(long)]
+        rebind: bool,
     },
 
     /// Show current polling rates

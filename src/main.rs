@@ -1196,11 +1196,53 @@ async fn cmd_profile(action: ProfileAction) -> Result<()> {
     Ok(())
 }
 
+/// `--rebind`: make the kernel read the new usbhid rate for the SteelSeries interfaces that are already bound.
+fn pollrate_rebind(rebind: bool) -> Result<()> {
+    if !rebind {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let names = steelseries_gg::pollrate::rebind_steelseries_interfaces(std::path::Path::new("/sys"))?;
+        if names.is_empty() {
+            println!("[EXPERIMENTAL] No SteelSeries usbhid interface to rebind.");
+        } else {
+            println!(
+                "[EXPERIMENTAL] Rebound {} usbhid interface(s): {}",
+                names.len(),
+                names.join(", ")
+            );
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err(Error::Other("--rebind is only available on Linux".to_string()))
+}
+
+/// `--persistent` on Linux: let the kernel load usbhid with the saved rates from the next boot on.
+fn pollrate_write_modprobe(saved: &steelseries_gg::config::PollRateConfig) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if let Some(text) = steelseries_gg::pollrate::modprobe_conf(saved.mouse_hz, saved.keyboard_hz)? {
+        std::fs::write(steelseries_gg::pollrate::MODPROBE_CONF, text)?;
+        println!(
+            "[EXPERIMENTAL] Wrote {}: usbhid loads with these rates from the next boot (an initramfs rebuild may be needed).",
+            steelseries_gg::pollrate::MODPROBE_CONF
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = saved;
+    Ok(())
+}
+
 async fn cmd_pollrate(action: PollrateAction) -> Result<()> {
     use steelseries_gg::pollrate::{DeviceType, PollRate, get_poll_rate, set_poll_rate};
 
     match action {
-        PollrateAction::Mouse { rate, persistent } => {
+        PollrateAction::Mouse {
+            rate,
+            persistent,
+            rebind,
+        } => {
             let poll_rate = PollRate::from_hz(rate)?;
 
             // Warn about hardware requirements for high poll rates
@@ -1212,16 +1254,22 @@ async fn cmd_pollrate(action: PollrateAction) -> Result<()> {
 
             set_poll_rate(DeviceType::Mouse, poll_rate).await?;
             println!("Mouse polling rate set to {} Hz", rate);
+            pollrate_rebind(rebind)?;
 
             if persistent {
                 let mut config = Config::load_async().await?;
                 config.poll_rate.mouse_hz = Some(rate);
                 config.save_async().await?;
                 println!("Setting saved to config (will apply on daemon startup)");
+                pollrate_write_modprobe(&config.poll_rate)?;
             }
         }
 
-        PollrateAction::Keyboard { rate, persistent } => {
+        PollrateAction::Keyboard {
+            rate,
+            persistent,
+            rebind,
+        } => {
             let poll_rate = PollRate::from_hz(rate)?;
 
             // Warn about hardware requirements for high poll rates
@@ -1233,12 +1281,14 @@ async fn cmd_pollrate(action: PollrateAction) -> Result<()> {
 
             set_poll_rate(DeviceType::Keyboard, poll_rate).await?;
             println!("Keyboard polling rate set to {} Hz", rate);
+            pollrate_rebind(rebind)?;
 
             if persistent {
                 let mut config = Config::load_async().await?;
                 config.poll_rate.keyboard_hz = Some(rate);
                 config.save_async().await?;
                 println!("Setting saved to config (will apply on daemon startup)");
+                pollrate_write_modprobe(&config.poll_rate)?;
             }
         }
 
