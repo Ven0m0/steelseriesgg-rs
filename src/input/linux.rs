@@ -4,7 +4,9 @@
 //! Safety model: every grab lives in a [`Grabbed`] whose `Drop` ungrabs, and the session releases
 //! every virtual key and ungrabs on each exit path (stop flag, escape chord, error, drop). Grabs
 //! are also released by the kernel when the file descriptor closes, e.g. if the process dies.
-//! Hot-plug is not handled: a vanished device ends the session with an error.
+//! Hot-plug: when the keyboard vanishes the virtual keys are released and the loop waits for it to come back, then
+//! grabs it again with a fresh [`Remapper`]. A device that cannot be read for another reason ends the session with an
+//! error. [EXPERIMENTAL] the reconnect path has not run against a real unplug.
 
 use std::io;
 use std::path::PathBuf;
@@ -31,6 +33,42 @@ const POLL_SLICE: Duration = Duration::from_millis(100);
 const RELEASE_WAIT: Duration = Duration::from_secs(5);
 /// Time for the desktop to notice the new virtual device before the first event is emitted.
 const VIRTUAL_DEVICE_SETTLE: Duration = Duration::from_millis(300);
+/// How often to look for the keyboard again after it was unplugged.
+const RECONNECT_POLL: Duration = Duration::from_millis(500);
+/// Time for udev to set the permissions of a node that has just appeared, before it is opened and grabbed.
+const RECONNECT_SETTLE: Duration = Duration::from_millis(500);
+
+/// How a session's loop ended without an error.
+#[derive(Debug, PartialEq, Eq)]
+enum PumpEnd {
+    /// The stop flag was set or the escape chord was held.
+    Stopped,
+    /// A grabbed keyboard went away.
+    Unplugged,
+}
+
+/// What `poll` reported for one grabbed device.
+#[derive(Debug, PartialEq, Eq)]
+enum Readiness {
+    Idle,
+    Readable,
+    Gone,
+}
+
+fn readiness(revents: PollFlags) -> Readiness {
+    if revents.intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL) {
+        Readiness::Gone
+    } else if revents.is_empty() {
+        Readiness::Idle
+    } else {
+        Readiness::Readable
+    }
+}
+
+/// An unplugged evdev node answers reads with `ENODEV`.
+fn is_unplugged(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error())
+}
 
 /// True when a device is a SteelSeries keyboard node we should grab.
 fn is_target(vendor: u16, product: u16, has_letter_keys: bool, product_filter: Option<u16>) -> bool {
@@ -100,18 +138,22 @@ impl Session {
             .map_err(|e| comm_error("writing to the virtual device", e))
     }
 
-    fn pump(&mut self, stop: &AtomicBool) -> Result<()> {
+    fn pump(&mut self, stop: &AtomicBool) -> Result<PumpEnd> {
         while !stop.load(Ordering::SeqCst) && self.remapper.is_active() {
             let timeout = self.remapper.next_deadline().map_or(POLL_SLICE, |d| {
                 d.saturating_duration_since(Instant::now()).min(POLL_SLICE)
             });
-            for index in poll_ready(&self.devices, timeout)? {
+            let Some(ready) = poll_ready(&self.devices, timeout)? else {
+                return Ok(PumpEnd::Unplugged);
+            };
+            for index in ready {
                 let mut effects = Vec::new();
                 let path = self.devices[index].path.clone();
-                let events = self.devices[index]
-                    .device
-                    .fetch_events()
-                    .map_err(|e| comm_error(&format!("reading {}", path.display()), e))?;
+                let events = match self.devices[index].device.fetch_events() {
+                    Ok(events) => events,
+                    Err(e) if is_unplugged(&e) => return Ok(PumpEnd::Unplugged),
+                    Err(e) => return Err(comm_error(&format!("reading {}", path.display()), e)),
+                };
                 let now = Instant::now();
                 for event in events {
                     if let Some(key_event) = translate(event.event_type().0, event.code(), event.value()) {
@@ -126,7 +168,7 @@ impl Session {
                 info!("escape chord held: stopping");
             }
         }
-        Ok(())
+        Ok(PumpEnd::Stopped)
     }
 
     /// Release every virtual key, then every grab. Safe to call more than once.
@@ -146,29 +188,27 @@ impl Drop for Session {
     }
 }
 
-/// Indices of devices with data to read. A hung-up or errored device is an error.
-fn poll_ready(devices: &[Grabbed], timeout: Duration) -> Result<Vec<usize>> {
+/// Indices of devices with data to read, or `None` when a device hung up (unplugged).
+fn poll_ready(devices: &[Grabbed], timeout: Duration) -> Result<Option<Vec<usize>>> {
     let mut fds: Vec<PollFd<'_>> = devices.iter().map(|g| PollFd::new(&g.device, PollFlags::IN)).collect();
     let timespec = Timespec::try_from(timeout).map_err(|e| Error::Other(format!("invalid poll timeout: {e}")))?;
     match rustix::event::poll(&mut fds, Some(&timespec)) {
         Ok(_) => {}
-        Err(rustix::io::Errno::INTR) => return Ok(Vec::new()),
+        Err(rustix::io::Errno::INTR) => return Ok(Some(Vec::new())),
         Err(e) => return Err(comm_error("polling input devices", io::Error::from(e))),
     }
     let mut ready = Vec::new();
     for (i, fd) in fds.iter().enumerate() {
-        let revents = fd.revents();
-        if revents.intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL) {
-            return Err(Error::DeviceCommunication(format!(
-                "{} went away",
-                devices[i].path.display()
-            )));
-        }
-        if !revents.is_empty() {
-            ready.push(i);
+        match readiness(fd.revents()) {
+            Readiness::Gone => {
+                info!("{} went away", devices[i].path.display());
+                return Ok(None);
+            }
+            Readiness::Readable => ready.push(i),
+            Readiness::Idle => {}
         }
     }
-    Ok(ready)
+    Ok(Some(ready))
 }
 
 fn find_targets(product_filter: Option<u16>) -> Vec<(PathBuf, Device)> {
@@ -225,7 +265,7 @@ fn build_virtual_device(targets: &[(PathBuf, Device)], bindings: &BindingSet) ->
 pub fn run(bindings: &BindingSet, product_filter: Option<u16>, stop: &AtomicBool) -> Result<()> {
     let remapper = Remapper::new(bindings, RemapperConfig::default())?;
 
-    let targets = find_targets(product_filter);
+    let mut targets = find_targets(product_filter);
     if targets.is_empty() {
         return Err(Error::DeviceNotFound(
             "no readable SteelSeries keyboard input node (check the udev rules and the input group)".to_string(),
@@ -240,21 +280,49 @@ pub fn run(bindings: &BindingSet, product_filter: Option<u16>, stop: &AtomicBool
         virt,
         remapper,
     };
-    for (path, mut device) in targets {
-        wait_until_no_keys_held(&device, &path, stop)?;
-        device.grab().map_err(|e| {
-            comm_error(
-                &format!("grabbing {} (is another program capturing it?)", path.display()),
-                e,
-            )
-        })?;
-        info!("grabbed {} ({})", device.name().unwrap_or("unnamed"), path.display());
-        session.devices.push(Grabbed { path, device });
-    }
+    loop {
+        for (path, mut device) in targets {
+            wait_until_no_keys_held(&device, &path, stop)?;
+            device.grab().map_err(|e| {
+                comm_error(
+                    &format!("grabbing {} (is another program capturing it?)", path.display()),
+                    e,
+                )
+            })?;
+            info!("grabbed {} ({})", device.name().unwrap_or("unnamed"), path.display());
+            session.devices.push(Grabbed { path, device });
+        }
 
-    let result = session.pump(stop);
-    session.shutdown();
-    result
+        let result = session.pump(stop);
+        session.shutdown();
+        if result? == PumpEnd::Stopped {
+            return Ok(());
+        }
+        info!("keyboard unplugged: waiting for it to come back");
+        session.remapper = Remapper::new(bindings, RemapperConfig::default())?;
+        let Some(found) = wait_for_targets(product_filter, stop) else {
+            return Ok(());
+        };
+        targets = found;
+    }
+}
+
+/// Block until a matching keyboard node shows up again; `None` when `stop` is set first.
+fn wait_for_targets(product_filter: Option<u16>, stop: &AtomicBool) -> Option<Vec<(PathBuf, Device)>> {
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return None;
+        }
+        if !find_targets(product_filter).is_empty() {
+            sleep(RECONNECT_SETTLE);
+            // The nodes found a moment ago may be gone again, or not yet permitted: look once more after the settle time.
+            let found = find_targets(product_filter);
+            if !found.is_empty() {
+                return Some(found);
+            }
+        }
+        sleep(RECONNECT_POLL);
+    }
 }
 
 #[cfg(test)]
@@ -268,6 +336,27 @@ mod tests {
         assert!(!is_target(0x1038, 0x1628, true, Some(0x1612)));
         assert!(!is_target(0x1038, 0x1628, false, None));
         assert!(!is_target(0x046d, 0x1628, true, None));
+    }
+
+    #[test]
+    fn a_hung_up_or_errored_device_is_gone_and_data_is_readable() {
+        assert_eq!(readiness(PollFlags::empty()), Readiness::Idle);
+        assert_eq!(readiness(PollFlags::IN), Readiness::Readable);
+        for flags in [
+            PollFlags::HUP,
+            PollFlags::ERR,
+            PollFlags::NVAL,
+            PollFlags::IN | PollFlags::HUP,
+        ] {
+            assert_eq!(readiness(flags), Readiness::Gone, "{flags:?}");
+        }
+    }
+
+    #[test]
+    fn only_enodev_counts_as_an_unplug() {
+        assert!(is_unplugged(&io::Error::from_raw_os_error(19)));
+        assert!(!is_unplugged(&io::Error::from_raw_os_error(13)));
+        assert!(!is_unplugged(&io::Error::other("x")));
     }
 
     #[test]
