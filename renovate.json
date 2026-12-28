@@ -10,7 +10,6 @@
     ":ignoreModulesAndTests",
     "docker:enableMajor",
     "preview:dockerCompose",
-    ":enablePreCommit",
     ":semanticCommits",
     ":semanticCommitTypeAll(deps)",
     ":semanticCommitScopeDisabled"
@@ -49,17 +48,6 @@
     {
       "description": "Automerge lock file maintenance with an automatic PR fallback",
       "matchUpdateTypes": ["lockFileMaintenance"],
-      "automerge": true,
-      "automergeType": "branch",
-      "platformAutomerge": false,
-      "prCreation": "immediate",
-      "dependencyDashboardApproval": false,
-      "recreateWhen": "always",
-      "pruneBranchAfterAutomerge": true
-    },
-    {
-      "description": "Automerge pre-commit hooks with an automatic PR fallback",
-      "matchManagers": ["pre-commit"],
       "automerge": true,
       "automergeType": "branch",
       "platformAutomerge": false,
