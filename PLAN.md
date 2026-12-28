@@ -3,6 +3,9 @@
 Single backlog for steelseriesgg-rs. Replaces the earlier backlog and work-order documents.
 Last reviewed 2026-10-21 against branch `feat/backlog-2026-10` (software-only round: everything below marked
 "untested" has no hardware result yet).
+Software sweep 2026-12-28 (branch `feat/plan-backlog-2026-12`, nothing run on hardware): editor Write status, legacy Apex
+siblings, remapper hot-plug, `pollrate --rebind` / modprobe.d; see the P7 and P9 entries. The open items that remain need a
+device or a GitHub post. Issues #173, #257, #283, #165 and #372 are closed; #276, #211 and #277 are open.
 
 Read `AGENTS.md` (same file as `CLAUDE.md`) and `.claude/rules/experimental-protocol.md` before any code change.
 Protocol facts for the Apex Pro TKL 2023 are in `AGENTS.md` ("Protocol research notes") and
@@ -118,7 +121,7 @@ only. The frames ssgg sends match; no firmware reason found. Open differences:
 1. **[HW, outside tester]** `yann-morin-1998` offered to test on #257. Push a branch, post exact commands
    (`ssgg -d rgb color FF0000`, `ssgg rgb off`, `ssgg rgb brightness 50`) and ask for debug logs. Confirm with the
    user before posting on GitHub.
-2. #257 duplicates #173; close #257 in favour of #173 once the test result is in (ask the user first).
+2. ~~#257 duplicates #173~~ both closed (2026-10-25).
 
 ## P4. Apex Pro original (`0x1610`) RGB does nothing on Linux (issue #283)
 
@@ -134,14 +137,13 @@ Answered 2026-12-06 by issue #372 (another reporter, ISO-DE, CachyOS, ssgg 0.2.4
 colours, wave/spectrum streaming, per-key named keys and daemon restore work on Linux. Fixed after that report: the
 ISO keys `#` / `ISO\` in the full-size map, per-key changes after an effect or the daemon (the streamed frame is now
 saved as the merge base), hex `test-matrix` codes, the daemon's start-up warning flood and its static-frame resends.
-Remaining: the ISO keys, brightness, off and release on `0x1610` are untested; #283 can be closed in favour of #372
-(ask first). Which collection Windows discovery picks for `0x1610` is unknown.
+Remaining: the ISO keys, brightness, off and release on `0x1610` are untested; #283 and #372 are closed. Which collection Windows discovery picks for `0x1610` is unknown.
 
 ## P5. GitHub close-out (ask before any GitHub write)
 
 - #211 (Arctis Nova Pro Omni `0x2290`): now detect-only (its protocol is unknown; `GenericHeadset`'s guessed `06 xx`
   bytes are no longer sent to it). Needs a capture (`scripts/capture-device.ps1`) before any support. #165 (Apex Pro
-  TKL Wireless 2023 `0x1630`): registered in code with tests. Ask the reporter to confirm on hardware, then close.
+  TKL Wireless 2023 `0x1630`): registered in code with tests; the issue is closed.
 - #276 (Aerox 9 Wireless `0x1858`, Arctis Nova 7 `0x22A1`, Apex M750 `0x0616`): all three now have `[EXPERIMENTAL]`
   support on the branch (mouse Modern family, Nova 7 family, M750 solid colour). Ask the reporter to test with exact
   commands; none ran on hardware.
@@ -169,9 +171,12 @@ re-apply by hand) and JaimeMarques/steelseriesgg-rs `fix/audit-safety-and-ui`. R
 save behind `--yes` and only on a hardware-confirmed family. Fork headset data derives from HeadsetControl (GPL-3.0)
 and OpenRGB (GPL-2.0): take facts, write our own code and test vectors.
 
-- Pollrate rebind and persistence: Sarhan `src/pollrate.rs` unbinds and rebinds the SteelSeries `usbhid`
-  interfaces so a changed `mousepoll`/`kbpoll` applies at once, and `--persistent` writes
-  `/etc/modprobe.d/ssgg-usbhid.conf`. Ours only writes the parameter and saves to `config.toml`.
+- ~~Pollrate rebind and persistence~~ done 2026-12-28, `[EXPERIMENTAL]`, untested on Linux (WSL is unavailable on the dev
+  machine; the code is clippy-clean for `x86_64-unknown-linux-gnu`): `ssgg pollrate mouse|keyboard --rebind` unbinds and
+  rebinds the SteelSeries (vendor `0x1038`) `usbhid` interfaces, and `--persistent` also writes
+  `/etc/modprobe.d/ssgg-usbhid.conf` (`pollrate::rebind_steelseries_interfaces`, `pollrate::modprobe_conf`). The sysfs write
+  stays module-wide: it changes every usbhid device bound afterwards, not only SteelSeries ones. The rebind drops the hidraw
+  and evdev nodes the daemon and `remap run` hold.
 Taken on the branch (all `[EXPERIMENTAL]` and untested when taken; later hardware results are noted per item, the
 status per command is in the rules file):
 - Input remapper: feature `remap` (`src/input/`, `ssgg remap run|list`). Only key-to-key and key-to-combo, no
@@ -204,11 +209,13 @@ Still open:
   2026-12-11: each board now gets its GG-spec frame from OpenGG, with no probe and no `0x4B` init.
 - ~~Apex 3 (`0x161A`)~~ done 2026-10-25 from GG's spec (10 zones, not tri-zone): class `Apex3`. Old Apex `0x1202`
   done 2026-12-14: class `ApexLegacy`, `00 07 00` five-zone frame confirmed on hardware (Linux) with no driver mode
-  (handoff R2). `0x1206` and the other siblings still not taken.
+  (handoff R2). 2026-12-28: `0x1204`, `0x1206`, `0x1208` and `0x120A` take the same class and frame, `[EXPERIMENTAL]`, untested
+  on those boards. `0x1200` (apex-raw, brightness on `00 05 01` with an undocumented layout) is still not taken.
 - Other headset families: 2026-10-25 the Arctis 7+, Nova 4, Nova 5 / Nova 3 Wireless and Nova Pro families were
   added from GG's specs (`headsets::nova7`); `GenericHeadset` stopped sending its guessed `06 xx` bytes.
 - Nova 7 Gen 2 (`0x227e`) Save `0x09` (Jaime `nova7_gen2.rs`): Save persists to the headset; not taken.
-- Remapper gaps: no hot-plug (an unplugged keyboard ends the session), no LED capability on the virtual device.
+- Remapper gaps: no LED capability on the virtual device. Hot-plug done 2026-12-28 (`input::linux::run` releases the virtual
+  keys, waits for the keyboard and grabs it again; `[EXPERIMENTAL]`, no real unplug tried).
 - Desktop window: `ssgg-gui` (feature `desktop`, Tauri 2 shell with tray icon and hide-on-close; our editor and axum API unchanged) wraps the profile editor (`ssgg gui` was removed). Built and started on Windows
   only; the Linux/Wayland run, in-window save and the live panel against hardware are untested.
 - OLED system monitor (2026-12-12, from OpenGG `src/stats`, `src/screen/font.rs`): `ssgg oled monitor` and the
@@ -286,9 +293,12 @@ these settings by rewriting the slot; it sends no live protection frame, so no l
 
 **Open**
 
-- **A4 anomaly (investigate).** Two of the three editor Writes showed "config 5 written" but changed nothing and left no
-  `gen3-backups/gui-4-*` folder (the first attempt, and the corrected retry after the first landed write). Cause unknown:
-  a stale status line or an editor bug. Next step: repeat a Write in the editor and compare the status with the backup folder.
+- **A4 anomaly (code changed 2026-12-28, unconfirmed on hardware).** Two of the three editor Writes showed "config 5 written"
+  but changed nothing and left no `gen3-backups/gui-4-*` folder. Reading the write path found no way to report "written"
+  without the CLI exiting 0 (which implies the backup folder), so the likeliest cause is a stale status line (`write()`
+  returned silently on a cancelled popup and never cleared the bar) or an old `ssgg-gui` process. Now: cancel says "write
+  cancelled", the send says "writing config N...", and the written line names the backup folder. Next step: repeat a Write in
+  the editor, check that the named folder exists, and check the `ssgg-gui` build date if it does not.
 - **A4 feel test.** Slot 4 holds Rapid Tap on (A/D, mode 0) and Key Guard on Q; test by feel, then restore the
   slot from `%USERPROFILE%\gg-capture-artifacts\p9-backup-20261213\slot4.bin` with `ssgg onboard gen3-restore` if wanted.
   The board runs Config 1 again.
