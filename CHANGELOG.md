@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.2](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.1...v0.3.2) (2026-12-28)
+
+
+### Added
+
+* **keyboards:** wire legacy Apex siblings 0x1204 0x1206 0x1208 0x120A as EXPERIMENTAL ([fa97543](https://github.com/Ven0m0/steelseriesgg-rs/commit/fa97543baad4d0d4f474b63a75e21fed467672c3))
+* **pollrate:** add --rebind and a modprobe.d file for --persistent on Linux (EXPERIMENTAL) ([bf4bd97](https://github.com/Ven0m0/steelseriesgg-rs/commit/bf4bd97956b82bc0726ff173d3e72b5865e64e92))
+* **remap:** wait for the keyboard to come back after an unplug instead of exiting (EXPERIMENTAL) ([481b6c8](https://github.com/Ven0m0/steelseriesgg-rs/commit/481b6c8dd3531f919963cb3dc3402f55442e1b65))
+
+
+### Fixed
+
+* **gui:** clear the Write status on cancel and show the backup folder in the written line ([3e095ea](https://github.com/Ven0m0/steelseriesgg-rs/commit/3e095eabf70fa9c85755ad6d938d5340d97c93a7))
+* **keyboards:** udev rules and softer claims for the legacy Apex siblings, refresh generated products ([eeb2d41](https://github.com/Ven0m0/steelseriesgg-rs/commit/eeb2d41324b5d952d2b3c51d39e30ee8173d4623))
+
+
+### Changed
+
+* bump the cargo-all group with 2 updates ([f51f5b8](https://github.com/Ven0m0/steelseriesgg-rs/commit/f51f5b89e29154f55d68a32963099ace21b48e1a))
+* update dependency rust to v1.101.0 ([7805ec1](https://github.com/Ven0m0/steelseriesgg-rs/commit/7805ec17f911b06b0678297fd59865fbbf68b896))
+
+
+### Documentation
+
+* **plan:** record the 2026-12-28 software sweep and the closed issues ([3732f08](https://github.com/Ven0m0/steelseriesgg-rs/commit/3732f080c2cdd6d4511f5a1ce1b0b11ae82ed1c3))
+
 ## [0.3.1](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.0...v0.3.1) (2026-12-21)
 
 
