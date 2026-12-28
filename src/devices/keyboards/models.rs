@@ -280,6 +280,10 @@ const CABLE: ScreenFamily = ScreenFamily::Wireless {
 /// Every keyboard product ID ssgg knows. A PID missing here is not a keyboard to discovery.
 pub const KEYBOARD_MODELS: &[KeyboardModel] = &[
     model(APEX, "Apex", C::ApexLegacy, false, None).zones(5),
+    model(APEX_GUILD_WARS_2, "Apex (Guild Wars 2)", C::ApexLegacy, false, None).zones(5),
+    model(APEX_350, "Apex 350", C::ApexLegacy, false, None).zones(5),
+    model(APEX_300, "Apex 300", C::ApexLegacy, false, None).zones(5),
+    model(APEX_350_HP_OMEN, "HP Omen Apex 350", C::ApexLegacy, false, None).zones(5),
     model(APEX_PRO, "Apex Pro", C::ApexProTkl2023, false, GEN1).screen(GameSense, RowMajor),
     model(APEX_7, "Apex 7", C::Apex7, false, GEN1)
         .screen(GameSense, RowMajor)
@@ -420,7 +424,7 @@ mod tests {
             assert_eq!(m.can_set_all_zones_at_once, !wireless_2023.contains(&pid), "{pid:#06x}");
             assert_eq!(m.us_key_table_without_layout_query, minis.contains(&pid), "{pid:#06x}");
             let zones = match pid {
-                APEX => 5,
+                APEX | APEX_GUILD_WARS_2 | APEX_350 | APEX_300 | APEX_350_HP_OMEN => 5,
                 APEX_3 | APEX_150 => 10,
                 APEX_3_TKL => 8,
                 APEX_PRO_TKL_2023 | APEX_PRO_TKL_2023_WIRELESS | APEX_PRO_TKL_2023_WIRELESS_2 => 9,

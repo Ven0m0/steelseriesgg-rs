@@ -447,6 +447,14 @@ pub mod product_ids {
     // Legacy multi-zone Apex (0x1202). 5-zone lighting confirmed on hardware (Linux, 2026-12-14), see
     // keyboards::apex::ApexLegacy.
     pub const APEX: u16 = 0x1202;
+    // Legacy multi-zone siblings of the Apex (GG spec names: guildwars2-keyboard, apex-350, apex-300,
+    // hp_omen_apex-350; all include the `apex` api table). [EXPERIMENTAL] Same `00 07 00` frame as `0x1202`,
+    // untested on these boards. The `0x1200` apex-raw is not wired: its brightness frame (`00 05 01`) has no
+    // documented layout.
+    pub const APEX_GUILD_WARS_2: u16 = 0x1204;
+    pub const APEX_350: u16 = 0x1206;
+    pub const APEX_300: u16 = 0x1208;
+    pub const APEX_350_HP_OMEN: u16 = 0x120A;
 
     // Headsets - Arctis Series
     // Source: GG firmware registry, 2026-05-26.

@@ -2480,6 +2480,10 @@ mod tests {
         const MINI: Frame = Some((D40, 513, 61));
         let rows: &[(u16, K, &str, Frame)] = &[
             (0x1202, K::ApexLegacy, "Apex", None),
+            (0x1204, K::ApexLegacy, "Apex (Guild Wars 2)", None),
+            (0x1206, K::ApexLegacy, "Apex 350", None),
+            (0x1208, K::ApexLegacy, "Apex 300", None),
+            (0x120A, K::ApexLegacy, "HP Omen Apex 350", None),
             (0x1610, K::ApexProTkl2023, "Apex Pro", GEN1),
             (0x1612, K::Apex7, "Apex 7", GEN1),
             (0x1614, K::ApexProTkl2023, "Apex Pro TKL", GEN1),

@@ -25,8 +25,10 @@ GG names PID `0x1628` `apex_pro_tkl_2022` regardless of the retail year.
 |-----|-----------------|
 | 0x1200 | apex-raw |
 | 0x1202 | apex |
+| 0x1204 | guildwars2-keyboard |
 | 0x1206 | apex-350 |
 | 0x1208 | apex-300 |
+| 0x120A | hp_omen_apex-350 |
 | 0x1600 | apex_m800 |
 | 0x1607 | apex_m500 |
 | 0x160C | apex_m400 |

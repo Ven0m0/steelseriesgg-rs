@@ -577,6 +577,10 @@ function payloadSplit(doc) {
 const PRODUCT_NAMES = {
   0x0616: 'Apex M750',
   0x1202: 'Apex',
+  0x1204: 'Apex (Guild Wars 2)',
+  0x1206: 'Apex 350',
+  0x1208: 'Apex 300',
+  0x120A: 'HP Omen Apex 350',
   0x1252: 'Arctis Pro',
   0x1290: 'Arctis Pro Wireless',
   0x12AA: 'Arctis 5',
