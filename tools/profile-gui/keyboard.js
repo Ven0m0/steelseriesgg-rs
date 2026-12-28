@@ -750,8 +750,12 @@
         ],
         confirm: 'Write',
       });
-      if (!sure) return;
+      if (!sure) {
+        status('write cancelled: nothing was written', 'info');
+        return;
+      }
       await run(async () => {
+        status(`writing config ${slot + 1}...`, 'info');
         const reply = await send(token, '/api/keyboard/profile', { slot, profile, original, confirm: true });
         const stopped = reply.effect_stopped ? ' The lighting effect was stopped for the write.' : '';
         if (!reply.ok) {
@@ -760,7 +764,8 @@
         }
         const fresh = await send(token, `/api/keyboard/profile?slot=${slot}`);
         adopt(fresh, slot);
-        status(`config ${slot + 1} written: stored in the slot; when the keyboard starts using it is untested [EXPERIMENTAL].${stopped}`, 'ok');
+        const saved = reply.backup ? ` Backup of all five configs: ${reply.backup}.` : '';
+        status(`config ${slot + 1} written: stored in the slot; when the keyboard starts using it is untested [EXPERIMENTAL].${saved}${stopped}`, 'ok');
       });
     }
 

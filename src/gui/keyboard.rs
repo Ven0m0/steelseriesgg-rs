@@ -298,6 +298,7 @@ pub(super) async fn write_profile(
     match outcome {
         Ok(Ok(WriteOutcome::Ran(mut result))) => {
             result["effect_stopped"] = effect_stopped.into();
+            result["backup"] = backup.display().to_string().into();
             if result["ok"] != true {
                 result["restore"] = format!(
                     "ssgg onboard gen3-restore --from {} --slot {slot} --yes",

@@ -2341,7 +2341,7 @@ async function mountKeyboard(answers = {}, caps = { can_read_profile: true, can_
     '/api/keyboard': { capabilities: caps, analog_hids: KB_HIDS },
     '/api/keyboard/profile?slot=0': { slot: 0, profile: kbProfile() },
     '/api/keyboard/profile?slot=2': { slot: 2, profile: kbProfile() },
-    '/api/keyboard/profile': { ok: true, code: 0, stdout: 'written', stderr: '' },
+    '/api/keyboard/profile': { ok: true, code: 0, stdout: 'written', stderr: '', backup: '/cfg/gen3-backups/gui-0-1' },
     '/api/keyboard/actuation': { ok: true },
     ...answers,
   };
@@ -2393,7 +2393,8 @@ ok('a binding edit shows under the cap, in Changes and in the posted profile; Wr
     && t.popup().textContent.includes('Close SteelSeries GG first') && t.popup().textContent.includes('[EXPERIMENTAL]');
   t.answerPopup(false);
   await settle();
-  const cancelled = t.bodies('/api/keyboard/profile').length === 0 && !t.popup();
+  const cancelled = t.bodies('/api/keyboard/profile').length === 0 && !t.popup()
+    && /write cancelled: nothing was written/.test(t.message());
   t.find('Write to keyboard').click();
   await settle();
   t.answerPopup(true);
@@ -2401,6 +2402,7 @@ ok('a binding edit shows under the cap, in Changes and in the posted profile; Wr
   const [body] = t.bodies('/api/keyboard/profile');
   return listed && label && asked && cancelled && body.confirm === true && body.slot === 0 && body.profile.button_mappings[0].key === 'mouse:1'
     && body.original.button_mappings[0].key === 'key:0x04' && /config 1 written/.test(t.message())
+    && t.message().includes('/cfg/gen3-backups/gui-0-1')
     && t.changes()[0] === 'No changes against the config as read.';
 });
 ok('META bindings edit their own table, and a raw binding is shown as it is and kept', async () => {
