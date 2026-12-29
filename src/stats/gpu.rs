@@ -1,10 +1,14 @@
-//! `[EXPERIMENTAL]` GPU readings for the OLED monitor, Linux only: `nvidia-smi` when it is on `PATH`, else the DRM
-//! sysfs nodes of the amdgpu, xe and i915 drivers. Other platforms read nothing. Ported from the OpenGG fork
-//! (`src/stats/gpu.rs`, Lampadina17/OpenGG, MIT) without its Windows sources (DXGI, PDH, ADL); not run on a Linux
-//! machine from `ssgg` yet.
+//! `[EXPERIMENTAL]` GPU readings for the OLED monitor and `ssgg stats`: `nvidia-smi` when it is on `PATH` (Linux and
+//! Windows), else on Linux the DRM sysfs nodes of the amdgpu, xe and i915 drivers, and on Windows the PDH counters of
+//! any card plus an AMD card's temperature through ADL ([`gpu_windows`]). Other platforms read nothing. Ported from
+//! the OpenGG fork (`src/stats/gpu.rs`, Lampadina17/OpenGG, MIT) without its DXGI total memory; the Linux sources are
+//! not run on a Linux machine from `ssgg` yet.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+use super::gpu_windows;
 
 /// One GPU reading. Each field is `None` when the source does not report it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
@@ -20,8 +24,11 @@ pub struct GpuSnapshot {
 }
 
 enum Source {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Nvidia(PathBuf),
+    /// Windows without `nvidia-smi`: PDH counters, the temperature from ADL when there is an AMD driver.
+    #[cfg(windows)]
+    Pdh(gpu_windows::Pdh),
     /// The `device` directory of a DRM card.
     #[cfg(target_os = "linux")]
     Drm(PathBuf),
@@ -36,13 +43,20 @@ pub struct GpuProbe {
 impl GpuProbe {
     /// Look for a source without running anything.
     pub fn detect() -> Self {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(path) = find_on_path(NVIDIA_SMI) {
+            return Self {
+                source: Source::Nvidia(path),
+            };
+        }
+        #[cfg(windows)]
+        if let Some(pdh) = gpu_windows::Pdh::open() {
+            return Self {
+                source: Source::Pdh(pdh),
+            };
+        }
         #[cfg(target_os = "linux")]
         {
-            if let Some(path) = find_on_path("nvidia-smi") {
-                return Self {
-                    source: Source::Nvidia(path),
-                };
-            }
             if let Some(device) = find_drm_device() {
                 return Self {
                     source: Source::Drm(device),
@@ -56,14 +70,22 @@ impl GpuProbe {
     /// [`NVIDIA_SMI_TIMEOUT`], so call this off the async runtime's worker threads.
     pub fn sample(&self) -> Option<GpuSnapshot> {
         match &self.source {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Source::Nvidia(path) => sample_nvidia(path),
+            #[cfg(windows)]
+            Source::Pdh(pdh) => pdh.sample().map(|snapshot| GpuSnapshot {
+                temp_c: gpu_windows::adl_temperature(),
+                ..snapshot
+            }),
             #[cfg(target_os = "linux")]
             Source::Drm(device) => sample_drm(device),
             Source::None => None,
         }
     }
 }
+
+#[cfg(any(target_os = "linux", windows))]
+const NVIDIA_SMI: &str = if cfg!(windows) { "nvidia-smi.exe" } else { "nvidia-smi" };
 
 /// How long `nvidia-smi` may take before the reading is dropped.
 pub const NVIDIA_SMI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -97,27 +119,33 @@ pub fn parse_dpm_clock(text: &str) -> Option<u32> {
     digits.strip_suffix("mhz")?.trim().parse().ok()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn find_on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn sample_nvidia(path: &Path) -> Option<GpuSnapshot> {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(path)
+    let mut command = Command::new(path);
+    command
         .args([
             "--query-gpu=utilization.gpu,temperature.gpu,clocks.current.graphics,memory.used,memory.total",
             "--format=csv,noheader,nounits",
         ])
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashes up when the GUI or the daemon samples.
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command.spawn().ok()?;
     let started = std::time::Instant::now();
     loop {
         match child.try_wait() {

@@ -152,6 +152,8 @@ async fn main() -> Result<()> {
 
         Commands::Stats { json, watch, interval } => {
             cmd_stats(json, watch, interval).await?;
+            // The HID summary below would land in the JSON stream, and stats opens no device.
+            return Ok(());
         }
 
         Commands::Validate {
