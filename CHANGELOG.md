@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.3](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.2...v0.3.3) (2026-12-29)
+
+
+### Added
+
+* **cli:** ssgg stats prints the OLED monitor readings as text or NDJSON (EXPERIMENTAL) ([2f6d8c7](https://github.com/Ven0m0/steelseriesgg-rs/commit/2f6d8c76a21f0ed5644b595a418b4ccf4847f04b))
+* **gui:** OLED page with mode and stat tabs, monitor preview, pencil; daemon follows config (EXPERIMENTAL) ([160ee0e](https://github.com/Ven0m0/steelseriesgg-rs/commit/160ee0e919a132c7b1722b400a05d7688a1f9d73))
+* **onboard:** slot-edit canary journal with identity write, slot-verify and slot-load (EXPERIMENTAL) ([1f925b2](https://github.com/Ven0m0/steelseriesgg-rs/commit/1f925b203bd8635a9ae5ec4f622f2969908ab6d1))
+* **stats:** Windows GPU readings from nvidia-smi or PDH counters, AMD temperature through ADL (EXPERIMENTAL) ([22eed3d](https://github.com/Ven0m0/steelseriesgg-rs/commit/22eed3d45043b97cc0414a504f5c7f879bbd8ad8))
+
+
+### Fixed
+
+* review findings of round 4 (config torn read, ADL load path and lock, journal range checks, stale notes) ([7632d1d](https://github.com/Ven0m0/steelseriesgg-rs/commit/7632d1da815e7f0dfe7331bd2d1b62829c4e295a))
+
+
+### Documentation
+
+* **readme:** owner edits ([981079e](https://github.com/Ven0m0/steelseriesgg-rs/commit/981079e8d06a12ab0937e8ab2e8929a81edd17dc))
+* **readme:** ssgg stats, Windows GPU readings, OLED page and live daemon follow ([6c1c83e](https://github.com/Ven0m0/steelseriesgg-rs/commit/6c1c83ec74375ad01f08c7d374289c3df5fede79))
+
 ## [0.3.2](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.1...v0.3.2) (2026-12-28)
 
 
