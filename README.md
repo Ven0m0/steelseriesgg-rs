@@ -310,8 +310,10 @@ ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
 
 Four pages on the OLED of a keyboard with a screen, each with GG's icon: CPU (load, clock), GPU (load, clock or
 video memory), RAM (percent, used/total GB) and TEMP (CPU and GPU). Untested on hardware. GPU readings come from
-`nvidia-smi` or the amdgpu / i915 / xe DRM sysfs nodes and exist on Linux only; the CPU temperature needs a CPU sensor (Linux
-`coretemp`, `k10temp`, ...). A missing value shows as `N/A`.
+`nvidia-smi` (Linux and Windows), the amdgpu / i915 / xe DRM sysfs nodes (Linux) or, on Windows without `nvidia-smi`,
+the PDH GPU counters (load, used video memory, any vendor) plus an AMD card's temperature through its driver library
+(ADL); the Windows total video memory is not read. The CPU temperature needs a CPU sensor (Linux `coretemp`,
+`k10temp`, ...). A missing value shows as `N/A`.
 ```bash
 ssgg oled monitor --dry-run                  # print the pages as text and the readings, send nothing
 ssgg oled monitor --page auto --switch 5     # each page for 5 s, until Ctrl-C; then the OLED goes back to the firmware
@@ -327,13 +329,24 @@ interval_secs = 1
 switch_secs = 5
 ```
 The labels stay lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
+A running daemon follows `config.toml` (and the saved picture) within about 2 seconds, so the OLED page of `ssgg-gui`
+(Off / Monitor / Image, the statistics tabs and a live preview) takes effect without a restart.
+
+The same readings, without a screen:
+```bash
+ssgg stats                       # CPU (load, clock, temperature), GPU and RAM, once
+ssgg stats --watch -i 5          # every 5 s until Ctrl-C
+ssgg stats --json --watch        # one JSON object per line (NDJSON) with a Unix `timestamp`
+```
 
 ### OLED picture or animation (EXPERIMENTAL)
 
 The OLED tab of `ssgg-gui` turns a PNG, JPEG, WebP, BMP or GIF (up to 10 MB, 20 megapixels, 600 GIF frames) into
 128x40 one-bit frames, with a contrast slider and dithering. **Show now** sends the frame to the keyboard,
-**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so the
-daemon plays them from its next start (100 ms per frame, a still picture is resent every 5 s). Without the daemon:
+**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so a
+running daemon plays them within a few seconds (100 ms per frame, a still picture is resent every 5 s). The conversion
+is GG's (brightest channel on a dark background, S-curve contrast, Atkinson dithering); on a single picture a pencil
+draws (left button) and erases (right button), with Clear, Invert and Reset. Without the daemon:
 ```bash
 ssgg oled play             # the saved file, until Ctrl-C
 ssgg oled play --file my.bin --dry-run
