@@ -314,7 +314,9 @@ svg.board { display: block; width: 100%; height: auto; }
 .oled.selected .oled-screen { stroke: var(--accent); stroke-width: 3; }
 .oled-img { image-rendering: pixelated; }
 .oled-box { margin-top: 8px; }
-.oled-preview { display: block; background: #000; border: 1px solid var(--line); image-rendering: pixelated; }
+.oled-preview { display: block; width: min(100%, 512px); aspect-ratio: 128 / 40; background: #000; border: 1px solid var(--line); image-rendering: pixelated; }
+.oled-preview.draw { cursor: crosshair; touch-action: none; }
+.oled-preview[hidden] { display: none; }
 .key.selected .cap { stroke: var(--accent); stroke-width: 2.5; }
 .key.changed .cap { stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 4 3; }
 .key:focus:hover .cap, .key.changed:focus .cap { stroke: var(--accent); stroke-width: 3; }

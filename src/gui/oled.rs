@@ -1,20 +1,22 @@
 //! `[EXPERIMENTAL]` OLED page API: show one picture on the open keyboard's screen now, save a picture or animation
 //! for the daemon (`[oled] mode = "image"`), or hand the screen back to the firmware. Frames are row-major, 640
-//! bytes each, sent as hex. Untested on hardware.
+//! bytes each, sent as hex. The monitor route renders one statistics page for the page's preview. Untested on
+//! hardware.
 
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::{GuiState, NO_KEYBOARD, authorized, error_response, keyboard::busy};
-use crate::config::{Config, OledMode};
+use crate::config::{Config, OledConfig, OledMode, OledPage};
 use crate::devices::hid_reports::Apex2022DisplayCommand;
 use crate::devices::keyboards::models::keyboard_model;
 use crate::devices::keyboards::oled::{ANIMATION_FILE, OLED_FRAME_LEN, animation_frames};
+use crate::stats::{self, MonitorPage, StatsCollector};
 
 const NO_SCREEN: &str = "this keyboard has no OLED screen in ssgg";
 
@@ -100,6 +102,57 @@ pub(super) async fn show(
     }
 }
 
+/// The picture the daemon's monitor would draw now, for the page's preview. Needs no keyboard.
+pub(super) async fn monitor(
+    State(state): State<Arc<GuiState>>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    // `?page=auto|cpu|gpu|ram|temp`; `auto` cycles by the clock, as the daemon's monitor does.
+    let page = query
+        .as_deref()
+        .unwrap_or_default()
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("page="));
+    let page = match page.map_or(Some(OledPage::Auto), OledPage::parse) {
+        Some(page) => page,
+        None => return error_response(StatusCode::BAD_REQUEST, "page must be auto, cpu, gpu, ram or temp"),
+    };
+    let outcome = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let snapshot = {
+            let mut collector = state.stats.lock();
+            if collector.is_none() {
+                *collector = Some(StatsCollector::new().map_err(|e| e.to_string())?);
+            }
+            collector.as_mut().map(StatsCollector::snapshot).unwrap_or_default()
+        };
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let page = MonitorPage::at(page, secs / OledConfig::default().switch_secs);
+        Ok(encode_hex(&stats::render(page, &snapshot)))
+    })
+    .await;
+    match outcome {
+        Ok(Ok(frame)) => Json(serde_json::json!({ "frame": frame })).into_response(),
+        Ok(Err(message)) => error_response(StatusCode::INTERNAL_SERVER_ERROR, message),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("monitor task failed: {e}")),
+    }
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
 pub(super) async fn reset(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Response {
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
@@ -107,7 +160,7 @@ pub(super) async fn reset(State(state): State<Arc<GuiState>>, headers: HeaderMap
     display(state, None).await
 }
 
-/// Save the frames for the daemon and set `[oled] mode = "image"`; the daemon plays them from its next start.
+/// Save the frames for the daemon and set `[oled] mode = "image"`; a running daemon shows them within seconds.
 pub(super) async fn animation(
     State(state): State<Arc<GuiState>>,
     headers: HeaderMap,
@@ -129,7 +182,7 @@ pub(super) async fn animation(
             "ok": true,
             "frames": bytes.1,
             "path": path,
-            "note": "The daemon shows it from its next start.",
+            "note": "A running daemon shows it within a few seconds.",
         }))
         .into_response(),
         Err(message) => error_response(StatusCode::INTERNAL_SERVER_ERROR, message),
@@ -174,5 +227,11 @@ mod tests {
         assert!(decode_hex("zz").is_err());
         assert!(decode_hex("+1").is_err());
         assert_eq!(decode_hex("").unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn hex_encoding_round_trips() {
+        assert_eq!(encode_hex(&[0x00, 0xff, 0x7a]), "00ff7a");
+        assert_eq!(decode_hex(&encode_hex(&[1, 2, 254])).unwrap(), vec![1, 2, 254]);
     }
 }

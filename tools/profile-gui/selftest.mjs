@@ -3277,9 +3277,10 @@ ok('with no device the Devices page says so and the chip reads no keyboard; a re
     && bad === false && failing.ids.status.textContent === 'failed: forbidden';
 });
 
-const oledSandbox = {};
+const oledSandbox = { SsggShell: shell, setInterval: () => 0, clearInterval: () => {} };
 vm.runInNewContext(readGui('oled.js'), oledSandbox, { filename: 'oled.js' });
 const oledPage = oledSandbox.SsggOled;
+const litCount = (frame) => frame.reduce((n, b) => n + b.toString(2).split('1').length - 1, 0);
 ok('an OLED frame is 640 bytes, row-major, MSB = leftmost pixel: white lights it, black leaves it dark', () => {
   const white = oledPage.monoFrame(new Array(128 * 40).fill(255), 0, false);
   const black = oledPage.monoFrame(new Array(128 * 40).fill(0), 0, true);
@@ -3289,15 +3290,129 @@ ok('an OLED frame is 640 bytes, row-major, MSB = leftmost pixel: white lights it
   return white.length === 640 && white.every((b) => b === 0xff) && black.every((b) => b === 0)
     && one[16 + 1] === 0x40 && one.filter((b) => b !== 0).length === 1;
 });
-ok('dithering a mid grey lights about half the pixels; a hard threshold lights all or none', () => {
-  const grey = new Array(128 * 40).fill(128);
-  const lit = (frame) => frame.reduce((n, b) => n + b.toString(2).split('1').length - 1, 0);
-  const dithered = lit(oledPage.monoFrame(grey, 0, true));
-  return dithered > 2000 && dithered < 3200 && lit(oledPage.monoFrame(grey, 0, false)) === 5120;
+ok('GG conversion: a dark background keeps the brightest channel, a light one the darkest', () => {
+  const picture = (rgb) => {
+    const data = new Uint8ClampedArray(128 * 40 * 4);
+    for (let i = 0; i < 128 * 40; i++) data.set([...rgb, 255], i * 4);
+    return { data, x: 0, y: 0, w: 128, h: 40 };
+  };
+  const blue = oledPage.greyOf([picture([0, 0, 255])])[0][0];
+  const dark = picture([0, 0, 0]);
+  dark.data.set([200, 40, 10, 255], 5 * 4);
+  const light = picture([255, 255, 255]);
+  light.data.set([200, 40, 10, 255], 5 * 4);
+  return blue === 255 && oledPage.greyOf([dark])[0][5] === 200 && oledPage.greyOf([light])[0][5] === 10;
+});
+ok('Atkinson dithering on a grey ramp: darker left, brighter right, and not the hard threshold', () => {
+  const ramp = new Float32Array(128 * 40);
+  for (let y = 0; y < 40; y++) for (let x = 0; x < 128; x++) ramp[y * 128 + x] = (x * 255) / 127;
+  const hard = oledPage.convert(ramp, { dither: false });
+  const soft = oledPage.convert(ramp, { dither: true });
+  const lit = (pixels, from, to) => {
+    let n = 0;
+    for (let y = 0; y < 40; y++) for (let x = from; x < to; x++) n += pixels[y * 128 + x] ? 1 : 0;
+    return n;
+  };
+  // The hard threshold cuts at the middle; dithering lights part of the dark half and spares part of the bright half.
+  return lit(hard, 0, 64) === 0 && lit(hard, 64, 128) === 40 * 64 && lit(soft, 0, 32) < lit(soft, 32, 64)
+    && lit(soft, 64, 96) < lit(soft, 96, 128) && lit(soft, 0, 16) < (40 * 16) / 4 && lit(soft, 112, 128) > (40 * 16 * 3) / 4
+    && soft.some((on, i) => on !== hard[i]) && eq(oledPage.convert(ramp, { dither: true }), soft);
+});
+ok('contrast bends the greys on an S curve and never turns black or white', () => {
+  const flat = (v) => new Float32Array(128 * 40).fill(v);
+  return oledPage.monoFrame(flat(255), 100, false).every((b) => b === 0xff) && oledPage.monoFrame(flat(0), 100, true).every((b) => b === 0)
+    && litCount(oledPage.monoFrame(flat(100), 0, false)) === 0 && litCount(oledPage.monoFrame(flat(100), 100, false)) === 0
+    && oledPage.monoFrame(flat(160), -20, false).every((b) => b === 0xff) && litCount(oledPage.monoFrame(flat(120), 100, false)) === 0;
+});
+ok('the pencil line includes both end points', () => {
+  const pixels = new Array(128 * 40).fill(false);
+  oledPage.line(pixels, 128, { x: 3, y: 2 }, { x: 9, y: 2 }, true);
+  const flat = pixels.flatMap((on, i) => (on ? [i] : []));
+  const diagonal = new Array(128 * 40).fill(false);
+  oledPage.line(diagonal, 128, { x: 10, y: 10 }, { x: 4, y: 4 }, true);
+  const point = new Array(128 * 40).fill(false);
+  oledPage.line(point, 128, { x: 7, y: 7 }, { x: 7, y: 7 }, true);
+  const single = point.filter(Boolean).length === 1 && point[7 * 128 + 7];
+  oledPage.line(point, 128, { x: 7, y: 7 }, { x: 7, y: 7 }, false);
+  return eq(flat, [3, 4, 5, 6, 7, 8, 9].map((x) => 2 * 128 + x)) && diagonal.filter(Boolean).length === 7
+    && diagonal[10 * 128 + 10] && diagonal[4 * 128 + 4] && single && !point.some(Boolean);
 });
 ok('OLED files: only the five picture types, at most 10 MB; hex is two digits a byte', () => oledPage.fileProblem({ type: 'image/png', size: 10 }) === null
   && oledPage.fileProblem({ type: 'image/svg+xml', size: 10 }) !== null && oledPage.fileProblem({ type: 'image/gif', size: 11 * 1024 * 1024 }) !== null
   && oledPage.hexOf([0, 15, 255]) === '000fff' && oledPage.MAX_FRAMES === 600);
+
+// The OLED page on the fake DOM: tabs, stats, drawing and the requests they send.
+async function mountOled(saved = { mode: 'off', page: 'auto' }) {
+  const page = deviceDoc();
+  const tab = new FakeNode('button');
+  tab.dataset.view = 'oledView';
+  tab.hidden = true;
+  page.tabs.appendChild(tab);
+  page.views.oledView = new FakeNode('section');
+  page.views.oledView.hidden = false;
+  page.doc.querySelector = () => ({ getAttribute: () => 'tok' });
+  page.doc.createElement = (tag) => {
+    const node = new FakeNode(tag);
+    if (tag === 'canvas') node.getContext = () => ({ createImageData: () => ({ data: { set() {} } }), putImageData() {} });
+    return node;
+  };
+  const answers = {
+    '/api/status': { oled_screen: true }, '/api/settings': { oled: saved }, '/api/oled/show': { ok: true },
+    '/api/oled/monitor?page=auto': { frame: '00'.repeat(640) }, '/api/oled/monitor?page=temp': { frame: '00'.repeat(640) },
+  };
+  const server = stubServer(answers);
+  oledSandbox.SsggLive = server.live;
+  const mounted = await oledPage.mount(page.doc);
+  const root = page.views.oledView;
+  const find = (text) => root.querySelectorAll('button').find((b) => b.textContent === text);
+  const posts = (path) => server.sent.filter((c) => c.path === path && c.body !== undefined).map((c) => c.body);
+  return { ...page, mounted, root, find, posts, server, answers, canvas: root.querySelector('canvas.oled-preview') };
+}
+ok('the mode tabs start from the saved mode and a click saves it', async () => {
+  const t = await mountOled({ mode: 'monitor', page: 'auto' });
+  const start = t.find('Monitor').getAttribute('aria-pressed') === 'true' && t.find('Auto').getAttribute('aria-pressed') === 'true';
+  t.answers['/api/settings'] = { oled: { mode: 'image', page: 'auto' }, note: 'saved note' };
+  t.find('Image').click();
+  await settle();
+  return t.mounted && start && eq(t.posts('/api/settings'), [{ oled: { mode: 'image' } }])
+    && t.find('Image').getAttribute('aria-pressed') === 'true' && t.find('Monitor').getAttribute('aria-pressed') === 'false';
+});
+ok('a stat tab saves the page with the monitor mode and the preview asks the server for that page', async () => {
+  const t = await mountOled({ mode: 'off', page: 'auto' });
+  t.answers['/api/settings'] = { oled: { mode: 'monitor', page: 'temp' } };
+  t.find('Temperature').click();
+  await settle();
+  const asked = t.server.sent.map((c) => c.path).filter((path) => path.startsWith('/api/oled/monitor'));
+  return eq(t.posts('/api/settings'), [{ oled: { mode: 'monitor', page: 'temp' } }]) && asked.includes('/api/oled/monitor?page=temp');
+});
+ok('Invert and Clear send the edited frame; drawing sends one frame on release, the right button erases', async () => {
+  const t = await mountOled({ mode: 'image', page: 'auto' });
+  t.find('Invert').click();
+  await settle();
+  const inverted = t.posts('/api/oled/show')[0].frame === 'ff'.repeat(640);
+  t.find('Clear').click();
+  await settle();
+  const cleared = t.posts('/api/oled/show')[1].frame === '00'.repeat(640);
+  t.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 128, height: 40 });
+  t.canvas.width = 128;
+  t.canvas.height = 40;
+  t.canvas.hasPointerCapture = () => false;
+  t.canvas.setPointerCapture = () => {};
+  const at = (x, button = 0) => ({ pointerId: 1, isPrimary: true, button, clientX: x, clientY: 5 });
+  t.canvas.dispatch('pointerdown', at(10));
+  t.canvas.dispatch('pointermove', at(15));
+  const midStroke = t.posts('/api/oled/show').length === 2;
+  t.canvas.dispatch('pointerup', at(20));
+  await settle();
+  const row = (frame) => frame.slice(5 * 32, 5 * 32 + 6);
+  const drawn = t.posts('/api/oled/show')[2].frame;
+  t.canvas.dispatch('pointerdown', at(12, 2));
+  t.canvas.dispatch('pointerup', at(14, 2));
+  await settle();
+  const erased = t.posts('/api/oled/show')[3].frame;
+  // Row 5, x 10..20 lit: bytes 00 3f f8; erasing x 12..14 leaves 00 31 f8.
+  return inverted && cleared && midStroke && row(drawn) === '003ff8' && row(erased) === '0031f8' && t.posts('/api/oled/show').length === 4;
+});
 
 const setSandbox = { SsggLive: live, SsggProfileApp: app, SsggShell: shell };
 vm.runInNewContext(readGui('settings.js'), setSandbox, { filename: 'settings.js' });

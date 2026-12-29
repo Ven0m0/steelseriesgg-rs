@@ -267,14 +267,8 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     let daemon_state_anim = daemon_state.clone();
     let animation_task = tokio::spawn(run_animation_loop(daemon_state_anim));
     let headset_task = tokio::spawn(run_headset_watch(daemon_state.clone()));
-    let oled_task = match config.oled.mode {
-        OledMode::Off => None,
-        OledMode::Monitor => Some(tokio::spawn(run_oled_monitor(
-            daemon_state.clone(),
-            config.oled.clone(),
-        ))),
-        OledMode::Image => Some(tokio::spawn(run_oled_image(daemon_state.clone()))),
-    };
+    let (oled_stop, oled_stopped) = tokio::sync::oneshot::channel();
+    let oled_task = tokio::spawn(run_oled(daemon_state.clone(), config.oled.clone(), oled_stopped));
 
     // Set up graceful shutdown on SIGTERM (systemd stop) and SIGINT (Ctrl+C)
     wait_for_shutdown().await?;
@@ -289,15 +283,12 @@ pub(crate) async fn cmd_daemon(mut manager: DeviceManager) -> Result<()> {
     // Abort animation task, and wait for it so no frame follows the release below
     animation_task.abort();
     headset_task.abort();
-    if let Some(task) = oled_task {
-        task.abort();
-        // Wait for it so no frame follows the reset below.
-        if let Err(e) = task.await
-            && !e.is_cancelled()
-        {
-            warn!("OLED monitor ended with an error: {e}");
-        }
-        reset_oled(&daemon_state).await;
+    // The supervisor stops its child and hands the screen back before it returns, so no frame follows.
+    if oled_stop.send(()).is_err() {
+        debug!("OLED task already stopped");
+    }
+    if let Err(e) = oled_task.await {
+        warn!("OLED task ended with an error: {e}");
     }
     if let Err(e) = animation_task.await
         && !e.is_cancelled()
@@ -1040,6 +1031,98 @@ async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
     }
 }
 
+/// How often [`run_oled`] looks at `config.toml` and the saved picture for a change.
+const OLED_WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Modification times of the two files that decide what the OLED shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct OledStamps {
+    config: Option<std::time::SystemTime>,
+    animation: Option<std::time::SystemTime>,
+}
+
+async fn oled_stamps() -> OledStamps {
+    let modified =
+        |path: Option<std::path::PathBuf>| async move { tokio::fs::metadata(path?).await.ok()?.modified().ok() };
+    OledStamps {
+        config: modified(Config::config_path()).await,
+        animation: modified(Config::data_dir().map(|dir| dir.join(oled::ANIMATION_FILE))).await,
+    }
+}
+
+/// Whether the running OLED task has to be replaced: `[oled]` changed, or the picture it shows was rewritten.
+fn oled_needs_restart(running: &OledConfig, next: &OledConfig, animation_changed: bool) -> bool {
+    running != next || (next.mode == OledMode::Image && animation_changed)
+}
+
+fn spawn_oled(daemon_state: &Arc<RwLock<DaemonState>>, oled: &OledConfig) -> Option<tokio::task::JoinHandle<()>> {
+    match oled.mode {
+        OledMode::Off => None,
+        OledMode::Monitor => Some(tokio::spawn(run_oled_monitor(daemon_state.clone(), oled.clone()))),
+        OledMode::Image => Some(tokio::spawn(run_oled_image(daemon_state.clone()))),
+    }
+}
+
+/// Wait for the task to stop, so no frame follows what the caller does next.
+async fn stop_oled_task(task: tokio::task::JoinHandle<()>) {
+    task.abort();
+    if let Err(e) = task.await
+        && !e.is_cancelled()
+    {
+        warn!("OLED task ended with an error: {e}");
+    }
+}
+
+/// `[EXPERIMENTAL]` Run what `[oled]` asks for and follow the config: every 2 s the modification times of
+/// `config.toml` and `oled-animation.bin` are compared, and on a change the monitor or picture task is replaced (the
+/// screen goes back to the firmware when the mode turns `off`). Returns after `stop` fired, with the screen handed
+/// back. Untested on hardware.
+async fn run_oled(
+    daemon_state: Arc<RwLock<DaemonState>>,
+    mut oled: OledConfig,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
+) {
+    let mut stamps = oled_stamps().await;
+    let mut task = spawn_oled(&daemon_state, &oled);
+    let mut ticker = tokio::time::interval(OLED_WATCH_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            _ = &mut stop => break,
+            _ = ticker.tick() => {}
+        }
+        let now = oled_stamps().await;
+        if now == stamps {
+            continue;
+        }
+        let next = match Config::load_async().await {
+            Ok(config) => config.oled,
+            Err(e) => {
+                warn!("OLED settings not reloaded: {e}");
+                continue;
+            }
+        };
+        let animation_changed = now.animation != stamps.animation;
+        stamps = now;
+        if !oled_needs_restart(&oled, &next, animation_changed) {
+            continue;
+        }
+        info!("OLED mode is now {}", next.mode.as_str());
+        if let Some(task) = task.take() {
+            stop_oled_task(task).await;
+        }
+        if next.mode == OledMode::Off {
+            reset_oled(&daemon_state).await;
+        }
+        task = spawn_oled(&daemon_state, &next);
+        oled = next;
+    }
+    if let Some(task) = task {
+        stop_oled_task(task).await;
+        reset_oled(&daemon_state).await;
+    }
+}
+
 /// `[EXPERIMENTAL]` Show the system monitor pages on the OLED of every keyboard that has a screen
 /// (`[oled] mode = "monitor"` in the config). A failed write is logged once per keyboard and tried again next tick.
 /// Untested on hardware.
@@ -1204,6 +1287,31 @@ async fn save_final_device_states(daemon_state: Arc<RwLock<DaemonState>>) {
 mod tests {
     use super::*;
     use steelseries_gg::devices::{Device, DeviceType};
+
+    #[test]
+    fn the_oled_task_restarts_on_an_oled_change_or_a_new_picture_in_image_mode_only() {
+        let running = OledConfig::default();
+        assert!(!oled_needs_restart(&running, &running, false));
+        // A rewritten picture matters only while the picture is shown.
+        assert!(!oled_needs_restart(&running, &running, true));
+        let monitor = OledConfig {
+            mode: OledMode::Monitor,
+            ..running.clone()
+        };
+        assert!(oled_needs_restart(&running, &monitor, false));
+        assert!(oled_needs_restart(&monitor, &running, false));
+        let other_page = OledConfig {
+            page: steelseries_gg::config::OledPage::Ram,
+            ..monitor.clone()
+        };
+        assert!(oled_needs_restart(&monitor, &other_page, false));
+        let image = OledConfig {
+            mode: OledMode::Image,
+            ..running
+        };
+        assert!(!oled_needs_restart(&image, &image, false));
+        assert!(oled_needs_restart(&image, &image, true));
+    }
 
     /// A direct-mode keyboard with a saved frame that records what it streams.
     struct SavedFrameKeyboard {
