@@ -3,11 +3,12 @@
 //!
 //! CPU load, clock and memory come from `sysinfo`. The CPU temperature is the hwmon sensor of a CPU driver on Linux
 //! (`coretemp`, `k10temp`, ...) as `sysinfo` lists it; on Windows `sysinfo` has no CPU sensor without admin rights,
-//! so the reading is usually absent and shows as `N/A`. GPU readings come from [`gpu`], on Linux only. The four pages
+//! so the reading is usually absent and shows as `N/A`. GPU readings come from [`gpu`] (Linux and Windows). The four pages
 //! follow the system monitor of the OpenGG fork (Lampadina17/OpenGG, MIT), which copies GG's: a GG icon in a
 //! 32-pixel column on the left and two lines of text; a value the machine does not report shows as `N/A`.
 
 pub mod gpu;
+mod gpu_windows;
 
 use crate::config::OledPage;
 use crate::devices::keyboards::oled::{OLED_FRAME_LEN, OLED_HEIGHT, draw_icon, draw_text};
@@ -26,7 +27,7 @@ const LINE_TOPS: [usize; 2] = [2, 21];
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// One reading of the machine.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 pub struct SystemSnapshot {
     /// Load over all cores, 0 to 100.
     pub cpu_percent: f32,
@@ -38,7 +39,7 @@ pub struct SystemSnapshot {
     pub ram_percent: f32,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
-    /// `None` without a GPU source (always off Linux).
+    /// `None` without a GPU source (always off Linux and Windows).
     pub gpu: Option<GpuSnapshot>,
 }
 

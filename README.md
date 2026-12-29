@@ -4,32 +4,54 @@
 [![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FVen0m0%2Fsteelseriesgg-rs%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=rust&color=orange&style=flat-square)](https://www.rust-lang.org/)
 ![GitHub repo size](https://img.shields.io/github/repo-size/Ven0m0/steelseriesgg-rs)
 
-Open-source [SteelSeries GG](https://steelseries.com/gg/engine) replacement for Linux. Control SteelSeries keyboards and headsets: RGB lighting, GameSense-compatible server, profiles, and (optional) audio/Sonar integration.
+Open-source [SteelSeries GG](https://steelseries.com/gg/engine) replacement for Linux, with Windows builds. Control
+SteelSeries keyboards, mice and headsets from the `ssgg` CLI or the `ssgg-gui` profile editor: RGB lighting, key
+actuation, key mappings, on-board profiles, the keyboard OLED, a GameSense-compatible server, and (optional)
+audio/Sonar integration.
+
+Protocol support is reverse-engineered. Each device and command carries its test status (confirmed on hardware, or
+`EXPERIMENTAL`); nothing marked experimental has been promised to work on your model.
 
 ## Quickstart
 
+Install a release package (see [Installation](#installation)), then:
+
 ```bash
-git clone https://github.com/Ven0m0/steelseriesgg-rs.git
-cd steelseriesgg-rs
-cargo build -r
-./target/release/ssgg devices
+ssgg devices                 # list connected SteelSeries devices
+ssgg rgb color "#ff5500"     # set a static colour
+ssgg-gui                     # open the profile editor (deb, AppImage, MSI, Arch package)
 ```
 
-To run the daemon as a user service after installing the package:
+Linux needs the udev rule first, or no device opens (the deb and Arch packages install it; see
+[Device permissions](#device-permissions-udev)). To run the daemon as a user service:
 
 ```bash
 systemctl --user daemon-reload
 systemctl --user enable --now ssgg.service
 ```
 
+Building from source instead: `cargo build --release --locked`, then `./target/release/ssgg devices`.
+
 ## Features
 
-- **RGB lighting**: static, breathing, spectrum, wave, reactive, gradient, custom per-zone, off
-- **GameSense server**: HTTP API compatible with SteelSeries GameSense
+- **RGB lighting**: static colour, brightness, breathing, spectrum, wave, per-key colours, per-zone colours on the
+  legacy Apex, off. Direct-mode keyboards render effects per key at 25 fps
+- **Profile editor** (`ssgg-gui`): native window with tray icon and optional autostart; Lighting, Keyboard,
+  Mouse, Headset and OLED pages and a Settings page (theme, accent colour)
+- **Keyboard settings** (Apex Pro TKL 2023 and siblings): per-key actuation, Rapid Trigger, Rapid Tap, Key Guard,
+  key remapping, on-board profile slots read, edit and write (`ssgg actuation`, `ssgg keymap`, `ssgg onboard`)
+- **OLED**: system monitor pages (CPU, GPU, memory), pictures and GIFs, GameSense screen events
+- **Mice** (`ssgg mouse`): DPI and DPI stages, polling rate, colour, on-board save (Rival 600)
+- **Headsets** (`ssgg headset`): battery, sidetone, mic volume, auto-off, ChatMix (Arctis Nova 7 family)
+- **Key remapper** (`ssgg remap`, Linux, feature `remap`): remap a key to a key or chord
+- **GameSense server**: HTTP API compatible with SteelSeries GameSense, including per-key context colours, bitmaps
+  and persistent bindings
 - **Profiles**: save/load device configurations
-- **Daemon mode**: background service with animations and GameSense overlays
-- **Audio mixer** (feature `audio`): domain model, PulseAudio/PipeWire wiring planned
+- **Daemon mode**: background service with animations, GameSense overlays, hot-plug handling and retry of devices
+  that failed to open
+- **Audio mixer** (feature `audio`): PulseAudio/PipeWire per-channel volume, mute and ChatMix (Linux)
 - **Sonar API** (feature `sonar`): control SteelSeries Sonar via HTTP (Sonar must be running)
+- **Installers**: Arch package, deb, AppImage and MSI, each with `ssgg` and `ssgg-gui`
 
 ## Supported Devices
 
@@ -138,6 +160,10 @@ sudo apt install libpulse-dev
 
 Binary: `target/release/ssgg`.
 
+The profile editor is the `desktop` feature: `cargo build --release --locked --features desktop` builds `ssgg-gui`
+as well. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libayatana-appindicator3-dev` (Debian/Ubuntu
+names). To install both binaries into `~/.cargo/bin`: `cargo install --path . --locked --features desktop`.
+
 The release profile uses link-time optimization, symbol stripping, and single codegen unit for an optimized binary.
 
 ### Optional Build Optimizations
@@ -244,7 +270,7 @@ Notes:
 - Quit SteelSeries GG before using `ssgg rgb`. GG's engine keeps rewriting the lighting and overrides `ssgg`;
   `ssgg rgb` prints a warning while `SteelSeriesEngine.exe` is running. End every `SteelSeries*` process in Task
   Manager, or the engine restarts itself.
-- The `audio` feature needs PulseAudio and does not build on Windows. `--features sonar` works.
+- The `audio` feature builds on Windows but applies nothing (the PulseAudio backend is Linux-only). `--features sonar` works.
 - There is no Windows service; run `ssgg daemon` in a terminal or from Task Scheduler at logon.
 - Config file: `%APPDATA%\steelseries-gg\ssgg\config\config.toml`.
 - `ssgg pollrate status` reports "unsupported on this driver" for USB devices; Windows HID drivers do not expose the
@@ -278,7 +304,16 @@ ssgg rgb effect spectrum
 ssgg rgb effect wave
 ```
 
-Available effects: `static`, `breathing`, `spectrum`, `wave`, `off`
+Available effects: `static`, `breathing`, `spectrum`, `wave`, `off`. On a direct-mode keyboard the effect runs in
+the foreground until Ctrl-C; on other keyboards it is saved for the daemon to animate.
+
+Per-key and per-zone colours:
+```bash
+ssgg rgb perkey set-key W red
+ssgg rgb perkey set-keys "W:red,A:green,S:blue"
+ssgg rgb zones ff0000 00ff00 0000ff ffff00 ff00ff   # legacy Apex 5-zone boards
+ssgg rgb release                                    # Apex Pro TKL 2023: hand lighting back to the board
+```
 
 ### Profiles
 
@@ -297,6 +332,63 @@ List profiles:
 ssgg profile list
 ```
 
+### Profile editor
+
+`ssgg-gui` opens the editor in a native window (WebView2 on Windows, WebKitGTK on Linux). Closing the window hides
+it to the tray icon; "Quit" in the tray menu ends it. `ssgg-gui --tray` starts hidden, which is what the autostart
+entry passes; turn autostart on from the Settings page. Only one instance runs at a time. Its device panels run the
+same code as the CLI below, so a stopped GG and the udev rule matter the same way.
+
+### Actuation, Rapid Trigger and key mappings
+
+Apex Pro TKL 2023 (`0x1628`, the other boards are listed in the status table of `.claude/rules/experimental-protocol.md`):
+```bash
+ssgg actuation set 1.0                 # all keys, 0.1-4.0 mm
+ssgg actuation set-key W=1.0 A=2.0     # single keys; the others keep their values
+ssgg actuation rapid-trigger 10        # sensitivity in tenths of a mm (1-40)
+ssgg keymap read                       # print the base layer
+ssgg keymap set CAPSLOCK=key:ESC --yes # rebind a key (live write, GG stopped)
+ssgg device info                       # firmware, layout, region
+```
+
+### Mice
+
+```bash
+ssgg mouse info
+ssgg mouse dpi 800 1600 --active 2 --yes   # two DPI stages, the second active
+ssgg mouse poll-rate 1000
+ssgg mouse color blue                      # all zones; --zone <n> for one
+ssgg mouse save --yes                      # Rival 600: write the running settings to the mouse
+```
+
+Only the Rival 3 Gen 2 and the Rival 600 have been run on hardware; see the status notes under Supported Devices.
+
+### Headsets
+
+```bash
+ssgg headset status
+ssgg headset sidetone 50
+ssgg headset mic-volume 80
+ssgg headset auto-off 10
+```
+
+### Polling rate
+
+`ssgg pollrate status`, `ssgg pollrate keyboard 1000` and `ssgg pollrate mouse 1000` set the OS-level USB polling
+rate (Linux, needs sudo; `--persistent` also writes `/etc/modprobe.d/ssgg-usbhid.conf`, `--rebind` re-binds the
+device so the rate applies at once; both EXPERIMENTAL). `ssgg mouse poll-rate` sets the rate in the mouse itself.
+
+### On-board profiles, Apex Pro TKL 2023 (EXPERIMENTAL write)
+
+Read the five on-board slots (read-back confirmed on `0x1628`, Windows), decode them and, after a backup, write one
+back. The write is gated: every slot must be read and saved in the same run, the slot must re-encode byte-identically
+and `--yes` is required. Stop GG first.
+```bash
+ssgg onboard gen3-read --slot 0 --bin slot0.bin
+ssgg onboard gen3-decode <blob>
+ssgg onboard gen3-write --slot 4 --from <blob-or-json> --yes
+```
+
 ### On-board profile slot, Apex Pro (2024) (EXPERIMENTAL)
 
 Rewrite a stored config that the keyboard is not running (firmware 4.16.8 only, GG closed). `--active` is the config
@@ -310,8 +402,10 @@ ssgg onboard slot-restore --slot 5 --active 1 --from <backup.bin> --yes
 
 Four pages on the OLED of a keyboard with a screen, each with GG's icon: CPU (load, clock), GPU (load, clock or
 video memory), RAM (percent, used/total GB) and TEMP (CPU and GPU). Untested on hardware. GPU readings come from
-`nvidia-smi` or the amdgpu / i915 / xe DRM sysfs nodes and exist on Linux only; the CPU temperature needs a CPU sensor (Linux
-`coretemp`, `k10temp`, ...). A missing value shows as `N/A`.
+`nvidia-smi` (Linux and Windows), the amdgpu / i915 / xe DRM sysfs nodes (Linux) or, on Windows without `nvidia-smi`,
+the PDH GPU counters (load, used video memory, any vendor) plus an AMD card's temperature through its driver library
+(ADL); the Windows total video memory is not read. The CPU temperature needs a CPU sensor (Linux `coretemp`,
+`k10temp`, ...). A missing value shows as `N/A`.
 ```bash
 ssgg oled monitor --dry-run                  # print the pages as text and the readings, send nothing
 ssgg oled monitor --page auto --switch 5     # each page for 5 s, until Ctrl-C; then the OLED goes back to the firmware
@@ -327,13 +421,24 @@ interval_secs = 1
 switch_secs = 5
 ```
 The labels stay lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
+A running daemon follows `config.toml` (and the saved picture) within about 2 seconds, so the OLED page of `ssgg-gui`
+(Off / Monitor / Image, the statistics tabs and a live preview) takes effect without a restart.
+
+The same readings, without a screen:
+```bash
+ssgg stats                       # CPU (load, clock, temperature), GPU and RAM, once
+ssgg stats --watch -i 5          # every 5 s until Ctrl-C
+ssgg stats --json --watch        # one JSON object per line (NDJSON) with a Unix `timestamp`
+```
 
 ### OLED picture or animation (EXPERIMENTAL)
 
 The OLED tab of `ssgg-gui` turns a PNG, JPEG, WebP, BMP or GIF (up to 10 MB, 20 megapixels, 600 GIF frames) into
 128x40 one-bit frames, with a contrast slider and dithering. **Show now** sends the frame to the keyboard,
-**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so the
-daemon plays them from its next start (100 ms per frame, a still picture is resent every 5 s). Without the daemon:
+**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so a
+running daemon plays them within a few seconds (100 ms per frame, a still picture is resent every 5 s). The conversion
+is GG's (brightest channel on a dark background, S-curve contrast, Atkinson dithering); on a single picture a pencil
+draws (left button) and erases (right button), with Clear, Invert and Reset. Without the daemon:
 ```bash
 ssgg oled play             # the saved file, until Ctrl-C
 ssgg oled play --file my.bin --dry-run
@@ -475,6 +580,11 @@ chat_volume = 100
 [gui]
 theme = "auto"        # auto | light | dark
 system_accent = true  # use the OS accent colour (Windows)
+
+[oled]
+page = "auto"         # monitor page: auto cycles through the pages
+interval_secs = 2     # seconds between two monitor frames
+switch_secs = 5       # seconds per page with page = "auto"
 
 [general]
 default_profile = "default"

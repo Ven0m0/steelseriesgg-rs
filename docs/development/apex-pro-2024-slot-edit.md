@@ -63,11 +63,28 @@ edits, Rapid Trigger sensitivity, rapid tap and protection mode are not edited.
 Refused while a SteelSeries process runs, on firmware other than 4.16.8, without `can_edit_profile_slot`, and when
 `--slot` equals `--active`. The running config is not detected: the user names it, and a wrong `--active` defeats the
 guard (the boot slot is also unknown). The slot is read twice; both reads must match, be 40,960 bytes, schema
-`0x000F` and carry a valid checksum. The read is saved to `<data dir>/slot-backups/<pid>-slot<N>-<unix seconds>.bin`
+`0x000F` and carry a valid checksum. The read is saved to `<data dir>/slot-backups/<pid>-slot<N>-<unix seconds>.bin` (`-before-restore` added when `slot-restore` saves the slot it overwrites)
 (`$XDG_DATA_HOME/ssgg` on Linux) before anything is written, and the restore command is printed. A write needs
 `--yes`; after it ssgg waits 1000 ms (OpenGG saw a torn read straight after the commit) and reads back up to 6 times,
 250 ms apart, until two reads in a row equal the written image. On failure it prints the exact `slot-restore`
 command.
+
+## Canary journal (`slot-edit --identity`, `slot-verify`, `slot-load`) `[EXPERIMENTAL]`
+
+OpenGG reports an identity canary (the slot rewritten as read) and an RShift to PrtSc canary verified and deployed on
+a `0x1640` (fw 4.16.8, code comment, 2026-12-05); none of it has been replayed from `ssgg`. `--identity` makes the
+first test write change nothing. Every read and write of these commands re-checks the product ID and the firmware, not
+only the open. Before a `--yes` write the `--active` slot is read twice (refused when the reads differ) and kept.
+A journal directory is created before the first frame: `<data dir>/slot-journal/<UTC stamp>-slot<N>/` with
+`original.bin`, `image.bin`, `active.bin`, `readback-N.bin` and `record.json` (`format` `ssgg-slot-journal/1`,
+`product_id`, `firmware`, `slot`, `active`, `change`, `changed_offsets`, `events`, `verified`). There is no hash: the
+proof compares bytes with the saved files.
+
+- `ssgg onboard slot-verify --journal DIR` reads the slot twice and, when it equals `image.bin`, sets `verified`. It
+  writes nothing to the keyboard.
+- `ssgg onboard slot-load --journal DIR --slot N --yes` reads slot N twice and sends `89` only when N is the written
+  slot, `verified` and still equal to `image.bin`, or the running slot and still equal to `active.bin`.
+- `slot-edit --activate` goes through the same proof after its own verified write.
 
 ## Diff a GG capture
 

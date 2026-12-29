@@ -103,7 +103,7 @@ getrandom = "0.4.4"
 
 # Terminal UI
 indicatif = "0.18.6"
-libc = "0.2.192" # For root permission checks (geteuid)
+libc = "0.2.192" # For root permission checks (geteuid) and the ADL malloc callback (Windows)
 parking_lot = "0.13.0"
 
 # HTTP client for Sonar API (optional, only needed for sonar feature)
@@ -154,6 +154,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
     "Win32_System_Registry",
 ] }
 

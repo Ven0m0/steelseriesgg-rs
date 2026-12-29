@@ -95,6 +95,7 @@ const CLI_COMMANDS: &[&str] = &[
     "server",
     "daemon",
     "status",
+    "stats",
 ];
 const CLI_TIMEOUT: Duration = Duration::from_secs(60);
 const CLI_OUTPUT_MAX: u64 = 256 * 1024;
@@ -157,6 +158,8 @@ struct GuiState {
     lighting: tokio::sync::Mutex<Option<RunningEffect>>,
     /// Set while a profile write runs: keyboard and lighting calls answer 409 until it ends.
     writing: AtomicBool,
+    /// The OLED page's monitor preview. One collector is kept: CPU load is the change since the last reading.
+    stats: Mutex<Option<crate::stats::StatsCollector>>,
 }
 
 /// An animated effect the Lighting tab started: a blocking task streams direct frames until `stop` is set, then
@@ -479,6 +482,7 @@ pub async fn serve_until(
         mouse,
         lighting: tokio::sync::Mutex::new(None),
         writing: AtomicBool::new(false),
+        stats: Mutex::new(None),
     });
     info!("profile editor on 127.0.0.1:{port}");
     // Stop the effect as soon as `shutdown` fires, not after open connections drain; and again after, for an
@@ -515,6 +519,7 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/oled/show", post(oled::show))
         .route("/api/oled/animation", post(oled::animation))
         .route("/api/oled/reset", post(oled::reset))
+        .route("/api/oled/monitor", get(oled::monitor))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))

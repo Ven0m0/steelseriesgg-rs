@@ -1,6 +1,6 @@
 //! Settings page API: the version and paths, the daemon settings kept in `config.toml` (GameSense port, `[oled]`),
-//! the editor's look (`[gui]`) and autostart of `ssgg-gui`. Daemon settings take effect when the daemon
-//! next starts; nothing here talks to a device.
+//! the editor's look (`[gui]`) and autostart of `ssgg-gui`. The GameSense port takes effect when the daemon next
+//! starts, `[oled]` within a few seconds of a running daemon; nothing here talks to a device.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use super::{GuiState, authorized, autostart, error_response};
 use crate::config::{Config, OledMode, OledPage, Theme};
 
 const SOURCE: &str = "https://github.com/Ven0m0/steelseriesgg-rs";
-const NOTE: &str = "Daemon settings apply on the next daemon start.";
+const NOTE: &str = "A running daemon applies [oled] within a few seconds; the GameSense port needs a restart.";
 
 /// Every field is optional: only what is present changes.
 #[derive(Deserialize)]

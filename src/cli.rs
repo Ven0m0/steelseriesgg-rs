@@ -175,6 +175,21 @@ pub(crate) enum Commands {
         refresh: u64,
     },
 
+    /// Print CPU, GPU and memory readings, the ones the OLED monitor shows [EXPERIMENTAL]
+    Stats {
+        /// One JSON object per line (NDJSON) instead of text
+        #[arg(long)]
+        json: bool,
+
+        /// Keep printing until Ctrl-C
+        #[arg(short, long)]
+        watch: bool,
+
+        /// Seconds between two readings with --watch
+        #[arg(short, long, default_value_t = 2)]
+        interval: u64,
+    },
+
     /// View HID communication logs with filtering
     HidLogs {
         /// Enable file logging
@@ -301,6 +316,17 @@ pub(crate) enum OnboardAction {
     /// [EXPERIMENTAL] Write a slot backup saved by `slot-edit` back to the Apex Pro (2024) (0x1640), under the same
     /// guards. **Replaces the slot's stored profile.** Not yet replayed from `ssgg` on hardware.
     SlotRestore(OnboardSlotRestoreArgs),
+
+    /// [EXPERIMENTAL] Check a `slot-edit` journal against the Apex Pro (2024) (0x1640): reads the journal's slot
+    /// twice and, when it equals the written image, marks the journal verified. Writes nothing to the keyboard.
+    /// OpenGG reports its identity and RShift->PrtSc canaries verified and deployed on that board; not replayed from
+    /// `ssgg`.
+    SlotVerify(OnboardSlotVerifyArgs),
+
+    /// [EXPERIMENTAL] Make the Apex Pro (2024) (0x1640) run a slot a `slot-edit` journal vouches for: the written slot
+    /// once it is verified and unchanged, or the running slot when it still equals what the journal saved.
+    /// **Changes what the keyboard runs now.** Not replayed from `ssgg` on hardware.
+    SlotLoad(OnboardSlotLoadArgs),
 }
 
 /// An on-board profile slot edit (Apex Pro (2024)).
@@ -347,6 +373,34 @@ pub(crate) struct OnboardSlotEditArgs {
     /// Read, back up and print the plan; write nothing
     #[arg(long)]
     pub(crate) dry_run: bool,
+
+    /// A first test write: rewrite the slot exactly as read, no change. Takes no change flag
+    #[arg(long, conflicts_with_all = ["remap", "meta", "actuation", "second", "rapid_trigger"])]
+    pub(crate) identity: bool,
+}
+
+/// Check a slot-edit journal (Apex Pro (2024)).
+#[derive(clap::Args)]
+pub(crate) struct OnboardSlotVerifyArgs {
+    /// The journal directory `slot-edit` printed (`slot-journal/<stamp>-slot<N>` in the data directory)
+    #[arg(long, value_name = "DIR")]
+    pub(crate) journal: PathBuf,
+}
+
+/// Run a slot a slot-edit journal vouches for (Apex Pro (2024)).
+#[derive(clap::Args)]
+pub(crate) struct OnboardSlotLoadArgs {
+    /// The journal directory `slot-edit` printed
+    #[arg(long, value_name = "DIR")]
+    pub(crate) journal: PathBuf,
+
+    /// GG config to run, 1-5: the journal's written config or its running config
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
+    pub(crate) slot: u8,
+
+    /// Authorise the load. Without it nothing is sent
+    #[arg(long)]
+    pub(crate) yes: bool,
 }
 
 /// Write a slot backup back (Apex Pro (2024)).
@@ -504,7 +558,11 @@ impl OnboardAction {
             Self::Gen3Read(args) => !args.dry_run,
             Self::Gen3Write(args) => !args.dry_run,
             Self::Gen3Restore(args) => !args.dry_run,
-            Self::Gen3Activate(_) | Self::SlotEdit(_) | Self::SlotRestore(_) => true,
+            Self::Gen3Activate(_)
+            | Self::SlotEdit(_)
+            | Self::SlotRestore(_)
+            | Self::SlotVerify(_)
+            | Self::SlotLoad(_) => true,
             Self::Decode(_) | Self::Encode(_) | Self::Gen3Decode(_) | Self::Gen3Encode(_) => false,
         }
     }

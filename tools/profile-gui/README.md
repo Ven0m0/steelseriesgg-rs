@@ -59,8 +59,20 @@ Save file downloads the pending profile. Without a readable keyboard the page is
 
 **Settings** (`settings.js`, `GET/POST /api/settings`, `POST /api/settings/autostart`): theme (System, Light, Dark)
 and the system accent (Windows reads the DWM accent), the GameSense port and OLED system monitor in `config.toml`
-(they apply on the next daemon start), start at login for `ssgg-gui` (`--tray`), Technical details, and About. The theme
+(the port applies on the next daemon start, `[oled]` within a few seconds of a running daemon), start at login for `ssgg-gui` (`--tray`), Technical details, and About. The theme
 is kept in `config.toml`, not in the browser, because the page origin changes with the server port.
+
+### OLED page (`ssgg-gui`, `oled.js`) `[EXPERIMENTAL]`
+
+Shown only when the open keyboard has a screen. The tabs Off / Monitor / Image save `[oled] mode` at once through
+`POST /api/settings`; a running daemon follows within about 2 s (it compares the modification times of `config.toml`
+and `oled-animation.bin`). Monitor adds the statistics tabs Auto / CPU / GPU / RAM / Temperature (`[oled] page`) and a
+preview of the screen, polled every second from `GET /api/oled/monitor?page=<page>`. Image converts a picture or GIF
+as GG's own converter does (the brightest channel on a dark background, the darkest on a light one; contrast -20 to
+100 on an S curve; Atkinson dithering in serpentine rows) and has a pencil on the preview: the left button draws, the
+right erases, one `POST /api/oled/show` goes out when the button is released. Clear, Invert and Reset (back to the last
+loaded picture) work on a single picture, not on an animation. The converter and pencil follow the OpenGG fork
+(Lampadina17/OpenGG, MIT). Untested on hardware.
 
 ### Lighting tab (`ssgg-gui`)
 

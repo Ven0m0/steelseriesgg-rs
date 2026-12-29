@@ -164,7 +164,7 @@
         el('div', { class: 'set-row' }, [el('label', { for: 'setOledPage', text: 'Monitor page' }), oledPage]),
         el('div', { class: 'set-row' }, [el('label', { for: 'setOledInterval', text: 'Seconds between frames' }), oledInterval]),
         el('div', { class: 'set-row' }, [el('label', { for: 'setOledSwitch', text: 'Seconds per page' }), oledSwitch]),
-        el('p', { class: 'hint', text: 'Daemon settings apply the next time the daemon starts.' }),
+        el('p', { class: 'hint', text: 'A running daemon applies the OLED settings within a few seconds; the GameSense port needs a restart.' }),
         el('div', { class: 'btnrow' }, [saveDaemon]),
       ]));
 
