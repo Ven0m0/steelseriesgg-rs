@@ -82,7 +82,7 @@ desktop = [
 [dependencies]
 # Only the helper binaries and ssgg-gui use it (the library and ssgg have their own Error)
 anyhow = { version = "1.0.105", optional = true }
-async-trait = "0.1.92"
+async-trait = "0.1.95"
 # HTTP server for GameSense API
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
 
@@ -103,11 +103,11 @@ getrandom = "0.4.4"
 
 # Terminal UI
 indicatif = "0.18.6"
-libc = "0.2.191" # For root permission checks (geteuid)
+libc = "0.2.192" # For root permission checks (geteuid)
 parking_lot = "0.13.0"
 
 # HTTP client for Sonar API (optional, only needed for sonar feature)
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "charset", "system-proxy"], optional = true }
+reqwest = { version = "0.13.6", default-features = false, features = ["json", "rustls", "charset", "system-proxy"], optional = true }
 
 # Serialization
 serde = { version = "1.0.230", features = ["derive"] }
@@ -118,9 +118,9 @@ sysinfo = "0.40.5"
 tabled = "0.22.0"
 
 # Error handling
-thiserror = "2.0.21"
+thiserror = "2.0.27"
 # Async runtime - only include needed features to reduce binary size
-tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "macros", "signal", "fs"] }
+tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "macros", "signal", "fs"] }
 toml = "1.2.3"
 tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
 
@@ -146,7 +146,7 @@ libpulse-binding = { version = "2.30.1", optional = true }
 hidapi = { version = "=2.6.7" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["process"] }
+rustix = { version = "1.1.7", features = ["process"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = [
