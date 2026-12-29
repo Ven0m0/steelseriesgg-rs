@@ -312,6 +312,15 @@ selftest enforces it); touch pairs 6-10.
 
 ---
 
+## P10. OpenGG round 4 (branch `feat/opengg-round4`, 2026-12-29)
+
+Ported, all `[EXPERIMENTAL]`, nothing replayed on hardware: the OLED page (mode and stat tabs, monitor preview, pencil,
+GG's grey conversion; the daemon follows `config.toml` within ~2 s), `ssgg stats [--json] [--watch]`, Windows GPU
+readings (nvidia-smi or PDH, AMD temperature through ADL), and the `0x1640` canary journal (`slot-edit --identity`,
+`slot-verify`, `slot-load`). Owed to the owner: an identity write, `slot-verify` and `slot-load` on a `0x1640`; the OLED
+page on a board with a screen (mode switch, monitor preview, drawing); `ssgg stats` on a machine with an AMD or Intel
+GPU (ADL, PDH). Skipped: OpenGG's cpu-sensors helper, gio, login retry loop, `screen raw`, the GitHub Pages site.
+
 ## Done or dropped (do not redo)
 
 - Device registration (#276): superseded on `feat/backlog-2026-10`, which implements all three devices as

@@ -7,6 +7,7 @@ mod keymap;
 mod onboard;
 mod performance;
 mod slot_edit;
+mod slot_journal;
 mod stats;
 
 pub(crate) use apex_2023::{cmd_actuation, cmd_oled, print_report};
