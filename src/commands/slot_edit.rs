@@ -303,7 +303,8 @@ fn write_and_verify(
         ))
     };
     gate(keyboard, model)?;
-    log(&mut journal, "about to write the image").map_err(recovery)?;
+    // Nothing was sent yet, so a journal failure here is not a damaged slot.
+    log(&mut journal, "about to write the image")?;
     let stats = keyboard.write_profile_slot(slot, image).map_err(recovery)?;
     println!(
         "wrote config {}: {} frames, {} bytes, {} answers",
@@ -344,7 +345,9 @@ fn write_and_verify(
         }
     }
     if matches_in_a_row < 2 {
-        let _ = log(&mut journal, "the slot did not read back as written");
+        if let Err(e) = log(&mut journal, "the slot did not read back as written") {
+            tracing::debug!("journal: {e}");
+        }
         return Err(recovery(Error::Profile(format!(
             "config {} did not read back as written twice in a row within {VERIFY_READS} reads",
             slot + 1
@@ -352,7 +355,10 @@ fn write_and_verify(
     }
     println!("verified: two read-backs equal the written image");
     if let Some(journal) = journal.as_deref_mut() {
-        journal.set_verified()?;
+        // The write is done and verified; a journal that cannot say so must not hide that.
+        if let Err(e) = journal.set_verified() {
+            println!("warning: the journal could not record the verification ({e}); run slot-verify");
+        }
     }
     if activate {
         let proven = journal
@@ -360,7 +366,9 @@ fn write_and_verify(
             .ok_or_else(|| Error::Other("--activate needs the journal's proof; nothing was sent".to_string()))?;
         proven_deploy(keyboard, target, proven)?;
         println!("the keyboard now runs config {}", slot + 1);
-        log(&mut journal, "deployed (89)")?;
+        if let Err(e) = log(&mut journal, "deployed (89)") {
+            println!("warning: the journal could not record the deploy: {e}");
+        }
     }
     Ok(())
 }
@@ -507,8 +515,10 @@ pub(crate) fn cmd_slot_load(manager: Option<&mut DeviceManager>, args: &OnboardS
         backup: &args.journal,
     };
     proven_deploy(keyboard.as_mut(), &target, &journal)?;
-    journal.event(&format!("slot-load: deployed config {}", args.slot))?;
     println!("the keyboard now runs config {}", args.slot);
+    if let Err(e) = journal.event(&format!("slot-load: deployed config {}", args.slot)) {
+        println!("warning: the journal could not record the deploy: {e}");
+    }
     Ok(())
 }
 

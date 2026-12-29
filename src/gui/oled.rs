@@ -121,6 +121,9 @@ pub(super) async fn monitor(
         Some(page) => page,
         None => return error_response(StatusCode::BAD_REQUEST, "page must be auto, cpu, gpu, ram or temp"),
     };
+    let switch_secs = Config::load_async()
+        .await
+        .map_or(OledConfig::default().switch_secs, |config| config.oled.switch_secs);
     let outcome = tokio::task::spawn_blocking(move || -> Result<String, String> {
         let snapshot = {
             let mut collector = state.stats.lock();
@@ -132,7 +135,7 @@ pub(super) async fn monitor(
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs());
-        let page = MonitorPage::at(page, secs / OledConfig::default().switch_secs);
+        let page = MonitorPage::at(page, secs / switch_secs.max(1));
         Ok(encode_hex(&stats::render(page, &snapshot)))
     })
     .await;

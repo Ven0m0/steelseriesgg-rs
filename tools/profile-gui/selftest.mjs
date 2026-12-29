@@ -3468,7 +3468,7 @@ ok('a theme button saves at once and repaints; a refused save says why and keeps
     && find('Dark').getAttribute('aria-pressed') === 'true';
 });
 ok('the daemon port and OLED intervals are checked before anything is sent, then go with the OLED settings in one request', async () => {
-  const t = await mountSettings({ '/api/settings': { ...SETTINGS, note: 'Daemon settings apply on the next daemon start.' } });
+  const t = await mountSettings({ '/api/settings': { ...SETTINGS, note: 'A running daemon applies [oled] within a few seconds.' } });
   t.field('setPort').value = '80';
   t.find('Save').click();
   await settle();
@@ -3485,7 +3485,7 @@ ok('the daemon port and OLED intervals are checked before anything is sent, then
   await settle();
   return refused && badSwitch && t.field('setOledInterval').value === '1'
     && eq(t.sent('/api/settings')[1], { gamesense_port: 28000, oled: { page: 'gpu', interval_secs: 1, switch_secs: 10, mode: 'monitor' } })
-    && t.message() === 'Daemon settings apply on the next daemon start.';
+    && t.message() === 'A running daemon applies [oled] within a few seconds.';
 });
 ok('start at login is offered only where it is supported, and its switch posts the new state', async () => {
   const t = await mountSettings();

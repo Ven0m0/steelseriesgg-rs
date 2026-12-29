@@ -94,10 +94,10 @@ pub(super) use win::{Pdh, adl_temperature};
 mod win {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
 
     use windows_sys::Win32::Foundation::HMODULE;
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
     use windows_sys::Win32::System::Performance::{
         PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW,
         PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
@@ -155,7 +155,9 @@ mod win {
                 return None;
             }
             // SAFETY: `probe.query` is open and holds the counters added above.
-            let _ = unsafe { PdhCollectQueryData(probe.query) };
+            if unsafe { PdhCollectQueryData(probe.query) } != 0 {
+                tracing::debug!("PDH: the priming collection failed; the first GPU reading may be empty");
+            }
             Some(probe)
         }
 
@@ -184,12 +186,19 @@ mod win {
     impl Drop for Pdh {
         fn drop(&mut self) {
             // SAFETY: `self.query` is open and closed only here; closing it frees its counters too.
-            let _ = unsafe { PdhCloseQuery(self.query) };
+            if unsafe { PdhCloseQuery(self.query) } != 0 {
+                tracing::debug!("PDH: closing the query failed");
+            }
         }
     }
 
     /// Every `(instance, value)` of a wildcard counter, or `None` when PDH has no data or fails.
     fn counter_array(counter: PDH_HCOUNTER) -> Option<Vec<(String, f64)>> {
+        // A process may start between the size query and the read: PDH then wants more room, so ask once more.
+        (0..2).find_map(|_| counter_array_once(counter))
+    }
+
+    fn counter_array_once(counter: PDH_HCOUNTER) -> Option<Vec<(String, f64)>> {
         let (mut bytes, mut count) = (0u32, 0u32);
         // SAFETY: a null buffer with a zero size asks PDH for the size it needs; `bytes` and `count` are valid
         // out-pointers and `counter` is a counter of an open query.
@@ -255,17 +264,17 @@ mod win {
     }
 
     // SAFETY: the context is an opaque ADL handle that is only ever passed back to ADL, and `adl_temperature` is the
-    // only user; ADL's 2-suffixed calls take their state from the context, not from the calling thread.
+    // only user, one thread at a time behind the `Mutex` in `ADL`; ADL's 2-suffixed calls take their state from the
+    // context, not from the calling thread.
     unsafe impl Send for Adl {}
-    // SAFETY: as above; the handle is never mutated from Rust.
-    unsafe impl Sync for Adl {}
 
     impl Adl {
         /// `None` when the AMD driver library is absent or does not answer.
         fn load() -> Option<Self> {
             let name = wide("atiadlxx.dll");
-            // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the call.
-            let module: HMODULE = unsafe { LoadLibraryW(name.as_ptr()) };
+            // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the call; the file handle is null as
+            // the API requires, and the flag keeps the search to System32, where the driver installs the library.
+            let module: HMODULE = unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
             if module.is_null() {
                 return None;
             }
@@ -274,7 +283,7 @@ mod win {
                 unsafe { GetProcAddress(module, name.as_ptr().cast()) }
             };
             // SAFETY: each target type is the C signature of the export it is named for (ADL SDK, `adl_sdk.h`); a
-            // function pointer and an `Option` of one have the same size, and the `Some` case was just checked.
+            // function pointers have one size, and `symbol(..)?` already unwrapped the `Option`.
             let (create, count, pm_log) = unsafe {
                 (
                     std::mem::transmute::<unsafe extern "system" fn() -> isize, CreateFn>(symbol(
@@ -295,13 +304,14 @@ mod win {
         }
     }
 
-    static ADL: OnceLock<Option<Adl>> = OnceLock::new();
+    static ADL: OnceLock<Option<Mutex<Adl>>> = OnceLock::new();
 
     /// The temperature of an AMD card, `None` without the driver library or a sensor in range. shortcut: reads the
-    /// first adapter that answers; without DXGI we cannot tell whether exactly one AMD adapter is installed, so a
-    /// second AMD card is not told apart, upgrade when the `windows` crate comes in for the total memory.
+    /// first adapter index that answers, `0..count`, though ADL's adapter indices (from `ADL2_Adapter_AdapterInfo_Get`)
+    /// need not be contiguous; without DXGI we cannot tell whether exactly one AMD adapter is installed, so a second
+    /// AMD card is not told apart. Upgrade when the `windows` crate comes in for the total memory.
     pub(in crate::stats) fn adl_temperature() -> Option<f32> {
-        let adl = ADL.get_or_init(Adl::load).as_ref()?;
+        let adl = ADL.get_or_init(|| Adl::load().map(Mutex::new)).as_ref()?.lock().ok()?;
         let mut adapters = 0i32;
         // SAFETY: `count` is ADL2_Adapter_NumberOfAdapters_Get, `context` came from ADL2_Main_Control_Create and
         // `adapters` is a valid out-pointer.

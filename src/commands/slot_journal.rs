@@ -76,6 +76,15 @@ impl Journal {
                 record.format
             )));
         }
+        // The numbers are subtracted from later on: a hand-edited 0 must not wrap.
+        if !(1..=5).contains(&record.slot) || !(1..=5).contains(&record.active) || record.slot == record.active {
+            return Err(Error::InvalidConfig(format!(
+                "{}: slot {} and active {} are not two different configs 1-5",
+                path.display(),
+                record.slot,
+                record.active
+            )));
+        }
         Ok(Self {
             dir: dir.to_path_buf(),
             record,
@@ -224,6 +233,15 @@ mod tests {
         };
         std::fs::write(base.join("record.json"), serde_json::to_vec(&foreign).unwrap()).unwrap();
         assert!(Journal::load(&base).is_err(), "unknown format");
+        for (slot, active) in [(0, 1), (2, 0), (6, 1), (2, 2)] {
+            let bad = Record {
+                slot,
+                active,
+                ..record()
+            };
+            std::fs::write(base.join("record.json"), serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert!(Journal::load(&base).is_err(), "slot {slot} active {active}");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

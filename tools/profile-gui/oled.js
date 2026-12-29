@@ -358,7 +358,7 @@
         if (single()) b.removeAttribute('disabled');
         else b.setAttribute('disabled', '');
       }
-      preview.className = single() ? 'oled-preview draw' : 'oled-preview';
+      preview.className = mode === 'image' && single() ? 'oled-preview draw' : 'oled-preview';
     }
     attachPencil(preview, {
       image: () => (mode === 'image' && single() ? { pixels: unpackBytes(frames[0]) } : null),
@@ -380,6 +380,7 @@
       imageBox.hidden = mode !== 'image';
       offBox.hidden = mode !== 'off';
       preview.hidden = mode === 'off';
+      editing();
       if (mode === 'monitor') poll();
       else if (mode === 'image') paint();
     }
@@ -428,7 +429,7 @@
           (reply) => `saved ${reply.frames} frame(s); ${reply.note || ''}`), 'btn primary'),
         button('Give back the screen', () => send(call('/api/oled/reset', {}), () => 'the OLED is back to the keyboard')),
       ]),
-      el(doc, 'p', { class: 'hint', text: 'Use as screen saves the frames and sets the mode to Image; the daemon plays them, 100 ms per frame. Close SteelSeries GG first: it redraws the screen.' }),
+      el(doc, 'p', { class: 'hint', text: 'Use as screen saves the frames and sets the mode to Image; the daemon plays them, 100 ms per frame, and redraws the saved picture, so save a drawing with it. Close SteelSeries GG first: it redraws the screen.' }),
     ]) imageBox.appendChild(node);
 
     root.replaceChildren(el(doc, 'section', { class: 'panel' }, [

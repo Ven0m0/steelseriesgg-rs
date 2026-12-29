@@ -58,12 +58,12 @@ back to its default config.
 Every other changed byte, a key asked twice, or a plan that changes nothing is refused. Dual actions, reset-only
 edits, Rapid Trigger sensitivity, rapid tap and protection mode are not edited.
 
-## Guards (`ssgg onboard slot-edit`, `slot-restore`, `slot-verify`, `slot-load`)
+## Guards (`ssgg onboard slot-edit`, `slot-restore`)
 
 Refused while a SteelSeries process runs, on firmware other than 4.16.8, without `can_edit_profile_slot`, and when
 `--slot` equals `--active`. The running config is not detected: the user names it, and a wrong `--active` defeats the
 guard (the boot slot is also unknown). The slot is read twice; both reads must match, be 40,960 bytes, schema
-`0x000F` and carry a valid checksum. The read is saved to `<data dir>/slot-backups/<pid>-slot<N>-<unix seconds>.bin`
+`0x000F` and carry a valid checksum. The read is saved to `<data dir>/slot-backups/<pid>-slot<N>-<unix seconds>.bin` (`-before-restore` added when `slot-restore` saves the slot it overwrites)
 (`$XDG_DATA_HOME/ssgg` on Linux) before anything is written, and the restore command is printed. A write needs
 `--yes`; after it ssgg waits 1000 ms (OpenGG saw a torn read straight after the commit) and reads back up to 6 times,
 250 ms apart, until two reads in a row equal the written image. On failure it prints the exact `slot-restore`

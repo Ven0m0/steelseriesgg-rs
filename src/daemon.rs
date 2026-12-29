@@ -1033,6 +1033,8 @@ async fn release_direct_lighting(daemon_state: &RwLock<DaemonState>) {
 
 /// How often [`run_oled`] looks at `config.toml` and the saved picture for a change.
 const OLED_WATCH_INTERVAL: Duration = Duration::from_secs(2);
+/// How long a changed file must stay unchanged before [`run_oled`] reads it.
+const OLED_SETTLE: Duration = Duration::from_millis(300);
 
 /// Modification times of the two files that decide what the OLED shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1095,6 +1097,13 @@ async fn run_oled(
         if now == stamps {
             continue;
         }
+        // `Config::save` truncates and then writes: a file still changing is read on a later tick, not half-written.
+        tokio::time::sleep(OLED_SETTLE).await;
+        if oled_stamps().await != now {
+            continue;
+        }
+        let animation_changed = now.animation != stamps.animation;
+        stamps = now;
         let next = match Config::load_async().await {
             Ok(config) => config.oled,
             Err(e) => {
@@ -1102,8 +1111,6 @@ async fn run_oled(
                 continue;
             }
         };
-        let animation_changed = now.animation != stamps.animation;
-        stamps = now;
         if !oled_needs_restart(&oled, &next, animation_changed) {
             continue;
         }
