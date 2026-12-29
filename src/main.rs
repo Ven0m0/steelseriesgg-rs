@@ -14,7 +14,7 @@ use crate::cli::{
 };
 use crate::commands::{
     cmd_actuation, cmd_bug_report, cmd_device, cmd_hid_logs, cmd_keymap, cmd_oled, cmd_onboard, cmd_performance,
-    cmd_status, cmd_test_device, cmd_validate, cmd_verify_performance, print_report,
+    cmd_stats, cmd_status, cmd_test_device, cmd_validate, cmd_verify_performance, print_report,
 };
 use crate::daemon::{cmd_daemon, cmd_server};
 use tracing::{Level, info};
@@ -148,6 +148,10 @@ async fn main() -> Result<()> {
 
         Commands::Server { port } => {
             cmd_server(port).await?;
+        }
+
+        Commands::Stats { json, watch, interval } => {
+            cmd_stats(json, watch, interval).await?;
         }
 
         Commands::Validate {

@@ -175,6 +175,21 @@ pub(crate) enum Commands {
         refresh: u64,
     },
 
+    /// Print CPU, GPU and memory readings, the ones the OLED monitor shows [EXPERIMENTAL]
+    Stats {
+        /// One JSON object per line (NDJSON) instead of text
+        #[arg(long)]
+        json: bool,
+
+        /// Keep printing until Ctrl-C
+        #[arg(short, long)]
+        watch: bool,
+
+        /// Seconds between two readings with --watch
+        #[arg(short, long, default_value_t = 2)]
+        interval: u64,
+    },
+
     /// View HID communication logs with filtering
     HidLogs {
         /// Enable file logging

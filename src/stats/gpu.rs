@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 /// One GPU reading. Each field is `None` when the source does not report it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 pub struct GpuSnapshot {
     /// Load, 0 to 100.
     pub load_percent: Option<f32>,

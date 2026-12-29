@@ -26,7 +26,7 @@ const LINE_TOPS: [usize; 2] = [2, 21];
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// One reading of the machine.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 pub struct SystemSnapshot {
     /// Load over all cores, 0 to 100.
     pub cpu_percent: f32,

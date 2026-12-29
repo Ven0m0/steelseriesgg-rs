@@ -95,6 +95,7 @@ const CLI_COMMANDS: &[&str] = &[
     "server",
     "daemon",
     "status",
+    "stats",
 ];
 const CLI_TIMEOUT: Duration = Duration::from_secs(60);
 const CLI_OUTPUT_MAX: u64 = 256 * 1024;
