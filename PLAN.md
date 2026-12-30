@@ -319,7 +319,14 @@ GG's grey conversion; the daemon follows `config.toml` within ~2 s), `ssgg stats
 readings (nvidia-smi or PDH, AMD temperature through ADL), and the `0x1640` canary journal (`slot-edit --identity`,
 `slot-verify`, `slot-load`). Owed to the owner: an identity write, `slot-verify` and `slot-load` on a `0x1640`; the OLED
 page on a board with a screen (mode switch, monitor preview, drawing); `ssgg stats` on a machine with an AMD or Intel
-GPU (ADL, PDH). Skipped: OpenGG's cpu-sensors helper, gio, login retry loop, `screen raw`, the GitHub Pages site.
+GPU (ADL, PDH). Skipped: gio, login retry loop, `screen raw`.
+
+2026-12-30: the CPU temperature, live clock and load on Windows come from the LibreHardwareMonitor app's web server
+(`src/stats/lhm.rs`, `127.0.0.1:8085`, `[EXPERIMENTAL]`), not from a port of OpenGG's `tools/cpu-sensors` helper (a new
+crate, COM CLR hosting with `unsafe`, a build-time download, MSI changes and a UAC flow for one reading). Revisit if the
+extra app proves a burden. The OLED tab shows whether `ssgg daemon` runs and can start it (`POST /api/daemon/start`);
+starting it from the `--tray` autostart entry is not done. The GitHub Pages site is `docs/` (Jekyll legacy build from
+`main:/docs`); enabling it in the repository settings is owed.
 
 ## Done or dropped (do not redo)
 
