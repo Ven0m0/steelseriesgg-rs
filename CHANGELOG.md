@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.4](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.3...v0.3.4) (2026-12-30)
+
+
+### Added
+
+* **gui:** show whether the daemon runs in the OLED tab and start it ([cc09f71](https://github.com/Ven0m0/steelseriesgg-rs/commit/cc09f71e2bb40e41b0adad939c4545573c06c683))
+* **stats:** read CPU temperature, clock and load from LibreHardwareMonitor on Windows ([44af5c4](https://github.com/Ven0m0/steelseriesgg-rs/commit/44af5c4881bbd7fc1bd982c7315c28d879fa0a27))
+
+
+### Documentation
+
+* GitHub Pages site, README reduced to overview and install ([506bd0b](https://github.com/Ven0m0/steelseriesgg-rs/commit/506bd0b5ae3d8deec3d271a876986fad588a3d68))
+
 ## [0.3.3](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.2...v0.3.3) (2026-12-29)
 
 
