@@ -3,17 +3,20 @@
 //!
 //! CPU load, clock and memory come from `sysinfo`. The CPU temperature is the hwmon sensor of a CPU driver on Linux
 //! (`coretemp`, `k10temp`, ...) as `sysinfo` lists it; on Windows `sysinfo` has no CPU sensor without admin rights,
-//! so the reading is usually absent and shows as `N/A`. GPU readings come from [`gpu`] (Linux and Windows). The four pages
+//! so the reading is usually absent and shows as `N/A`; there the LibreHardwareMonitor app's web server
+//! ([`lhm`], `127.0.0.1:8085`) supplies the temperature, load and clock when it runs. GPU readings come from [`gpu`] (Linux and Windows). The four pages
 //! follow the system monitor of the OpenGG fork (Lampadina17/OpenGG, MIT), which copies GG's: a GG icon in a
 //! 32-pixel column on the left and two lines of text; a value the machine does not report shows as `N/A`.
 
 pub mod gpu;
 mod gpu_windows;
+pub mod lhm;
 
 use crate::config::OledPage;
 use crate::devices::keyboards::oled::{OLED_FRAME_LEN, OLED_HEIGHT, draw_icon, draw_text};
 use crate::devices::keyboards::oled_icons::{self, Icon};
 use gpu::{GpuProbe, GpuSnapshot};
+use lhm::Lhm;
 use sysinfo::{Components, System};
 
 /// Chip names whose sensors are the CPU's (the first word of `sysinfo`'s Linux label, `coretemp Package id 0`).
@@ -84,6 +87,7 @@ pub struct StatsCollector {
     system: System,
     components: Option<Components>,
     gpu: GpuProbe,
+    lhm: Lhm,
 }
 
 impl StatsCollector {
@@ -100,6 +104,7 @@ impl StatsCollector {
             system,
             components: Components::new_with_refreshed_list().ok(),
             gpu: GpuProbe::detect(),
+            lhm: Lhm::default(),
         })
     }
 
@@ -108,6 +113,7 @@ impl StatsCollector {
         self.system.refresh_cpu_usage();
         self.system.refresh_cpu_frequency();
         self.system.refresh_memory();
+        let lhm = self.lhm.sample().unwrap_or_default();
         let cpu_temp_c = self.components.as_mut().and_then(|components| {
             components.refresh(false);
             let readings: Vec<(&str, f32)> = components
@@ -116,6 +122,7 @@ impl StatsCollector {
                 .collect();
             pick_cpu_temp(&readings)
         });
+        let cpu_temp_c = lhm.temp_c.or(cpu_temp_c);
         let clocks: Vec<u64> = self
             .system
             .cpus()
@@ -123,11 +130,14 @@ impl StatsCollector {
             .map(sysinfo::Cpu::frequency)
             .filter(|&mhz| mhz > 0)
             .collect();
-        let cpu_ghz =
-            (!clocks.is_empty()).then(|| (clocks.iter().sum::<u64>() as f64 / clocks.len() as f64 / 1000.0) as f32);
+        let cpu_ghz = lhm.clock_ghz.or_else(|| {
+            (!clocks.is_empty()).then(|| (clocks.iter().sum::<u64>() as f64 / clocks.len() as f64 / 1000.0) as f32)
+        });
         let (used, total) = (self.system.used_memory(), self.system.total_memory());
         SystemSnapshot {
-            cpu_percent: self.system.global_cpu_usage().clamp(0.0, 100.0),
+            cpu_percent: lhm
+                .load_percent
+                .unwrap_or_else(|| self.system.global_cpu_usage().clamp(0.0, 100.0)),
             cpu_ghz,
             cpu_temp_c,
             ram_percent: if total == 0 {

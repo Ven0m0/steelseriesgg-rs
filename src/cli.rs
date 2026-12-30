@@ -812,8 +812,8 @@ pub(crate) enum OledAction {
     },
 
     /// `[EXPERIMENTAL]` Show CPU, GPU, memory and temperature pages on the OLED until Ctrl-C, then hand the OLED
-    /// back. Untested on hardware: the OLED write is confirmed on the Apex Pro TKL 2023 (0x1628) only; GPU readings
-    /// exist on Linux only and the CPU temperature is usually missing on Windows
+    /// back. Untested on hardware: the OLED write is confirmed on the Apex Pro TKL 2023 (0x1628) only; a missing
+    /// reading shows as N/A (on Windows the CPU temperature needs the LibreHardwareMonitor app)
     Monitor {
         /// Seconds between frames
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
