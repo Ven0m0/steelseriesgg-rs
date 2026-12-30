@@ -275,30 +275,15 @@ fn cmd_devices(manager: &DeviceManager) -> Result<()> {
 
 /// SteelSeries GG's engine rewrites the whole keyboard about 19 times a second, so any one-shot
 /// colour sent while it runs is replaced within a frame or two.
-#[cfg(windows)]
 fn warn_if_gg_engine_running() {
-    use sysinfo::{ProcessesToUpdate, System};
-
-    let Ok(mut sys) = System::new() else {
-        return;
-    };
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    if sys
-        .processes_by_name(std::ffi::OsStr::new("SteelSeriesEngine.exe"))
-        .next()
-        .is_some()
-    {
+    if steelseries_gg::gg_engine_running() {
         eprintln!(
             "{}",
-            "Warning: SteelSeries GG is running and keeps overwriting the keyboard lighting. \
-             Close GG (including its tray icon) for this colour to stay."
+            "Warning: SteelSeries GG is running and keeps overwriting the keyboard lighting.              Close GG (including its tray icon) for this colour to stay."
                 .yellow()
         );
     }
 }
-
-#[cfg(not(windows))]
-fn warn_if_gg_engine_running() {}
 
 async fn cmd_rgb(manager: &DeviceManager, action: RgbAction) -> Result<()> {
     // Find the first keyboard

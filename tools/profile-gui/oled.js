@@ -373,7 +373,48 @@
     const monitorBox = el(doc, 'div', { class: 'set-row' }, []);
     const imageBox = el(doc, 'div', {}, []);
     const offBox = el(doc, 'p', { class: 'hint', text: 'The keyboard shows its own screen.' });
+    // Only a running daemon sends frames; the tab only saves the mode. The line says which of the two holds.
+    const daemonLine = el(doc, 'span', { class: 'hint', text: '' });
+    const startBtn = button('Start daemon', startDaemon);
+    const daemonBox = el(doc, 'div', { class: 'set-row' }, [daemonLine, startBtn]);
+    const ggNote = el(doc, 'p', { class: 'hint', text: 'SteelSeries GG is running and redraws the screen: close it.' });
+    let refreshing = false;
+    async function refreshDaemon() {
+      if (mode === 'off' || root.hidden || doc.visibilityState === 'hidden' || refreshing) return;
+      refreshing = true;
+      try {
+        const status = await call('/api/status');
+        daemonLine.textContent = status.daemon_running ? 'Daemon: running'
+          : 'Daemon: not running - the keyboard keeps its own screen until it runs.';
+        startBtn.hidden = !!status.daemon_running;
+        ggNote.hidden = !status.gg_running;
+      } catch (e) {
+        daemonLine.textContent = `Daemon state unknown: ${e.message}`;
+        startBtn.hidden = false;
+        ggNote.hidden = true;
+      } finally {
+        refreshing = false;
+      }
+    }
+    let starting = false;
+    async function startDaemon() {
+      if (starting) return;
+      starting = true;
+      startBtn.setAttribute('disabled', '');
+      try {
+        await call('/api/daemon/start', {});
+        result.textContent = 'daemon started';
+      } catch (e) {
+        result.textContent = `failed: ${e.message}`;
+      }
+      starting = false;
+      startBtn.removeAttribute('disabled');
+      await refreshDaemon();
+    }
     function refresh() {
+      daemonBox.hidden = mode === 'off';
+      if (mode === 'off') ggNote.hidden = true;
+      else refreshDaemon();
       for (const [value, b] of Object.entries(modeButtons)) b.setAttribute('aria-pressed', String(value === mode));
       for (const [value, b] of Object.entries(pageButtons)) b.setAttribute('aria-pressed', String(value === page));
       monitorBox.hidden = mode !== 'monitor';
@@ -413,8 +454,10 @@
       }
     }
     setInterval(poll, 1000);
+    setInterval(refreshDaemon, 5000);
 
     monitorBox.appendChild(el(doc, 'span', { class: 'seg', role: 'group', 'aria-label': 'Statistics' }, Object.values(pageButtons)));
+    monitorBox.appendChild(el(doc, 'p', { class: 'hint', text: 'On Windows the CPU temperature comes from LibreHardwareMonitor (see the guide).' }));
     for (const node of [
       el(doc, 'div', { class: 'set-row' }, [el(doc, 'label', { for: 'oledFile', text: 'Picture or GIF' }), input]),
       el(doc, 'div', { class: 'set-row' }, [el(doc, 'label', { for: 'oledContrast', text: 'Contrast' }), contrast]),
@@ -436,6 +479,8 @@
       el(doc, 'h2', {}, [el(doc, 'span', { text: 'OLED ' }), el(doc, 'span', { class: 'tag', text: 'experimental' })]),
       el(doc, 'div', { class: 'set-row' }, [el(doc, 'span', { text: 'Screen shows' }),
         el(doc, 'span', { class: 'seg', role: 'group', 'aria-label': 'Screen mode' }, Object.values(modeButtons))]),
+      daemonBox,
+      ggNote,
       monitorBox,
       preview,
       offBox,
@@ -445,6 +490,8 @@
     editing();
     refresh();
     globalThis.SsggShell.wireTabs(doc, tabs);
+    // The view is hidden while mounting: look again once a click on the tab has shown it.
+    tab.addEventListener('click', () => Promise.resolve().then(refreshDaemon));
     tab.hidden = false;
     tabs.hidden = false;
     return true;

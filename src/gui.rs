@@ -49,6 +49,7 @@ use crate::rgb::{Color, DIRECT_FRAME_INTERVAL, Effect, RgbController, WaveDirect
 use crate::{Error, Result};
 
 mod autostart;
+mod daemon;
 mod keyboard;
 mod oled;
 #[cfg(windows)]
@@ -520,6 +521,7 @@ fn router(state: Arc<GuiState>) -> Router {
         .route("/api/oled/animation", post(oled::animation))
         .route("/api/oled/reset", post(oled::reset))
         .route("/api/oled/monitor", get(oled::monitor))
+        .route("/api/daemon/start", post(daemon::start))
         .route("/api/headset", get(headset_info))
         .route("/api/headset/status", get(headset_status))
         .route("/api/headset/sidetone", post(headset_sidetone))
@@ -629,7 +631,10 @@ async fn status(State(state): State<Arc<GuiState>>, headers: HeaderMap) -> Respo
     if !authorized(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let (daemon_running, gg_running) = daemon::running_flags().await;
     Json(serde_json::json!({
+        "daemon_running": daemon_running,
+        "gg_running": gg_running,
         "keyboard": state.keyboard.as_ref().map(|k| k.name.as_str()),
         "headset": state.headset.as_ref().map(|h| h.name.as_str()),
         "mouse": state.mouse.as_ref().map(|m| m.name.as_str()),

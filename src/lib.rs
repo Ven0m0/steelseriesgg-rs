@@ -39,6 +39,28 @@ pub use error::{Error, Result};
 /// Used to filter HID devices during enumeration
 pub const STEELSERIES_VENDOR_ID: u16 = 0x1038;
 
+/// SteelSeries GG's engine rewrites the whole keyboard about 19 times a second, so anything `ssgg` sends is replaced
+/// within a frame or two while it runs. Always `false` off Windows, where GG does not exist.
+#[must_use]
+pub fn gg_engine_running() -> bool {
+    #[cfg(windows)]
+    {
+        use sysinfo::{ProcessesToUpdate, System};
+
+        let Ok(mut sys) = System::new() else {
+            return false;
+        };
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys.processes_by_name(std::ffi::OsStr::new("SteelSeriesEngine.exe"))
+            .next()
+            .is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Re-export commonly used types
 pub mod prelude {
     pub use crate::devices::{Device, DeviceInfo, DeviceManager, DeviceType};

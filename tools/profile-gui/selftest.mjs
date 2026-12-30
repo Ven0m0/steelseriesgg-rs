@@ -3357,7 +3357,8 @@ async function mountOled(saved = { mode: 'off', page: 'auto' }) {
     return node;
   };
   const answers = {
-    '/api/status': { oled_screen: true }, '/api/settings': { oled: saved }, '/api/oled/show': { ok: true },
+    '/api/status': { oled_screen: true, daemon_running: false, gg_running: false }, '/api/settings': { oled: saved },
+    '/api/oled/show': { ok: true }, '/api/daemon/start': { started: true },
     '/api/oled/monitor?page=auto': { frame: '00'.repeat(640) }, '/api/oled/monitor?page=temp': { frame: '00'.repeat(640) },
   };
   const server = stubServer(answers);
@@ -3384,6 +3385,21 @@ ok('a stat tab saves the page with the monitor mode and the preview asks the ser
   await settle();
   const asked = t.server.sent.map((c) => c.path).filter((path) => path.startsWith('/api/oled/monitor'));
   return eq(t.posts('/api/settings'), [{ oled: { mode: 'monitor', page: 'temp' } }]) && asked.includes('/api/oled/monitor?page=temp');
+});
+ok('the status line says when no daemon runs, Start daemon starts one, and GG running is called out', async () => {
+  const t = await mountOled({ mode: 'monitor', page: 'auto' });
+  const text = () => t.root.textContent;
+  const notRunning = text().includes('Daemon: not running') && t.find('Start daemon').hidden !== true;
+  const ggNote = () => t.root.querySelectorAll('p').find((p) => p.textContent.startsWith('SteelSeries GG is running'));
+  const ggHidden = ggNote().hidden === true;
+  t.answers['/api/status'] = { oled_screen: true, daemon_running: true, gg_running: true };
+  t.find('Start daemon').click();
+  await settle();
+  const running = text().includes('Daemon: running') && t.find('Start daemon').hidden === true;
+  const ggShown = ggNote().hidden === false;
+  const off = await mountOled({ mode: 'off', page: 'auto' });
+  return notRunning && ggHidden && running && ggShown && eq(t.posts('/api/daemon/start'), [{}])
+    && !off.root.textContent.includes('Daemon: not running') && off.server.sent.filter((c) => c.path === '/api/status').length === 1;
 });
 ok('Invert and Clear send the edited frame; drawing sends one frame on release, the right button erases', async () => {
   const t = await mountOled({ mode: 'image', page: 'auto' });
