@@ -12,16 +12,16 @@ use steelseries_gg::{Error, Result};
 #[cfg(feature = "audio")]
 use steelseries_gg::audio::Channel;
 
-/// SteelSeries GG for Linux - Control your SteelSeries devices
+/// Set up SteelSeries keyboards, mice and headsets without SteelSeries GG
 #[derive(Parser)]
 #[command(name = "ssgg")]
-#[command(author, version, about, long_about = None)]
+#[command(author, version, long_about = None)]
 pub(crate) struct Cli {
-    /// Enable debug logging
+    /// Show more detail while running
     #[arg(short, long)]
     pub(crate) debug: bool,
 
-    /// Enable HID communication debugging and diagnostics
+    /// Log everything sent to and from the devices, for troubleshooting
     #[arg(long)]
     pub(crate) debug_hid: bool,
 
@@ -31,151 +31,163 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// List connected SteelSeries devices
+    /// List the SteelSeries devices that are plugged in
     Devices,
 
-    /// Control RGB lighting
+    /// Set colours, brightness, effects and single keys
     Rgb {
         #[command(subcommand)]
         action: RgbAction,
     },
 
-    /// Control actuation points on compatible keyboards
+    /// Set how deep keys trigger, and Rapid Trigger (Apex Pro keyboards)
     Actuation {
         #[command(subcommand)]
         action: ActuationAction,
     },
 
-    /// Apex Pro TKL 2023 OLED (EXPERIMENTAL and untested on hardware)
+    /// Show pictures, animations and stats on the keyboard screen (EXPERIMENTAL)
+    ///
+    /// For keyboards with a small screen. Showing a picture, the test pattern and handing the screen back are
+    /// tested on the Apex Pro TKL (2023) only. Playing animations and the system monitor are not tested yet.
     Oled {
         #[command(subcommand)]
         action: OledAction,
     },
 
-    /// Apex Pro TKL 2023 live key mappings and macro data (36, B6, B7 confirmed on 0x1628, Windows; Linux untested)
+    /// Show or change what a key does (Apex Pro TKL (2023); not tested on Linux)
     Keymap {
         #[command(subcommand)]
         action: KeymapAction,
     },
 
-    /// Apex Pro TKL 2023 device info, meta key and region (info confirmed on 0x1628, Windows; meta key and region EXPERIMENTAL)
+    /// Keyboard info, meta key and region (Apex Pro TKL (2023); only info is tested)
+    ///
+    /// Setting the meta key (the SteelSeries key) and the region are EXPERIMENTAL.
     Device {
         #[command(subcommand)]
         action: DeviceAction,
     },
 
-    /// Control headsets (Arctis Nova 3/4/5/7, Nova Pro and Arctis 7+ families only, EXPERIMENTAL and untested on hardware)
+    /// Headset battery, sidetone, mic volume and auto power-off (EXPERIMENTAL)
+    ///
+    /// Works with the Arctis Nova 3, 4, 5, 7 and Nova Pro headsets and the Arctis 7+. Only the Arctis Nova 7 Gen 2
+    /// is tested; the others are not tested yet.
     Headset {
         #[command(subcommand)]
         action: HeadsetAction,
     },
 
-    /// Control mice: Modern family (Aerox, Prime Mini/Wireless, Rival 3 Gen 2, Rival 5) and Rival 600 (EXPERIMENTAL;
-    /// partly confirmed on a wired Rival 3 Gen 2 and a Rival 600 `0x1724`, the only models tested on hardware)
+    /// Mouse DPI, polling rate and colour (EXPERIMENTAL; tested: Rival 3 Gen 2, Rival 600)
+    ///
+    /// Works with the Aerox 3, 5 and 9, Prime Mini, Prime Mini Wireless, Prime Wireless, Rival 3 Gen 2, Rival 5 and
+    /// Rival 600. Only the wired Rival 3 Gen 2 and the Rival 600 are tested; the others are not tested yet.
     Mouse {
         #[command(subcommand)]
         action: MouseAction,
     },
 
-    /// Remap keys on a SteelSeries keyboard (Linux, needs the `remap` feature; EXPERIMENTAL and never run on hardware)
+    /// Linux key remapper, needs a special build (EXPERIMENTAL, not tried on hardware)
     Remap {
         #[command(subcommand)]
         action: RemapAction,
     },
 
-    /// Manage profiles
+    /// Save, load, list and delete named profiles of your settings
     Profile {
         #[command(subcommand)]
         action: ProfileAction,
     },
 
-    /// Control audio mixer (Sonar replacement)
+    /// Game and chat volume on Linux (optional build)
     #[cfg(feature = "audio")]
     Audio {
         #[command(subcommand)]
         action: AudioAction,
     },
 
-    /// Control SteelSeries Sonar (direct API access)
+    /// Control SteelSeries Sonar (optional build)
     #[cfg(feature = "sonar")]
     Sonar {
         #[command(subcommand)]
         action: SonarAction,
     },
 
-    /// Configure USB polling rate (requires sudo)
+    /// Set how often Linux asks a USB device for input (needs sudo)
     Pollrate {
         #[command(subcommand)]
         action: PollrateAction,
     },
 
-    /// Read a keyboard's on-board profile, decode a saved one, encode a decode report back to bytes,
-    /// write a profile and deploy a slot (reverse-engineered protocol, hardware-confirmed on the Apex 7;
-    /// decode and encode touch files only)
+    /// Read, back up and write the profiles stored in the keyboard (some writes EXPERIMENTAL)
+    ///
+    /// Reading is tested on the Apex 7 and Apex Pro TKL (2023). Writing is tested on the Apex 7; writing to the
+    /// Apex Pro TKL (2023) and Apex Pro (2024) is EXPERIMENTAL. The decode and encode commands only work on files
+    /// and never touch a keyboard.
     Onboard {
         #[command(subcommand)]
         action: OnboardAction,
     },
 
-    /// Start the GameSense server
+    /// Run only the GameSense server for games
     Server {
         /// Port to listen on
         #[arg(short, long, default_value = "27301")]
         port: u16,
     },
 
-    /// Run validation tests on connected devices
+    /// Run checks on the connected devices
     Validate {
-        /// Enable performance benchmarks
+        /// Also run speed tests
         #[arg(short, long)]
         benchmark: bool,
 
-        /// Test timeout in seconds
+        /// Seconds before a test gives up
         #[arg(short, long, default_value = "30")]
         timeout: u64,
 
-        /// Export validation report to file
+        /// Save the report to this file
         #[arg(short, long)]
         output: Option<String>,
 
-        /// JSON output format
+        /// Print the report as JSON
         #[arg(long)]
         json: bool,
     },
 
-    /// Monitor and control RGB performance optimizations
+    /// Show lighting speed, and turn its speed-ups on or off
     Performance {
         #[command(subcommand)]
         action: PerformanceAction,
     },
 
-    /// Generate a comprehensive bug report with diagnostic information
+    /// Write one report about your system and devices, to attach to an issue
     BugReport {
-        /// Output file path
+        /// File to write the report to
         #[arg(short, long, default_value = "ssgg_bug_report.json")]
         output: String,
 
-        /// Include HID communication logs (if available)
+        /// Add the log of what was sent to the devices, if there is one
         #[arg(long)]
         include_hid_logs: bool,
 
-        /// Include performance metrics snapshot (not available yet: needs the daemon, currently omitted with a warning)
+        /// Add a lighting speed snapshot (not available yet: it needs the daemon, so it is left out with a warning)
         #[arg(long)]
         include_performance: bool,
     },
 
-    /// Show real-time device connection status
+    /// Show which devices are connected, updated live
     Status {
-        /// Filter by device type (keyboard, headset, or all)
+        /// Which devices to show: keyboard, headset or all
         #[arg(short, long, default_value = "all")]
         device: String,
 
-        /// Refresh interval in milliseconds
+        /// Milliseconds between updates
         #[arg(short, long, default_value = "1000")]
         refresh: u64,
     },
 
-    /// Print CPU, GPU and memory readings, the ones the OLED monitor shows [EXPERIMENTAL]
+    /// Print CPU, GPU and memory readings, as the keyboard screen shows them (EXPERIMENTAL)
     Stats {
         /// One JSON object per line (NDJSON) instead of text
         #[arg(long)]
@@ -190,37 +202,37 @@ pub(crate) enum Commands {
         interval: u64,
     },
 
-    /// View HID communication logs with filtering
+    /// Show what was sent to the devices
     HidLogs {
-        /// Enable file logging
+        /// Also write the log to a file
         #[arg(short, long)]
         file: bool,
 
-        /// Filter by device type (keyboard, headset, or all)
+        /// Show only keyboard, headset or all devices
         #[arg(short, long)]
         device: Option<String>,
     },
 
-    /// Run as a daemon (device control + GameSense server)
+    /// Run in the background: effects, keyboard screen, games and reconnects
     Daemon,
 
-    /// Run automated device tests to verify responsiveness
+    /// Check that a device answers
     TestDevice {
         /// Device name or path to test
         device: String,
 
-        /// Enable performance benchmarks
+        /// Also run speed tests
         #[arg(short, long)]
         benchmark: bool,
 
-        /// Show detailed output including passing tests
+        /// Show every test, including the ones that pass
         #[arg(short, long)]
         verbose: bool,
     },
 
-    /// Verify RGB performance metrics over time
+    /// Measure lighting speed over time
     VerifyPerformance {
-        /// Duration to monitor in seconds
+        /// Seconds to measure
         #[arg(short, long, default_value = "30")]
         duration: u64,
 
@@ -228,7 +240,7 @@ pub(crate) enum Commands {
         #[arg(short, long, default_value = "breathing")]
         effect: String,
 
-        /// Export metrics to JSON file
+        /// Save the measurements to a JSON file
         #[arg(short, long)]
         output: Option<String>,
     },
@@ -254,78 +266,85 @@ pub(crate) enum Commands {
     },
 }
 
-/// Read the on-board profile of a keyboard that supports this feature.
+/// Read, back up and write the profiles stored in a keyboard.
 ///
-/// `decode` and `encode` work on files only and never touch a device. `read` talks to a keyboard: the
-/// protocol is reverse-engineered, and the read changes nothing on the keyboard. `write` and `load` change
-/// what the keyboard stores. All of them are hardware-confirmed on an Apex 7 (`0x1612`).
+/// The decode and encode commands work on files only and never touch a keyboard. Reading changes nothing on the
+/// keyboard. Writing and loading change what the keyboard stores or runs. `read`, `write` and `load` are tested on
+/// the Apex 7.
 #[derive(Subcommand)]
 pub(crate) enum OnboardAction {
-    /// Read one profile from a keyboard that answers the on-board profile protocol. Read-only: it writes
-    /// no profile.
+    /// Read one stored profile from the keyboard (changes nothing; tested on the Apex 7)
+    ///
+    /// For keyboards that store their profiles the way the Apex 7 does. Saves the profile as JSON, and optionally
+    /// as raw bytes.
     Read(OnboardReadArgs),
 
-    /// Decode a profile image saved by an earlier read (no device, no hardware).
+    /// Turn a saved profile file into readable JSON (needs no keyboard)
     Decode(OnboardDecodeArgs),
 
-    /// Encode a profile JSON back into profile bytes (no device, no hardware). Nothing is sent to a
-    /// keyboard;
+    /// Turn a profile JSON back into a profile file (needs no keyboard)
+    ///
+    /// Nothing is sent to a keyboard.
     Encode(OnboardEncodeArgs),
 
-    /// Write a profile into a keyboard's on-board slot. **This changes the keyboard**: it rewrites the
-    /// slot's profile file and then makes the keyboard run that slot. The frames are hardware-confirmed on
-    /// an Apex 7; `--yes` is what authorises sending them.
+    /// Write a profile into a keyboard slot and make the keyboard run it (tested on the Apex 7)
+    ///
+    /// This changes the keyboard: it replaces the slot's stored profile. Nothing is sent without --yes.
     Write(OnboardWriteArgs),
 
-    /// Make a keyboard run one of its on-board profile slots: GG's profile deploy frame (0x89). **This
-    /// changes what the keyboard is running right now.** Hardware-confirmed on an Apex 7.
+    /// Make the keyboard run one of its stored profiles (tested on the Apex 7)
+    ///
+    /// This changes what the keyboard does right now.
     Load(OnboardLoadArgs),
 
-    /// Read one profile slot of the wired Apex Pro TKL 2023 (0x1628) with the chunked read from GG's device
-    /// spec. Read-only; nothing is written to the keyboard. Confirmed on hardware (firmware 1.19.7, 2026-11-10).
+    /// Read one stored profile slot of the Apex Pro TKL (2023) (changes nothing; tested)
     Gen3Read(OnboardGen3ReadArgs),
 
-    /// Decode a Gen3 profile blob read by `gen3-read` (no device, no hardware): a summary, or the full JSON.
+    /// Turn a profile file from `gen3-read` into a summary or full JSON (needs no keyboard)
     Gen3Decode(OnboardGen3DecodeArgs),
 
-    /// Encode a Gen3 profile JSON back into a sealed 12,500-byte blob (no device, no hardware).
+    /// Turn a profile JSON back into a profile file (needs no keyboard)
     Gen3Encode(OnboardGen3EncodeArgs),
 
-    /// [EXPERIMENTAL] Write one on-board profile slot of the wired Apex Pro TKL 2023 (0x1628), GG's erase, 25
-    /// chunks and commit chain. **This replaces the slot's stored profile.** It first reads all five slots and
-    /// saves them, refuses unless the read blob of the target slot re-encodes byte for byte, and needs `--yes`.
-    /// Not yet replayed from `ssgg` on hardware. GG's capture only wrote slots 0 and 3; slot 4 (`02 01 84`,
-    /// `B1 04`) is extrapolated from the spec.
+    /// [EXPERIMENTAL] Replace one stored profile slot of the Apex Pro TKL (2023)
+    ///
+    /// This replaces what the slot stores. It first reads all five slots and saves them, and it refuses to go on
+    /// unless the slot it read can be rebuilt byte for byte. Nothing is sent without --yes. Not fully tested on
+    /// hardware.
     Gen3Write(OnboardGen3WriteArgs),
 
-    /// [EXPERIMENTAL] Make the board run one of its on-board profile slots (0x1628): GG's `B2 <slot>`, `34 00`.
-    /// **Changes what the keyboard runs now.** Not yet replayed from `ssgg` on hardware.
+    /// [EXPERIMENTAL] Make the Apex Pro TKL (2023) run one of its stored profiles
+    ///
+    /// This changes what the keyboard does right now. Nothing is sent without --yes. Not fully tested on hardware.
     Gen3Activate(OnboardGen3ActivateArgs),
 
-    /// [EXPERIMENTAL] Write saved slot blobs (`slot<N>.bin` from a backup directory) back to the keyboard, under
-    /// the same guards as `gen3-write`. Not yet replayed from `ssgg` on hardware; slot 4 is extrapolated from the spec (GG wrote only slots 0 and 3).
+    /// [EXPERIMENTAL] Write saved slot files from a backup folder back to the Apex Pro TKL (2023)
+    ///
+    /// The same safety checks as `gen3-write`. Nothing is sent without --yes. Not fully tested on hardware.
     Gen3Restore(OnboardGen3RestoreArgs),
 
-    /// [EXPERIMENTAL] Edit one on-board profile slot of the Apex Pro (2024) (0x1640, firmware 4.16.8): base key
-    /// bindings, META bindings, first and second actuation points, Rapid Trigger. Reads the slot twice, saves it,
-    /// prints the plan; with `--yes` it rewrites the slot and reads it back. **Replaces the slot's stored profile.**
-    /// Base remap, first actuation point and Rapid Trigger were confirmed in OpenGG on that board, not yet replayed
-    /// from `ssgg`; META bindings and the second actuation point come from captures only.
+    /// [EXPERIMENTAL] Edit a stored profile of the Apex Pro (2024): keys, key depth, Rapid Trigger
+    ///
+    /// Reads the slot twice, saves a backup and prints the plan. With --yes it rewrites the slot and reads it back.
+    /// This replaces what the slot stores. Changing a key, the first key depth and Rapid Trigger worked in OpenGG on
+    /// this keyboard, but have not been tried from ssgg. The META key bindings and the second key depth are only
+    /// based on recordings of GG and have not been tried at all.
     SlotEdit(OnboardSlotEditArgs),
 
-    /// [EXPERIMENTAL] Write a slot backup saved by `slot-edit` back to the Apex Pro (2024) (0x1640), under the same
-    /// guards. **Replaces the slot's stored profile.** Not yet replayed from `ssgg` on hardware.
+    /// [EXPERIMENTAL] Write a slot backup made by `slot-edit` back to the Apex Pro (2024)
+    ///
+    /// The same safety checks as `slot-edit`. This replaces what the slot stores. Not tried from ssgg on hardware.
     SlotRestore(OnboardSlotRestoreArgs),
 
-    /// [EXPERIMENTAL] Check a `slot-edit` journal against the Apex Pro (2024) (0x1640): reads the journal's slot
-    /// twice and, when it equals the written image, marks the journal verified. Writes nothing to the keyboard.
-    /// OpenGG reports its identity and RShift->PrtSc canaries verified and deployed on that board; not replayed from
-    /// `ssgg`.
+    /// [EXPERIMENTAL] Check a `slot-edit` journal against the Apex Pro (2024) (writes nothing)
+    ///
+    /// Reads the journal's slot twice and, if it equals what was written, marks the journal as verified.
     SlotVerify(OnboardSlotVerifyArgs),
 
-    /// [EXPERIMENTAL] Make the Apex Pro (2024) (0x1640) run a slot a `slot-edit` journal vouches for: the written slot
-    /// once it is verified and unchanged, or the running slot when it still equals what the journal saved.
-    /// **Changes what the keyboard runs now.** Not replayed from `ssgg` on hardware.
+    /// [EXPERIMENTAL] Make the Apex Pro (2024) run a slot that a `slot-edit` journal vouches for
+    ///
+    /// That is the slot that was written (once verified and unchanged), or the running slot while it still equals
+    /// what the journal saved. This changes what the keyboard does right now. Not tried from ssgg on hardware.
     SlotLoad(OnboardSlotLoadArgs),
 }
 
@@ -336,8 +355,8 @@ pub(crate) struct OnboardSlotEditArgs {
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     pub(crate) slot: u8,
 
-    /// GG config the keyboard runs now, 1-5. ssgg cannot read it from the keyboard: a wrong value defeats the
-    /// guard that keeps the running slot untouched
+    /// GG config the keyboard runs now, 1-5. ssgg cannot read it from the keyboard, and a wrong value defeats
+    /// the check that keeps the running slot untouched
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     pub(crate) active: u8,
 
@@ -345,8 +364,8 @@ pub(crate) struct OnboardSlotEditArgs {
     #[arg(long, value_name = "KEY=TO")]
     pub(crate) remap: Vec<String>,
 
-    /// META layer: what KEY does while META is held: a normal key, consumer:<hex> (b5 b6 cd e2 e9 ea) or off
-    /// (repeatable)
+    /// META layer: what KEY does while the META key is held: a normal key, consumer:<hex> (b5 b6 cd e2 e9 ea) or
+    /// off (repeatable)
     #[arg(long, value_name = "KEY=TO")]
     pub(crate) meta: Vec<String>,
 
@@ -362,11 +381,11 @@ pub(crate) struct OnboardSlotEditArgs {
     #[arg(long, value_name = "KEY=on|off")]
     pub(crate) rapid_trigger: Vec<String>,
 
-    /// Authorise the write. Without it the plan is printed and nothing is written
+    /// Allow the write. Without it the plan is printed and nothing is written
     #[arg(long)]
     pub(crate) yes: bool,
 
-    /// After a verified write, make the keyboard run the edited slot (`89`)
+    /// After a verified write, make the keyboard run the edited slot
     #[arg(long)]
     pub(crate) activate: bool,
 
@@ -374,7 +393,7 @@ pub(crate) struct OnboardSlotEditArgs {
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// A first test write: rewrite the slot exactly as read, no change. Takes no change flag
+    /// A first test write: rewrite the slot exactly as it was read, with no change. Cannot be combined with a change
     #[arg(long, conflicts_with_all = ["remap", "meta", "actuation", "second", "rapid_trigger"])]
     pub(crate) identity: bool,
 }
@@ -398,7 +417,7 @@ pub(crate) struct OnboardSlotLoadArgs {
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     pub(crate) slot: u8,
 
-    /// Authorise the load. Without it nothing is sent
+    /// Allow the load. Without it nothing is sent
     #[arg(long)]
     pub(crate) yes: bool,
 }
@@ -410,15 +429,15 @@ pub(crate) struct OnboardSlotRestoreArgs {
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     pub(crate) slot: u8,
 
-    /// GG config the keyboard runs now, 1-5 (not detected: see `slot-edit --active`)
+    /// GG config the keyboard runs now, 1-5 (ssgg cannot detect it: see `slot-edit --active`)
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=5))]
     pub(crate) active: u8,
 
-    /// The 40,960-byte slot backup `slot-edit` saved
+    /// The slot backup file that `slot-edit` saved
     #[arg(long, value_name = "FILE")]
     pub(crate) from: PathBuf,
 
-    /// Authorise the write. Without it nothing is sent
+    /// Allow the write. Without it nothing is sent
     #[arg(long)]
     pub(crate) yes: bool,
 }
@@ -426,15 +445,15 @@ pub(crate) struct OnboardSlotRestoreArgs {
 /// Decode a Gen3 profile blob.
 #[derive(clap::Args)]
 pub(crate) struct OnboardGen3DecodeArgs {
-    /// Profile blob (12,500 bytes) from `gen3-read --bin` or a backup directory
+    /// Profile file (12,500 bytes) from `gen3-read --bin` or a backup folder
     #[arg(value_name = "BLOB")]
     pub(crate) blob: PathBuf,
 
-    /// Print the full JSON decode report instead of a summary
+    /// Print the full JSON report instead of a summary
     #[arg(long)]
     pub(crate) json: bool,
 
-    /// Decode a blob whose checksum does not match (forensics); the mismatch is reported
+    /// Decode a file whose checksum does not match, for investigating damage; the mismatch is reported
     #[arg(long)]
     pub(crate) ignore_crc: bool,
 }
@@ -442,15 +461,15 @@ pub(crate) struct OnboardGen3DecodeArgs {
 /// Encode a Gen3 profile JSON.
 #[derive(clap::Args)]
 pub(crate) struct OnboardGen3EncodeArgs {
-    /// JSON decode report (from `gen3-decode --json`, possibly edited)
+    /// JSON report (from `gen3-decode --json`, possibly edited)
     #[arg(value_name = "JSON")]
     pub(crate) json: PathBuf,
 
-    /// Where to write the sealed 12,500-byte blob
+    /// Where to write the finished 12,500-byte profile file
     #[arg(long, value_name = "FILE")]
     pub(crate) out: PathBuf,
 
-    /// Overwrite --out when it already exists (it may never be the input file)
+    /// Overwrite --out when it already exists (it can never be the input file)
     #[arg(long)]
     pub(crate) force: bool,
 }
@@ -462,33 +481,33 @@ pub(crate) struct OnboardGen3WriteArgs {
     #[arg(short, long, value_parser = clap::value_parser!(u8).range(0..=4))]
     pub(crate) slot: u8,
 
-    /// What to write: a 12,500-byte blob (it must decode with a matching checksum) or a JSON decode report
+    /// What to write: a 12,500-byte profile file (its checksum must match) or a JSON report
     #[arg(long, value_name = "BLOB_OR_JSON")]
     pub(crate) from: PathBuf,
 
-    /// Authorise the write. Without it nothing is sent.
+    /// Allow the write. Without it nothing is sent.
     #[arg(long)]
     pub(crate) yes: bool,
 
-    /// Print the plan (frame counts, first chunk header, backup directory) and open no keyboard
+    /// Print the plan (what would be sent, the backup folder) and open no keyboard
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// Also make the board run the slot afterwards (`B2`, `34 00`)
+    /// Also make the keyboard run the slot afterwards
     #[arg(long)]
     pub(crate) activate: bool,
 
-    /// Refuse to write unless the only difference from the slot's current content is its name (and the checksum)
+    /// Refuse to write unless the slot's name is the only difference from what it holds now (and the checksum)
     #[arg(long)]
     pub(crate) name_only: bool,
 
-    /// With --dry-run: a blob of the slot's current content to print the field-level diff against
-    /// (a live run always diffs against the slot it just read)
+    /// With --dry-run: a profile file of the slot's current content, to list the differences against
+    /// (a real run always compares with the slot it just read)
     #[arg(long, value_name = "BLOB")]
     pub(crate) compare: Option<PathBuf>,
 
-    /// Where the pre-write backup of all five slots goes: a new or empty directory (default: the ssgg config
-    /// directory, `gen3-backups/<slot>-<unix seconds>/`)
+    /// Where the backup of all five slots goes before the write: a new or empty folder (default: the ssgg config
+    /// folder, `gen3-backups/<slot>-<unix seconds>/`)
     #[arg(long, value_name = "DIR")]
     pub(crate) backup_dir: Option<PathBuf>,
 }
@@ -500,7 +519,7 @@ pub(crate) struct OnboardGen3ActivateArgs {
     #[arg(short, long, value_parser = clap::value_parser!(u8).range(0..=4))]
     pub(crate) slot: u8,
 
-    /// Authorise the change. Without it nothing is sent.
+    /// Allow the change. Without it nothing is sent.
     #[arg(long)]
     pub(crate) yes: bool,
 }
@@ -508,15 +527,15 @@ pub(crate) struct OnboardGen3ActivateArgs {
 /// Write saved Gen3 slot blobs back.
 #[derive(clap::Args)]
 pub(crate) struct OnboardGen3RestoreArgs {
-    /// Backup directory holding `slot<N>.bin` files
+    /// Backup folder holding `slot<N>.bin` files
     #[arg(long, value_name = "DIR")]
     pub(crate) from: PathBuf,
 
-    /// Restore only this slot, 0-4 (default: every `slot<N>.bin` in the directory)
+    /// Restore only this slot, 0-4 (default: every `slot<N>.bin` in the folder)
     #[arg(short, long, value_parser = clap::value_parser!(u8).range(0..=4))]
     pub(crate) slot: Option<u8>,
 
-    /// Authorise the write. Without it nothing is sent.
+    /// Allow the write. Without it nothing is sent.
     #[arg(long)]
     pub(crate) yes: bool,
 
@@ -524,8 +543,8 @@ pub(crate) struct OnboardGen3RestoreArgs {
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// Where the pre-restore backup of the readable slots goes: a new or empty directory (default: the ssgg
-    /// config directory)
+    /// Where the backup of the readable slots goes before the restore: a new or empty folder (default: the ssgg
+    /// config folder)
     #[arg(long, value_name = "DIR")]
     pub(crate) backup_dir: Option<PathBuf>,
 }
@@ -533,11 +552,11 @@ pub(crate) struct OnboardGen3RestoreArgs {
 /// A read-only Gen3 on-board profile read.
 #[derive(clap::Args)]
 pub(crate) struct OnboardGen3ReadArgs {
-    /// Profile slot, 0-4 (slot 0 read back as GG's first config, 2026-11-10)
+    /// Profile slot, 0-4 (slot 0 is GG's first config)
     #[arg(short, long, default_value = "0")]
     pub(crate) slot: u8,
 
-    /// Where to write the 12,500-byte profile blob
+    /// Where to write the 12,500-byte profile file
     #[arg(long, value_name = "FILE")]
     pub(crate) bin: Option<PathBuf>,
 
@@ -572,39 +591,35 @@ impl OnboardAction {
 /// result; nothing on the wire is a flag.
 #[derive(clap::Args)]
 pub(crate) struct OnboardReadArgs {
-    /// GG's config number (`Config 1` is `1`). How many configs the keyboard has, and which slot is behind
-    /// the number, is what the keyboard's family answers - an out-of-range number is refused there, in the
-    /// family's own wording.
+    /// GG's config number (`Config 1` is `1`). The keyboard decides how many configs it has and refuses a number
+    /// it does not have.
     #[arg(short, long, default_value = "1", value_parser = clap::value_parser!(u8))]
     pub(crate) profile: u8,
 
-    /// Product ID of the keyboard to read, as hex. Optional **only** when exactly one connected
-    /// keyboard answers the on-board profile protocol - a mouse or a headset is not a candidate, and several
-    /// collections of one keyboard count as one. Every SteelSeries device answers the same vendor ID, so the
-    /// product ID identifies the device. The read runs on that keyboard's own handle.
+    /// Product ID of the keyboard to read, as hex (`ssgg devices` shows it). You can leave it out only when
+    /// exactly one connected keyboard supports this; mice and headsets do not count.
     #[arg(short, long, value_name = "PID", value_parser = parse_product_id)]
     pub(crate) device: Option<u16>,
 
-    /// Where to write the decoded profile as JSON - the same report `onboard decode` writes for this
-    /// image, and the format `tools/profile-gui` opens. Default: the profile name the read returns,
-    /// sanitized (`Config 1` -> `config_1.json`), in the current directory
+    /// Where to write the profile as JSON, the format the desktop app opens. Default: the profile's name
+    /// (`Config 1` becomes `config_1.json`), in the current folder
     #[arg(short, long, value_name = "FILE")]
     pub(crate) out: Option<PathBuf>,
 
-    /// Also write the assembled profile image, as bytes. No default: bytes are only wanted with a path
+    /// Also write the profile as raw bytes to this file (nothing is written unless you give a path)
     #[arg(long, value_name = "FILE")]
     pub(crate) bin: Option<PathBuf>,
 
-    /// Also write the read record as JSON: the per-pull chunk headers, framing stats, image hash and the
-    /// first bytes of the image. Capture diagnostics, not the profile. No default
+    /// Also write a JSON record of how the read went (chunk headers, sizes, a hash). For troubleshooting, not the
+    /// profile itself
     #[arg(long, value_name = "FILE")]
     pub(crate) report: Option<PathBuf>,
 
-    /// Hex-dump the whole profile image to stdout
+    /// Print the whole profile as a hex dump
     #[arg(long)]
     pub(crate) hex: bool,
 
-    /// Read twice and compare the profile bytes
+    /// Read twice and compare the two copies
     #[arg(long)]
     pub(crate) verify: bool,
 }
@@ -622,15 +637,15 @@ fn parse_product_id(text: &str) -> std::result::Result<u16, String> {
 
 #[derive(clap::Args)]
 pub(crate) struct OnboardDecodeArgs {
-    /// Profile image file (assembled by `ssgg onboard read --bin`)
+    /// Profile file (written by `ssgg onboard read --bin`)
     pub(crate) file: PathBuf,
 
-    /// Where to write the JSON decode report. Default: the profile name in the image, sanitized
-    /// (`Config 1` -> `config_1.json`), in the current directory
+    /// Where to write the JSON. Default: the profile's name (`Config 1` becomes `config_1.json`), in the current
+    /// folder
     #[arg(short, long, value_name = "FILE")]
     pub(crate) out: Option<PathBuf>,
 
-    /// Hex-dump profile bytes
+    /// Print a hex dump of the profile bytes
     #[arg(long)]
     pub(crate) hex: bool,
 
@@ -650,16 +665,16 @@ pub(crate) struct OnboardEncodeArgs {
     /// Profile JSON, as written by `ssgg onboard decode`
     pub(crate) file: PathBuf,
 
-    /// Where to write the profile bytes. Default: the input file name with a `.bin` extension
+    /// Where to write the profile file. Default: the input file's name with a `.bin` extension
     #[arg(short, long, value_name = "FILE")]
     pub(crate) out: Option<PathBuf>,
 
-    /// Compare the encoded bytes with a profile image (e.g. the `--bin` of the read this JSON came
-    /// from) and report where they differ, or that they are identical
+    /// Compare the result with a profile file (for example the `--bin` of the read this JSON came from) and report
+    /// where they differ, or that they are identical
     #[arg(long, value_name = "FILE")]
     pub(crate) check: Option<PathBuf>,
 
-    /// Hex-dump the encoded bytes
+    /// Print a hex dump of the result
     #[arg(long)]
     pub(crate) hex: bool,
 
@@ -679,32 +694,31 @@ pub(crate) struct OnboardEncodeArgs {
 /// and the frames are the write capture's. Without `--dry-run` the frames are sent.
 #[derive(clap::Args)]
 pub(crate) struct OnboardWriteArgs {
-    /// Profile JSON as written by `ssgg onboard decode` (or `onboard read --out`): encoded to payload bytes
-    /// here. Required unless `--bin` names the payload bytes to write
+    /// Profile JSON, as written by `ssgg onboard decode` (or `onboard read --out`). Required unless `--bin` gives
+    /// the profile bytes to write
     #[arg(required_unless_present = "bin")]
     pub(crate) file: Option<PathBuf>,
 
-    /// Write these payload bytes as they are, with no encode step: the `--bin` image of an earlier
-    /// `ssgg onboard read`, or bytes `onboard encode` wrote
+    /// Write these profile bytes as they are: the `--bin` file of an earlier `ssgg onboard read`, or a file
+    /// `onboard encode` wrote
     #[arg(long, value_name = "FILE", conflicts_with = "file")]
     pub(crate) bin: Option<PathBuf>,
 
-    /// GG's config number to write (`Config 1` is `1`). There is no default: a write names the slot it
-    /// rewrites. The keyboard's family maps the number to a slot and refuses a number it does not have.
+    /// GG's config number to write (`Config 1` is `1`). There is no default: you always name the slot to
+    /// replace. The keyboard refuses a number it does not have.
     #[arg(short, long, value_parser = clap::value_parser!(u8))]
     pub(crate) profile: u8,
 
-    /// Product ID of the keyboard to write, as hex. Optional only when exactly one connected keyboard
-    /// answers the on-board profile protocol. The write runs on that keyboard's own handle
+    /// Product ID of the keyboard to write, as hex (`ssgg devices` shows it). You can leave it out only when
+    /// exactly one connected keyboard supports this
     #[arg(short, long, value_name = "PID", value_parser = parse_product_id)]
     pub(crate) device: Option<u16>,
 
-    /// Print the frames a write would send, in wire order, and stop. No keyboard is opened and nothing is
-    /// sent
+    /// Print what a write would send, in order, and stop. No keyboard is opened and nothing is sent
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// Confirm the write. Without it (and without `--dry-run`) nothing is sent: a write rewrites the slot's
+    /// Confirm the write. Without it (and without `--dry-run`) nothing is sent: a write replaces the slot's
     /// stored profile and makes the keyboard run it
     #[arg(long)]
     pub(crate) yes: bool,
@@ -713,40 +727,41 @@ pub(crate) struct OnboardWriteArgs {
 /// One on-board profile deploy: make the keyboard run the slot GG's config number names.
 #[derive(clap::Args)]
 pub(crate) struct OnboardLoadArgs {
-    /// GG's config number to run (`Config 1` is `1`). There is no default: a deploy names the slot it runs.
+    /// GG's config number to run (`Config 1` is `1`). There is no default: you always name the slot to run.
     #[arg(short, long, value_parser = clap::value_parser!(u8))]
     pub(crate) profile: u8,
 
-    /// Product ID of the keyboard, as hex. Optional only when exactly one connected keyboard answers
-    /// the on-board profile protocol
+    /// Product ID of the keyboard, as hex (`ssgg devices` shows it). You can leave it out only when exactly one
+    /// connected keyboard supports this
     #[arg(short, long, value_name = "PID", value_parser = parse_product_id)]
     pub(crate) device: Option<u16>,
 }
 
 #[derive(Subcommand)]
 pub(crate) enum RgbAction {
-    /// Set a static color
+    /// Set one colour for the whole keyboard
     Color {
-        /// Color as hex (e.g., FF0000) or name (red, green, blue, etc.)
+        /// Colour as a hex code (e.g. FF0000) or a name (red, green, blue, etc.)
         color: String,
     },
 
-    /// Set per-zone colors (space-separated hex or color names, one per zone)
+    /// Set one colour per zone, for keyboards with lighting zones
     Zones {
-        /// Colors for zones 1..N (e.g., ff0000 00ff00 0000ff ffff00 ff00ff)
+        /// One colour per zone, from zone 1 up (e.g. ff0000 00ff00 0000ff ffff00 ff00ff)
         #[arg(required = true)]
         colors: Vec<String>,
     },
 
-    /// Set brightness (0-100)
+    /// Set the brightness, 0 to 100
     Brightness {
-        /// Brightness level
+        /// Brightness, 0 to 100
         level: u8,
     },
 
-    /// Set a lighting effect. On a direct-mode keyboard (Apex Pro TKL 2023 and the other Apex Pro direct models)
-    /// it renders the effect per key in the foreground, 25 frames a second, until Ctrl-C (EXPERIMENTAL); on
-    /// other keyboards it is saved for the daemon to animate
+    /// Run a lighting effect: static, breathing, spectrum, wave or off
+    ///
+    /// On Apex Pro keyboards that take lighting key by key, ssgg draws the effect itself, 25 times a second, until
+    /// you press Ctrl-C (EXPERIMENTAL). On other keyboards the effect is saved, and the daemon plays it.
     Effect {
         /// Effect name: static, breathing, spectrum, wave, off
         name: String,
@@ -756,64 +771,70 @@ pub(crate) enum RgbAction {
         speed: f32,
     },
 
-    /// Turn off all LEDs
+    /// Turn all the lights off
     Off,
 
-    /// Per-key RGB control (requires supported keyboard with key mapping)
+    /// Colour single keys (needs a keyboard with a known key map)
     Perkey {
         #[command(subcommand)]
         action: PerKeyAction,
     },
 
-    /// Apex Pro TKL 2023 (0x1628): leave direct-mode lighting so the board shows its stored profile again
-    /// (`00 41` from GG's device spec; confirmed on hardware 2026-11-10)
+    /// Give the lighting back to the keyboard's stored profile (Apex Pro TKL (2023))
+    ///
+    /// Use this after ssgg has taken over the lighting.
     Release,
 }
 
-/// Apex Pro TKL 2023 (0x1628) 128x40 OLED, from GG's device spec; direct write, on-board image and reset confirmed
-/// on hardware 2026-11-10 (firmware 1.19.7). Images are row-major, 16 bytes per row, MSB = leftmost pixel.
+/// The 128x40 screen of the Apex Pro TKL (2023). Showing a picture, storing it in the keyboard and handing the screen
+/// back are tested on that keyboard. Pictures are stored row by row, 16 bytes per row, with the leftmost pixel in
+/// the top bit.
 #[derive(Subcommand)]
 pub(crate) enum OledAction {
-    /// Show a 128x40 image: a binary PBM (P4) file or a raw 640-byte frame
+    /// Show a 128x40 picture on the keyboard screen
+    ///
+    /// The picture is a binary PBM (P4) file or a raw 640-byte frame.
     Show {
         file: PathBuf,
-        /// Send the image as the on-board OLED image (`38 83`, the frame GG uses; the board keeps it) instead of
-        /// the direct write (`1F 81`)
+        /// Store the picture in the keyboard so it stays (the way GG does it), instead of showing it live
         #[arg(long)]
         onboard: bool,
-        /// Print the report instead of sending it; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Send a frame whose first 16 bytes are 0xFF and the rest 0: a one-pixel line across the top
+    /// Light a one-pixel line across the top of the screen, as a quick check
     TestPattern {
-        /// Print the report instead of sending it; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Hand the OLED back to the keyboard firmware
+    /// Give the screen back to the keyboard
     Reset {
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// `[EXPERIMENTAL]` Play the picture or animation the editor's OLED page saved (`oled-animation.bin`): an
-    /// animation at 100 ms per frame in a loop until Ctrl-C, then the OLED goes back to the firmware. Untested on
-    /// hardware
+    /// [EXPERIMENTAL] Play the picture or animation saved on the desktop app's OLED page
+    ///
+    /// An animation plays at 10 frames a second in a loop until Ctrl-C, then the screen goes back to the keyboard.
+    /// Not tested on hardware.
     Play {
-        /// Raw row-major frames back to back, 640 bytes each, 1 to 600 (default: the file in the data directory)
+        /// Frames of 640 bytes each, back to back, 1 to 600 of them (default: the file saved by the desktop app)
         #[arg(long)]
         file: Option<PathBuf>,
-        /// Print the first frame as ASCII art and the frame count; no keyboard is opened
+        /// Print the first frame as ASCII art and the frame count, and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// `[EXPERIMENTAL]` Show CPU, GPU, memory and temperature pages on the OLED until Ctrl-C, then hand the OLED
-    /// back. Untested on hardware: the OLED write is confirmed on the Apex Pro TKL 2023 (0x1628) only; a missing
-    /// reading shows as N/A (on Windows the CPU temperature needs the LibreHardwareMonitor app)
+    /// [EXPERIMENTAL] Show CPU, GPU, memory and temperature on the keyboard screen
+    ///
+    /// Runs until Ctrl-C, then gives the screen back. Not tested on hardware. A reading that is missing shows as
+    /// N/A (on Windows the CPU temperature needs the LibreHardwareMonitor app).
     Monitor {
         /// Seconds between frames
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
@@ -824,7 +845,7 @@ pub(crate) enum OledAction {
         /// Seconds each page stays with `--page auto`
         #[arg(long = "switch", default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
         switch_secs: u64,
-        /// Print the rendered page (every page with `--page auto`) as ASCII art and the readings; no keyboard is opened
+        /// Print the page (every page with `--page auto`) as ASCII art, with the readings, and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
@@ -843,87 +864,90 @@ fn parse_layer(text: &str) -> std::result::Result<MappingLayer, String> {
     }
 }
 
-/// Apex Pro TKL 2023 (0x1628) live key bindings (`36`, `B6`, `B7`), from GG's device spec. GG did not send these
-/// for a binding change in the 2026-11-10 capture (it rewrites the on-board profile). Confirmed from ssgg on
-/// 0x1628 (Windows, 2026-11-11; Linux untested). Whether a live mapping write survives a power cycle is unknown,
-/// so `set` and `reset` need `--yes`.
+/// Key bindings of the Apex Pro TKL (2023) that apply right away. Tested from ssgg on that keyboard on Windows, not
+/// on Linux. GG itself changes a binding by rewriting the stored profile instead. It is not known whether a change
+/// survives unplugging, so `set` and `reset` need `--yes`.
 #[derive(Subcommand)]
 pub(crate) enum KeymapAction {
-    /// Print one layer's bindings, one line per key
+    /// Print what every key does on one layer, one line per key
     Read {
-        /// base, meta (behind the SteelSeries key) or second (second actuation point of the analog keys)
+        /// base, meta (while the SteelSeries key is held) or second (the second actuation point of the analog keys)
         #[arg(long, default_value = "base", value_parser = parse_layer)]
         layer: MappingLayer,
     },
 
-    /// Change bindings: reads the layer, merges the changes, writes the layer back and reads it again to compare
-    /// (nothing is sent when the first read fails). Needs --yes: whether the write survives a power cycle is unknown
+    /// Change what keys do (needs --yes)
+    ///
+    /// Reads the layer, merges your changes, writes it back and reads it again to compare. Nothing is sent when
+    /// the first read fails. It is not known yet whether the change survives unplugging, so it needs --yes.
     Set {
-        /// KEY=ACTION, e.g. CAPSLOCK=key:ESC or 0x39=key:0x29. KEY is a key name or 0x<hid usage>. ACTION is
-        /// key:<name|0xUSAGE>, unbound, mouse:<1-8>, wheel:up|down, pan:left|right, consumer:<hex>, meta, cpi,
-        /// consumer:<hex>, meta, cpi or raw:<function>:<kc0>,<kc1>,<kc2>,<kc3> (hex). macro:<index> and
-        /// external:<hex> are refused: ssgg does not send the macro data GG sends after a mapping write
+        /// KEY=ACTION, e.g. CAPSLOCK=key:ESC or 0x39=key:0x29. KEY is a key name or 0x<usage>. ACTION is
+        /// key:<name|0xUSAGE>, unbound, mouse:<1-8>, wheel:up|down, pan:left|right, consumer:<hex>, meta, cpi or
+        /// raw:<function>:<kc0>,<kc1>,<kc2>,<kc3> (hex). macro:<index> and external:<hex> are refused: ssgg does not
+        /// send the macro data that GG sends after a change
         #[arg(required = true, value_name = "KEY=ACTION")]
         keys: Vec<String>,
-        /// base, meta or second. WARNING for meta: the meta-layer gap is not handled (GG follows a meta write with
-        /// a `3C` bitmask of the meta-mapped keys, which ssgg does not send), so meta bindings may not take effect
+        /// base, meta or second. Warning for meta: GG sends one more command after a meta change, which ssgg does
+        /// not, so meta bindings may not take effect
         #[arg(long, default_value = "base", value_parser = parse_layer)]
         layer: MappingLayer,
-        /// Confirm the write: whether a live mapping write survives a power cycle is unknown
+        /// Confirm the change (it is not known whether it survives unplugging)
         #[arg(long)]
         yes: bool,
-        /// Print the frames instead of sending them; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Write a layer's reset state: base keys bound to `key:<own usage>` (as in the owner's slot-0 profile), meta
-    /// and second layers unbound. The board itself stores "unbound" as function 0x51 with zero codes on some
-    /// layers, so the number of entries that would change is printed first (a failed read sends nothing). Needs
-    /// --yes: whether the write survives a power cycle is unknown
+    /// Put a layer back to its plain state (needs --yes)
+    ///
+    /// Base keys go back to sending their own key; the meta and second layers are cleared. The number of entries
+    /// that would change is printed first, and nothing is sent if that read fails. It is not known yet whether the
+    /// change survives unplugging, so it needs --yes.
     Reset {
         #[arg(long, default_value = "base", value_parser = parse_layer)]
         layer: MappingLayer,
-        /// Confirm the write: whether a live mapping write survives a power cycle is unknown
+        /// Confirm the change (it is not known whether it survives unplugging)
         #[arg(long)]
         yes: bool,
-        /// Print the frames instead of sending them; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Read the 9600 bytes of on-board macro data into a file (read only)
+    /// Save the macro data stored in the keyboard to a file (read only)
     Macros {
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
 }
 
-/// Apex Pro TKL 2023 (0x1628) device queries and settings, from GG's device spec. GG sends `F2`, `F5` and `90 00`
-/// at startup, so the queries are known to be answered; `35` and `75` are untested.
+/// Queries and settings of the Apex Pro TKL (2023). The info query is tested; setting the meta key and the region
+/// are not.
 #[derive(Subcommand)]
 pub(crate) enum DeviceAction {
-    /// Print firmware version, physical layout and region
+    /// Print the firmware version, key layout and region
     Info,
 
-    /// Assign the SteelSeries (meta) key to a key (`00 35 <hid>`; GG uses 0xF0)
+    /// [EXPERIMENTAL] Choose which key acts as the SteelSeries (meta) key
     MetaKey {
-        /// A key name or 0x<hid usage>
+        /// A key name or 0x<usage>
         key: String,
-        /// Print the frame instead of sending it; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Write the region id to the keyboard (`00 75 <id>`). **Persistent**: it writes flash; nothing is written
-    /// when the keyboard already reports that id. Ids the spec names:
-    /// 1 us, 3 uk, 4 germany, 6 france, 10 nordic, 13 japan, 20 turkish
+    /// [EXPERIMENTAL] Change the keyboard's region (needs --yes)
+    ///
+    /// This is permanent: it writes to the keyboard's flash memory. Nothing is written if the keyboard already
+    /// reports that region. Region ids: 1 us, 3 uk, 4 germany, 6 france, 10 nordic, 13 japan, 20 turkish.
     Region {
         id: u8,
-        /// Confirm the flash write
+        /// Confirm the permanent change
         #[arg(long)]
         yes: bool,
-        /// Print the frame instead of sending it; no keyboard is opened
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
@@ -931,36 +955,40 @@ pub(crate) enum DeviceAction {
 
 #[derive(Subcommand)]
 pub(crate) enum HeadsetAction {
-    /// Show battery, connection, charging and ChatMix
+    /// Show battery, connection, charging and ChatMix (the game and chat balance)
     Status,
 
-    /// Set sidetone (0-100, mapped onto the headset's steps: 4 on most models, 11 on the Nova 5 family)
+    /// Set sidetone, how loudly you hear your own voice (0-100)
+    ///
+    /// The value is mapped onto the headset's own steps: 4 on most models, 11 on the Nova 5 family.
     Sidetone {
         /// Sidetone level
         level: u8,
 
-        /// Save to config; the daemon re-applies it whenever the headset powers on
+        /// Save it in the config file; the daemon sets it again whenever the headset turns on
         #[arg(long)]
         persistent: bool,
     },
 
-    /// Set the inactivity auto-off timeout (0 = disabled)
+    /// Turn the headset off after this many idle minutes (0 = never)
     AutoOff {
-        /// Timeout in minutes
+        /// Minutes
         minutes: u8,
 
-        /// Save to config; the daemon re-applies it whenever the headset powers on
+        /// Save it in the config file; the daemon sets it again whenever the headset turns on
         #[arg(long)]
         persistent: bool,
     },
 
-    /// Set microphone volume (0-100, mapped onto the headset's steps: 8 on the Nova 7, 7 on the Arctis 7+, 10 on
-    /// the Nova Pro, 16 on the Nova 5 family)
+    /// Set the microphone volume (0-100)
+    ///
+    /// The value is mapped onto the headset's own steps: 8 on the Nova 7, 7 on the Arctis 7+, 10 on the Nova Pro and
+    /// 16 on the Nova 5 family.
     MicVolume {
         /// Microphone volume
         level: u8,
 
-        /// Save to config; the daemon re-applies it whenever the headset powers on
+        /// Save it in the config file; the daemon sets it again whenever the headset turns on
         #[arg(long)]
         persistent: bool,
     },
@@ -968,106 +996,115 @@ pub(crate) enum HeadsetAction {
 
 #[derive(Subcommand)]
 pub(crate) enum MouseAction {
-    /// Show the battery level of a wireless model
+    /// Show the battery level of a wireless mouse
     Status,
 
-    /// Set the DPI, or up to 5 DPI stages for the mouse's DPI button (EXPERIMENTAL except on a wired Rival 3 Gen 2 and
-    /// on a Rival 600 `0x1724`, where one value sets DPI preset 1 without --preset; range and step depend on the model,
-    /// e.g. 100 to 18000 in steps of 100; several stages: Rival 3 Gen 2 only, tested with 2 stages, the first active,
-    /// and 4, the second active). Needs --yes on a mouse that may store a DPI change with no save command: a wired
-    /// Rival 3 Gen 2 keeps it after unplugging, in place of the stages it had, which cannot be read back first. A Rival
-    /// 600 `0x1724` needs no --yes: it did not keep 6400, 400 or 3200 after a replug without `ssgg mouse save`
+    /// Set the DPI (pointer speed), or up to 5 steps for the DPI button
+    ///
+    /// The range and step depend on the model, for example 100 to 18000 in steps of 100. EXPERIMENTAL except on the
+    /// wired Rival 3 Gen 2 and the Rival 600. Several steps work on the Rival 3 Gen 2 only (tested with 2 and 4
+    /// steps). On the Rival 600, one value sets DPI preset 1 unless you pass --preset.
+    ///
+    /// A mouse that may keep a DPI change after unplugging needs --yes: the wired Rival 3 Gen 2 keeps it and
+    /// replaces the steps it had, which cannot be read back first. The Rival 600 needs no --yes: it forgets the
+    /// change after unplugging unless you run `ssgg mouse save`.
     Dpi {
-        /// DPI value, or one value per stage (at most 5). One value is sent as a single stage, which replaces any
-        /// stages set before (seen on a wired Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1 without --preset
+        /// DPI value, or one value per step (at most 5). One value replaces any steps set before (seen on the wired
+        /// Rival 3 Gen 2); on a Rival 600 it sets DPI preset 1 unless --preset is given
         #[arg(value_name = "DPI", required = true, num_args = 1..=5)]
         values: Vec<u16>,
 
-        /// Stage the mouse starts on, 1-based
+        /// Step the mouse starts on, counting from 1
         #[arg(long, value_name = "N", default_value_t = 1)]
         active: u8,
 
-        /// Set only this DPI preset, 1-based, on a mouse whose DPI button switches between presets (Rival 600: 1 or
-        /// 2, both tested on a Rival 600 `0x1724`). Without it, one value sets preset 1 there
+        /// Set only this DPI preset, counting from 1, on a mouse whose DPI button switches between presets (Rival
+        /// 600: 1 or 2, both tested). Without it, one value sets preset 1 there
         #[arg(long, value_name = "N", conflicts_with = "active")]
         preset: Option<u8>,
 
-        /// Confirm the change on a mouse that may store it with no save command (a wired Rival 3 Gen 2 keeps it after
-        /// unplugging; other models of its family untested); the stages it replaces cannot be read back first. Not
-        /// needed on a Rival 600 `0x1724`
+        /// Confirm a change the mouse may keep with no save command (the wired Rival 3 Gen 2 does; other models of
+        /// its family are not tested). The steps it replaces cannot be read back first. Not needed on a Rival 600
         #[arg(long)]
         yes: bool,
     },
 
-    /// Set the USB polling rate of the mouse itself, not the OS-level `pollrate` command (EXPERIMENTAL except 125
-    /// and 1000 Hz on a wired Rival 3 Gen 2 and all four rates on a Rival 600 `0x1724`)
+    /// Set the polling rate inside the mouse: 125, 250, 500 or 1000 Hz
+    ///
+    /// This is not the `pollrate` command, which changes how often Linux asks for input. EXPERIMENTAL except 125 and
+    /// 1000 Hz on the wired Rival 3 Gen 2 and all four rates on the Rival 600.
     PollRate {
         /// Rate in Hz: 125, 250, 500 or 1000
         hz: u16,
     },
 
-    /// Set every LED zone, or one with --zone, to one colour (EXPERIMENTAL except on a wired Rival 3 Gen 2, and on a
-    /// Rival 600 `0x1724` for all zones and each zone alone)
+    /// Set the mouse lights to one colour, all of them or one with --zone
+    ///
+    /// EXPERIMENTAL except on the wired Rival 3 Gen 2, and on the Rival 600 for all lights and each light alone.
     Color {
-        /// Colour name or hex (e.g. red, FF8800)
+        /// Colour name or hex code (e.g. red, FF8800)
         color: String,
 
-        /// Only this LED zone, 1-based up to the model's zone count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear;
+        /// Only this light, counting from 1 up to the model's light count (Rival 3 Gen 2: 1 front, 2 middle, 3 rear;
         /// Rival 600: 1 wheel, 2 logo, then the left and right strips: 3/4 top, 5/6 middle, 7/8 bottom)
         #[arg(long, value_name = "N")]
         zone: Option<u8>,
     },
 
-    /// Show the model, USB id and firmware version (read-only queries, wired Modern-family models without a wireless
-    /// mode only; EXPERIMENTAL except on a Rival 3 Gen 2)
+    /// Show the model, USB ID and firmware version of a wired mouse (changes nothing)
+    ///
+    /// Works on wired mice that have no wireless mode. EXPERIMENTAL except on the Rival 3 Gen 2.
     Info {
         /// Also read the polling rate back from the mouse (EXPERIMENTAL except 1000 and 125 Hz on a Rival 3 Gen 2)
         #[arg(long)]
         poll_rate: bool,
     },
 
-    /// Write the mouse's running settings to its on-board memory (rivalcfg's save), so they survive unplugging (Rival
-    /// 600 only). Confirmed on a Rival 600 `0x1724` for DPI presets 1 and 2, polling rates 500 and 1000 Hz, one colour
-    /// on all LEDs and colours per zone (a saved colour replaces the lighting effect set in GG); EXPERIMENTAL on the
-    /// Dota 2 Edition. Needs --yes
+    /// Store the mouse's running settings in the mouse, so they survive unplugging (Rival 600 only)
+    ///
+    /// Tested on the Rival 600 for DPI presets 1 and 2, polling rates 500 and 1000 Hz, one colour on all lights and
+    /// colours per light. A saved colour replaces the lighting effect set in GG. EXPERIMENTAL on the Rival 600 Dota 2
+    /// Edition. Needs --yes.
     Save {
-        /// Confirm the write to the mouse's on-board memory
+        /// Confirm the write to the mouse's memory
         #[arg(long)]
         yes: bool,
     },
 }
 
-/// The Apex Pro TKL 2023 (0x1628) settings below come from GG's device spec. Only `set` (`38 61` layer 0) is
-/// confirmed on hardware (2026-10-25); the other layers and commands are EXPERIMENTAL, and whether any survives
-/// unplugging is unknown. Each one sets every analog key.
+/// Key depth settings of the Apex Pro TKL (2023). Only `set` on the first layer is tested; the other layers and
+/// commands are EXPERIMENTAL, and whether any change survives unplugging is not known. Each one sets every analog
+/// key.
 #[derive(Subcommand)]
 pub(crate) enum ActuationAction {
-    /// Set actuation point for all keys (global). Apex Pro TKL 2023: 0.1-4.0 mm in 0.1 mm steps
+    /// Set how deep every key goes before it triggers, 0.1 to 4.0 mm (Apex Pro TKL (2023))
     Set {
-        /// Actuation point in millimeters (0.1 to 4.0mm, e.g., 1.2, 2.5, 3.6)
+        /// Depth in millimetres (0.1 to 4.0, e.g. 1.2, 2.5, 3.6)
         mm: f32,
-        /// Apex Pro TKL 2023: set the second actuation layer instead
+        /// Set the second actuation layer instead
         #[arg(long)]
         second: bool,
-        /// Print the report instead of sending it (Apex Pro TKL 2023 frame)
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Set actuation point in 0.1mm increments (e.g., 4 = 0.4mm, 25 = 2.5mm)
+    /// Set the trigger depth in tenths of a millimetre (4 = 0.4 mm, 25 = 2.5 mm)
     SetValue {
-        /// Actuation value in 0.1mm units (1-40)
+        /// Depth in tenths of a millimetre (1-40)
         value: u8,
-        /// Apex Pro TKL 2023: set the second actuation layer instead
+        /// Set the second actuation layer instead
         #[arg(long)]
         second: bool,
-        /// Print the report instead of sending it (Apex Pro TKL 2023 frame)
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: set the actuation of single keys, e.g. `set-key W=1.0 A=2.0`. The other keys keep the
-    /// values ssgg last sent, so run `set <mm>` once first; changes made in GG since then are not seen
+    /// Set the trigger depth of single keys, e.g. `set-key W=1.0 A=2.0` (Apex Pro TKL (2023))
+    ///
+    /// The other keys keep the values ssgg last sent, so run `set <mm>` once first. Changes made in GG since then are
+    /// not seen.
     SetKey {
         /// KEY=MM pairs (key names as in `rgb perkey`; mm 0.1-4.0)
         #[arg(required = true)]
@@ -1075,46 +1112,55 @@ pub(crate) enum ActuationAction {
         /// Set the second actuation layer instead
         #[arg(long)]
         second: bool,
-        /// Print the report instead of sending it
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: zero the second actuation layer (the state GG showed as no second actuation)
+    /// Switch the second actuation layer off (Apex Pro TKL (2023))
     ClearSecond {
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: release mode of every analog key (0 = off; 2 and 3 were seen as Rapid Trigger and
-    /// Key Guard in GG's profile; 4 is unknown)
+    /// Set what happens when you let go of a key, for every analog key (Apex Pro TKL (2023))
+    ///
+    /// 0 is off. In GG's own profiles, 2 and 3 showed up as Rapid Trigger and Key Guard. What 4 does is not known.
     ReleaseMode {
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(["0", "2", "3", "4"]))]
         mode: String,
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: rapid-trigger sensitivity of every analog key in tenths of a mm, 1-40 (GG's live value was 2)
+    /// Set Rapid Trigger sensitivity for every key, 1-40 in tenths of a millimetre (Apex Pro TKL (2023))
+    ///
+    /// Rapid Trigger releases a key as soon as you start lifting it, and presses it again as soon as you push down.
+    /// A low number reacts to the smallest movement.
     RapidTrigger {
         sensitivity: u8,
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: rapid tap on or off
+    /// Turn Rapid Tap on or off (Apex Pro TKL (2023))
     RapidTap {
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(["on", "off"]))]
         state: String,
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
 
-    /// Apex Pro TKL 2023: replace the rapid-tap pair list (none given clears it)
+    /// Replace the Rapid Tap key pairs; with none given, clear them (Apex Pro TKL (2023))
     RapidTapPairs {
-        /// Up to 5 pairs as hex HID usages KEY1:KEY2[:MODE[:both]], e.g. 04:07 or 04:07:1:both (mode 0 last input, 1 key 1 wins, 2 key 2 wins, 3 neutral; names from GG's front end, not read back)
+        /// Up to 5 pairs as hex key codes KEY1:KEY2[:MODE[:both]], e.g. 04:07 or 04:07:1:both (mode 0 last input, 1 key 1 wins, 2 key 2 wins, 3 neutral; the mode names come from GG's app and are not read back)
         #[arg(value_parser = parse_rapid_tap_pair)]
         pairs: Vec<RapidTapPair>,
+        /// Print what would be sent and open no keyboard
         #[arg(long)]
         dry_run: bool,
     },
@@ -1145,68 +1191,68 @@ fn parse_rapid_tap_pair(text: &str) -> std::result::Result<RapidTapPair, String>
 
 #[derive(Subcommand)]
 pub(crate) enum PerKeyAction {
-    /// Set a single key to a specific color
+    /// Set one key to a colour
     SetKey {
-        /// Key name (e.g., A, Enter, Space, F1, etc.) - case insensitive
+        /// Key name (e.g. A, Enter, Space, F1), upper or lower case
         key: String,
-        /// Color as hex (e.g., FF0000) or name (red, green, blue, etc.)
+        /// Colour as a hex code (e.g. FF0000) or a name (red, green, blue, etc.)
         color: String,
     },
 
-    /// Set multiple keys to specific colors
+    /// Set several keys to colours
     SetKeys {
-        /// Key-color pairs in format "key:color,key:color" (e.g., "A:red,S:green,D:blue")
+        /// Key and colour pairs as "key:colour,key:colour" (e.g. "A:red,S:green,D:blue")
         keys: String,
     },
 
-    /// Set a range of keys to the same color using HID codes
+    /// Set a run of keys to one colour, by key code
     SetRegion {
-        /// Starting HID code (0x00-0xFF or decimal)
+        /// Key code to start at (0x00-0xFF, or decimal)
         #[arg(value_parser = parse_byte)]
         start_hid: u8,
-        /// Number of keys to set
+        /// How many keys to set
         count: u8,
-        /// Color as hex (e.g., FF0000) or name (red, green, blue, etc.)
+        /// Colour as a hex code (e.g. FF0000) or a name (red, green, blue, etc.)
         color: String,
     },
 
-    /// Turn off all per-key RGB (set all keys to black)
+    /// Turn all keys off (set them to black)
     Clear,
 
-    /// Test individual key by HID code (direct addressing)
+    /// Light one key by its key code, to test it
     TestMatrix {
-        /// HID code (0x00-0xFF or decimal)
+        /// Key code (0x00-0xFF, or decimal)
         #[arg(value_parser = parse_byte)]
         hid_code: u8,
-        /// Color as hex (e.g., FF0000) or name (red, green, blue, etc.)
+        /// Colour as a hex code (e.g. FF0000) or a name (red, green, blue, etc.)
         color: String,
     },
 
-    /// Test a pattern across the keyboard
+    /// Show a test pattern across the keyboard
     TestPattern {
         /// Pattern name: rainbow, checkerboard, wave, test
         pattern: String,
     },
 
-    /// Show keyboard mapping information
+    /// Show the key map this keyboard uses
     ShowMapping,
 
-    /// Show per-key RGB support status
+    /// Show whether this keyboard supports single-key colours
     Status,
 }
 
 #[derive(Subcommand)]
 pub(crate) enum ProfileAction {
-    /// List all profiles
+    /// List your profiles
     List,
 
-    /// Load a profile
+    /// Apply a saved profile
     Load {
         /// Profile name
         name: String,
     },
 
-    /// Save current settings as a profile
+    /// Save the current settings as a profile
     Save {
         /// Profile name
         name: String,
@@ -1221,42 +1267,43 @@ pub(crate) enum ProfileAction {
 
 #[derive(Subcommand)]
 pub(crate) enum RemapAction {
-    /// Grab the keyboard and apply the `[remap]` bindings from config.toml until Ctrl-C or the escape chord
-    /// (hold both Ctrl and both Shift keys for 2 seconds)
+    /// Take over the keyboard and apply the `[remap]` keys from config.toml
+    ///
+    /// Runs until you press Ctrl-C, or hold both Ctrl and both Shift keys for 2 seconds.
     Run,
 
-    /// Print the configured bindings after validating them
+    /// Check the keys set in config.toml and print them
     List,
 }
 
 #[cfg(feature = "audio")]
 #[derive(Subcommand)]
 pub(crate) enum AudioAction {
-    /// Show current mixer state
+    /// Show the mixer's volumes and mutes
     Status,
 
-    /// Set channel volume
+    /// Set the volume of a channel
     Volume {
         /// Channel: master, game, chat, media, aux, mic
         channel: String,
 
-        /// Volume level (0-100)
+        /// Volume (0-100)
         level: u8,
     },
 
-    /// Mute/unmute a channel
+    /// Mute or unmute a channel
     Mute {
         /// Channel: master, game, chat, media, aux, mic
         channel: String,
 
-        /// Mute state (true/false), omit to toggle
+        /// true to mute, false to unmute; leave it out to switch
         #[arg(short, long)]
         state: Option<bool>,
     },
 
-    /// Set chat mix balance
+    /// Set the balance between game and chat sound
     ChatMix {
-        /// Balance (-100 = game, 0 = balanced, 100 = chat)
+        /// Balance (-100 = game only, 0 = even, 100 = chat only)
         balance: i8,
     },
 }
@@ -1264,137 +1311,135 @@ pub(crate) enum AudioAction {
 #[cfg(feature = "sonar")]
 #[derive(Subcommand)]
 pub(crate) enum SonarAction {
-    /// Show current Sonar status and volumes
+    /// Show Sonar's state and volumes
     Status,
 
-    /// Discover the Sonar API port
+    /// Find the port that Sonar's API listens on
     Discover,
 
-    /// Get audio devices
+    /// List Sonar's audio devices
     Devices,
 
-    /// Get current mode (classic or streamer)
+    /// Show the mode Sonar is in (classic or streamer)
     Mode,
 
-    /// Set volume for a channel (classic mode)
+    /// Set the volume of a channel (classic mode)
     Volume {
         /// Channel: master, game, chat, media, aux
         channel: String,
 
-        /// Volume level (0-100)
+        /// Volume (0-100)
         level: u8,
     },
 
-    /// Get chat mix settings
+    /// Show the chat mix settings
     ChatMix,
 
-    /// Control streamer mode
+    /// Set the volumes of streamer mode
     Streamer {
         #[command(subcommand)]
         action: StreamerAction,
     },
 
-    /// Get all configurations
+    /// Show all of Sonar's configurations
     Configs,
 }
 
 #[cfg(feature = "sonar")]
 #[derive(Subcommand)]
 pub(crate) enum StreamerAction {
-    /// Set monitoring volume for a channel
+    /// Set the volume you hear for a channel
     Monitoring {
         /// Channel: master, game, chat
         channel: String,
 
-        /// Volume level (0-100)
+        /// Volume (0-100)
         level: u8,
     },
 
-    /// Set streaming volume for a channel
+    /// Set the volume your stream gets for a channel
     Streaming {
         /// Channel: master, game, chat
         channel: String,
 
-        /// Volume level (0-100)
+        /// Volume (0-100)
         level: u8,
     },
 }
 
 #[derive(Subcommand)]
 pub(crate) enum PollrateAction {
-    /// Set mouse polling rate
+    /// Set how often Linux asks the mouse for input
     Mouse {
-        /// Polling rate in Hz (125, 250, 500, 1000, 2000, 4000)
-        /// Note: Rates above 1000Hz cannot be set through the Linux kernel parameter
+        /// Polling rate in Hz (125, 250, 500, 1000, 2000, 4000). Rates above 1000 cannot be set through the Linux
+        /// kernel setting
         rate: u32,
 
-        /// Save to config and apply on daemon startup; on Linux also write /etc/modprobe.d/ssgg-usbhid.conf
-        /// so the kernel loads usbhid with the saved rates (EXPERIMENTAL, untested)
+        /// Save it in the config file and apply it when the daemon starts. On Linux this also writes
+        /// /etc/modprobe.d/ssgg-usbhid.conf, so the kernel uses the saved rates (EXPERIMENTAL, untested)
         #[arg(long)]
         persistent: bool,
 
-        /// Linux: unbind and rebind every SteelSeries usbhid interface so the new rate applies at once. The
-        /// device's hidraw and evdev nodes vanish for a moment: the daemon and `remap run` lose them (EXPERIMENTAL,
-        /// untested)
+        /// Linux: reconnect every SteelSeries USB interface in software, so the new rate applies at once. The device
+        /// vanishes for a moment, so the daemon and `remap run` lose it (EXPERIMENTAL, untested)
         #[arg(long)]
         rebind: bool,
     },
 
-    /// Set keyboard polling rate
+    /// Set how often Linux asks the keyboard for input
     Keyboard {
-        /// Polling rate in Hz (125, 250, 500, 1000, 2000, 4000)
-        /// Note: Rates above 1000Hz cannot be set through the Linux kernel parameter
+        /// Polling rate in Hz (125, 250, 500, 1000, 2000, 4000). Rates above 1000 cannot be set through the Linux
+        /// kernel setting
         rate: u32,
 
-        /// Save to config and apply on daemon startup; on Linux also write /etc/modprobe.d/ssgg-usbhid.conf
-        /// so the kernel loads usbhid with the saved rates (EXPERIMENTAL, untested)
+        /// Save it in the config file and apply it when the daemon starts. On Linux this also writes
+        /// /etc/modprobe.d/ssgg-usbhid.conf, so the kernel uses the saved rates (EXPERIMENTAL, untested)
         #[arg(long)]
         persistent: bool,
 
-        /// Linux: unbind and rebind every SteelSeries usbhid interface so the new rate applies at once. The
-        /// device's hidraw and evdev nodes vanish for a moment: the daemon and `remap run` lose them (EXPERIMENTAL,
-        /// untested)
+        /// Linux: reconnect every SteelSeries USB interface in software, so the new rate applies at once. The device
+        /// vanishes for a moment, so the daemon and `remap run` lose it (EXPERIMENTAL, untested)
         #[arg(long)]
         rebind: bool,
     },
 
-    /// Show current polling rates
+    /// Show the current polling rates
     Status,
 }
 
 #[derive(Subcommand)]
 pub(crate) enum PerformanceAction {
-    /// Show current performance statistics
+    /// Show lighting speed statistics
     Stats {
-        /// Continuously monitor (update every N seconds)
+        /// Keep updating every N seconds
         #[arg(short, long)]
         monitor: Option<u64>,
 
-        /// Export stats to file
+        /// Save the statistics to a file
         #[arg(short, long)]
         output: Option<String>,
 
-        /// JSON output format
+        /// Print as JSON
         #[arg(long)]
         json: bool,
     },
 
-    /// Enable performance optimizations
+    /// Turn the lighting speed-ups on
     Enable,
 
-    /// Disable performance optimizations
+    /// Turn the lighting speed-ups off
     Disable,
 
-    /// Cleanup performance caches
+    /// Clear the lighting caches
     Cleanup,
 
-    /// Run performance benchmark
+    /// Measure lighting speed
     Benchmark {
-        /// Duration in seconds
+        /// Seconds to run
         #[arg(short, long, default_value = "10")]
         duration: u64,
 
-        /// Export results to file
+        /// Save the results to a file
         #[arg(short, long)]
         output: Option<String>,
     },
