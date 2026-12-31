@@ -1,47 +1,71 @@
 ---
-title: Getting started
-description: First commands and what ssgg does.
+title: Get started
+description: Install steelseriesgg-rs, let it open your devices and run your first commands.
 ---
 
-Install first: see [Installation](https://github.com/Ven0m0/steelseriesgg-rs#installation) (udev rules on Linux, the MSI or exe on Windows).
+steelseriesgg-rs comes as two programs:
 
-## Quickstart
+- **`ssgg-gui`**, the desktop app: a window with pages for lighting, keyboard, mouse, headset and the keyboard screen.
+- **`ssgg`**, the command-line tool: the same features, typed in a terminal. The app runs it in the background.
 
-Install a release package (see [Installation](https://github.com/Ven0m0/steelseriesgg-rs#installation)), then:
+## Download
+
+Get the file for your system from the [latest release]({{ site.github_url }}/releases/latest):
+
+| System | File | How to install |
+|--------|------|----------------|
+| Windows 10 / 11 | `ssgg-<version>-x86_64.msi` | Double-click it. It installs the app and the command-line tool. |
+| Debian, Ubuntu (22.04 and later) | `ssgg-<version>-x86_64.deb` | `sudo apt install ./ssgg-<version>-x86_64.deb` |
+| Arch Linux | `ssgg-linux-x86_64.pkg.tar.zst` | `sudo pacman -U ssgg-*.pkg.tar.zst` |
+| Any other Linux | `ssgg-<version>-x86_64.AppImage` | `chmod +x ssgg-*.AppImage`, then run it. Also see the Linux step below. |
+
+Files with `v3` in the name are a little faster on CPUs from roughly 2015 and later; the plain ones run everywhere.
+To build it yourself instead, see [Build from source]({{ site.github_url }}#build-from-source) in the README.
+
+## Linux: allow access to your devices
+
+Linux only lets programs talk to a USB device directly when a rule file allows it. The Debian and Arch packages
+install that rule for you. With the AppImage or a self-built copy, install it once:
 
 ```bash
-ssgg devices                 # list connected SteelSeries devices
-ssgg rgb color "#ff5500"     # set a static colour
-ssgg-gui                     # open the profile editor (deb, AppImage, MSI, Arch package)
+sudo cp assets/70-steelseries.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger
 ```
 
-Linux needs the udev rule first, or no device opens (the deb and Arch packages install it; see
-[Device permissions](https://github.com/Ven0m0/steelseriesgg-rs#device-permissions-udev)). To run the daemon as a user service:
+The file `70-steelseries.rules` is in the `assets` folder of the
+[source code]({{ site.github_url }}/tree/main/assets). Without it, `ssgg devices` finds nothing.
+
+## Quit SteelSeries GG
+
+GG keeps sending its own settings to your devices many times a second, so anything you set here is undone right
+away. Quit GG before you start. On Windows, end every process whose name starts with `SteelSeries` in Task Manager,
+or GG starts itself again.
+
+## Try it
 
 ```bash
-systemctl --user daemon-reload
+ssgg devices              # list the SteelSeries devices that are plugged in
+ssgg rgb color orange     # make the keyboard orange
+ssgg rgb color "#ff5500"  # or any colour as a hex code
+ssgg-gui                  # open the desktop app
+```
+
+## Keep it running in the background
+
+Some features need a small background program, the **daemon**: animated effects that keep playing, the keyboard
+screen, games that use GameSense, and putting your lighting back when you plug a device in again.
+
+On Linux, start it now and at every login:
+
+```bash
 systemctl --user enable --now ssgg.service
 ```
 
-Building from source instead: `cargo build --release --locked`, then `./target/release/ssgg devices`.
+On Windows, run `ssgg daemon` in a terminal, or press **Start daemon** on the OLED page of the app.
 
-## Features
+## Where next
 
-- **RGB lighting**: static colour, brightness, breathing, spectrum, wave, per-key colours, per-zone colours on the
-  legacy Apex, off. Direct-mode keyboards render effects per key at 25 fps
-- **Profile editor** (`ssgg-gui`): native window with tray icon and optional autostart; Lighting, Keyboard,
-  Mouse, Headset and OLED pages and a Settings page (theme, accent colour)
-- **Keyboard settings** (Apex Pro TKL 2023 and siblings): per-key actuation, Rapid Trigger, Rapid Tap, Key Guard,
-  key remapping, on-board profile slots read, edit and write (`ssgg actuation`, `ssgg keymap`, `ssgg onboard`)
-- **OLED**: system monitor pages (CPU, GPU, memory), pictures and GIFs, GameSense screen events
-- **Mice** (`ssgg mouse`): DPI and DPI stages, polling rate, colour, on-board save (Rival 600)
-- **Headsets** (`ssgg headset`): battery, sidetone, mic volume, auto-off, ChatMix (Arctis Nova 7 family)
-- **Key remapper** (`ssgg remap`, Linux, feature `remap`): remap a key to a key or chord
-- **GameSense server**: HTTP API compatible with SteelSeries GameSense, including per-key context colours, bitmaps
-  and persistent bindings
-- **Profiles**: save/load device configurations
-- **Daemon mode**: background service with animations, GameSense overlays, hot-plug handling and retry of devices
-  that failed to open
-- **Audio mixer** (feature `audio`): PulseAudio/PipeWire per-channel volume, mute and ChatMix (Linux)
-- **Sonar API** (feature `sonar`): control SteelSeries Sonar via HTTP (Sonar must be running)
-- **Installers**: Arch package, deb, AppImage and MSI, each with `ssgg` and `ssgg-gui`
+- [Lighting](lighting.md): colours, effects and single keys
+- [Desktop app and profiles](profile-editor.md)
+- [All guides](index.md)

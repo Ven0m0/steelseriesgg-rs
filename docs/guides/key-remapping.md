@@ -1,44 +1,67 @@
 ---
-title: Key remapping, actuation and key mappings
-description: The evdev remapper and the keyboard's own key mappings and actuation.
+title: Key settings and remapping
+description: Key press depth, Rapid Trigger, key bindings, and the Linux key remapper.
 ---
 
-## Key remapper (optional, EXPERIMENTAL)
+## Key press depth and Rapid Trigger
 
-`ssgg remap run` grabs a SteelSeries keyboard, rewrites key events and re-emits them through uinput. It is
-Linux-only, needs `cargo build --features remap`, and has not been run against real hardware yet. It can only
-remap one key to another key or to a chord (up to 4 keys); there are no macros, text typing or commands.
+Apex Pro keyboards have magnetic switches: you choose how far a key has to go down before it counts as pressed.
+
+```bash
+ssgg actuation set 1.0                 # every key triggers at 1.0 mm (0.1 = very light, 4.0 = all the way down)
+ssgg actuation set-key W=1.0 A=2.0     # only these keys; the others keep their setting
+ssgg actuation rapid-trigger 10        # Rapid Trigger sensitivity, 1 to 40 (tenths of a mm)
+```
+
+**Rapid Trigger** releases a key as soon as you start lifting it, instead of at a fixed point, and presses it again
+as soon as you push down. A low number reacts to the smallest movement.
+
+The press depth is tested on the Apex Pro TKL 2023 and the Apex Pro TKL (2024), Rapid Trigger on the 2023 model only.
+Switching profile on the keyboard brings back the stored settings, and whether these changes survive unplugging is
+not known yet. To keep them for sure, change the [stored profile](onboard-profiles.md) instead.
+
+## Change what a key does (Apex Pro TKL 2023)
+
+```bash
+ssgg keymap read                         # show what every key does now
+ssgg keymap set CAPSLOCK=key:ESC --yes   # make Caps Lock work as Escape
+ssgg device info                         # firmware version, keyboard layout and region
+```
+
+Quit SteelSeries GG first. Without `--yes` nothing is changed. It is not yet known whether the change survives
+unplugging the keyboard.
+
+## Key remapper on Linux (experimental)
+
+The remapper is a separate way to change keys, done by the computer instead of the keyboard: `ssgg remap run` takes
+over the keyboard and types the keys you chose in place of the ones you press. It works with any SteelSeries
+keyboard, but it has not been tried on real hardware yet. It can turn one key into another key or into a
+combination of up to four keys; it cannot type text, run commands or play macros.
+
+It is not in the release packages: build it with `cargo build --release --features remap`, then give it access to
+the keyboard once:
 
 ```bash
 sudo cp assets/70-steelseries.rules /etc/udev/rules.d/
-sudo cp assets/70-steelseries-uinput.rules /etc/udev/rules.d/   # /dev/uinput for group `input` (moved out of 70-steelseries.rules)
-sudo cp assets/ssgg-uinput.conf /etc/modules-load.d/            # load uinput at boot
-sudo usermod -aG input $USER                                     # the remapper needs the group; log out/in
+sudo cp assets/70-steelseries-uinput.rules /etc/udev/rules.d/
+sudo cp assets/ssgg-uinput.conf /etc/modules-load.d/
+sudo usermod -aG input $USER      # then log out and back in
 sudo modprobe uinput
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
+Members of the `input` group can read every keyboard and mouse on the computer, not only SteelSeries ones.
+
+Put the keys you want in the [config file](configuration.md):
+
 ```toml
 [remap]
-device = "0x1628"        # optional USB product id filter; omit to use every SteelSeries keyboard
+device = "0x1628"        # optional: only this keyboard (its product ID from `ssgg devices`); leave out for all
 
 [remap.bindings]
 caps_lock = "esc"
-f13 = ["left_ctrl", "left_shift", "t"]   # chord: pressed in order, released in reverse
+f13 = ["left_ctrl", "left_shift", "t"]   # a combination: pressed in this order, let go in reverse
 ```
 
-`ssgg remap list` validates and prints the bindings. Stop a running remapper with Ctrl-C, or hold left Ctrl +
-right Ctrl + left Shift + right Shift for 2 seconds.
-The keyboard is grabbed exclusively while `remap run` is active.
-
-## Actuation, Rapid Trigger and key mappings
-
-Apex Pro TKL 2023 (`0x1628`, the other boards are listed in the status table of `.claude/rules/experimental-protocol.md`):
-```bash
-ssgg actuation set 1.0                 # all keys, 0.1-4.0 mm
-ssgg actuation set-key W=1.0 A=2.0     # single keys; the others keep their values
-ssgg actuation rapid-trigger 10        # sensitivity in tenths of a mm (1-40)
-ssgg keymap read                       # print the base layer
-ssgg keymap set CAPSLOCK=key:ESC --yes # rebind a key (live write, GG stopped)
-ssgg device info                       # firmware, layout, region
-```
+`ssgg remap list` checks the bindings and prints them. Stop the remapper with Ctrl-C, or by holding both Ctrl and
+both Shift keys for 2 seconds.

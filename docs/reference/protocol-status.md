@@ -1,20 +1,26 @@
 ---
-title: Protocol status
-description: Which device commands are confirmed on hardware and which are experimental.
+title: Test status
+description: What tested and experimental mean, and where the full test records are.
 ---
 
-Each protocol command is in one of three states, and a status is raised only after testing on real hardware.
+SteelSeries does not publish how its devices talk to the computer. Everything steelseriesgg-rs sends was worked out
+by recording what SteelSeries GG sends, by reading GG's own device descriptions, or taken from other open-source
+projects. So each feature on each device has one of three states:
 
-| Status | Meaning | Label |
-|--------|---------|-------|
-| Confirmed | Tested on real hardware | none |
-| Experimental | Reverse-engineered, untested | `[EXPERIMENTAL]` |
-| Placeholder | Code exists, the actual command is unknown | `[PLACEHOLDER]` |
+| State | What it means for you |
+|-------|-----------------------|
+| **Tested** | Someone ran it from `ssgg` on that exact device and it did what it should. |
+| **Experimental** | It should work, but nobody has tried it on the device yet. `ssgg` and these pages mark it `EXPERIMENTAL`. |
+| **Placeholder** | The code is there, but the right command for the device is not known yet. |
 
-The per-command table (command code, device, firmware, test date and what was observed) is kept with the source, so it
-cannot drift from the code:
-[`.claude/rules/experimental-protocol.md`](https://github.com/Ven0m0/steelseriesgg-rs/blob/main/.claude/rules/experimental-protocol.md).
+A feature only becomes Tested after a test on real hardware. Commands that change something stored inside a device
+(a profile, saved mouse settings) change nothing unless you add `--yes`, and the profile writes save a backup first.
 
-How the protocol was worked out is in the [development notes]({{ '/development/' | relative_url }}). Where a document
-and the code disagree, the code wins, for example
-[`hid_reports.rs`](https://github.com/Ven0m0/steelseriesgg-rs/blob/main/src/devices/hid_reports.rs).
+Want a feature tested on your device? See [Help test a device]({{ '/guides/troubleshooting.html' | relative_url }}#help-test-a-device).
+
+## The full records
+
+For each command there is a record of the device, firmware, system and date of every test, and what was seen. It is
+kept next to the source code so it stays in step with it:
+[`experimental-protocol.md`]({{ site.github_url }}/blob/main/.claude/rules/experimental-protocol.md) (technical).
+How each protocol was worked out is in the [development notes]({{ '/development/' | relative_url }}).

@@ -1,0 +1,131 @@
+---
+layout: null
+title: steelseriesgg-rs
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>steelseriesgg-rs - an open-source replacement for SteelSeries GG</title>
+  <meta name="description" content="{{ site.description }}">
+  <link rel="icon" href="{{ '/images/ssgg-icon.png' | relative_url }}" type="image/png">
+  <link rel="stylesheet" href="{{ '/site/site.css' | relative_url }}">
+</head>
+<body>
+  {% include bar.html %}
+
+  <section class="hero">
+    <img src="{{ '/images/ssgg-icon.png' | relative_url }}" alt="steelseriesgg-rs icon">
+    <h1>steelseriesgg-rs</h1>
+    <p class="tagline">Control your SteelSeries keyboard, mouse and headset without SteelSeries GG. Made for Linux,
+      works on Windows too. No account, no cloud, no telemetry.</p>
+    <ul class="pills">
+      <li>Linux</li>
+      <li>Windows</li>
+      <li>Rust</li>
+      <li>MIT</li>
+      <li class="is-warn">Early stage</li>
+    </ul>
+    <div class="actions">
+      <a class="button is-primary" href="{{ site.github_url }}/releases/latest">Download</a>
+      <a class="button" href="{{ '/guides/getting-started.html' | relative_url }}">Get started</a>
+      <a class="button" href="{{ site.github_url }}">View on GitHub</a>
+    </div>
+  </section>
+
+  <section class="section">
+    <p class="note"><strong>Work in progress.</strong> SteelSeries does not publish how its devices talk to the
+      computer, so everything here was worked out by watching the official app. Some devices have been tested by real
+      people; many have not. Keep SteelSeries GG installed, in case a device needs to be reset.</p>
+  </section>
+
+  <section class="section">
+    <h2>What it can do</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Lighting</h3>
+        <p>One colour for the whole keyboard, a colour per key, brightness, and animated effects like a wave or
+          breathing.</p>
+      </div>
+      <div class="card">
+        <h3>Key settings</h3>
+        <p>On Apex Pro keyboards: choose how deep a key has to be pressed, turn on Rapid Trigger, and change what a
+          key does.</p>
+      </div>
+      <div class="card">
+        <h3>Stored profiles</h3>
+        <p>Read the settings saved inside the keyboard, keep a backup, and edit them in a window.</p>
+      </div>
+      <div class="card">
+        <h3>Keyboard screen</h3>
+        <p>Show CPU, graphics card and memory use, or your own picture or GIF, on the small screen of keyboards
+          that have one.</p>
+      </div>
+      <div class="card">
+        <h3>Mice</h3>
+        <p>Pointer speed (DPI), how often the mouse reports to the computer, and its colour.</p>
+      </div>
+      <div class="card">
+        <h3>Headsets</h3>
+        <p>Battery level, how loud you hear your own voice, mic volume, auto power-off and the game/chat balance.</p>
+      </div>
+      <div class="card">
+        <h3>Games</h3>
+        <p>Games that support SteelSeries GameSense can light up your keyboard, for example to show your health.</p>
+      </div>
+      <div class="card">
+        <h3>App or terminal</h3>
+        <p>Use the desktop app with its tray icon, or type <code>ssgg</code> commands in a terminal. Both do the
+          same thing.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Which devices are tested</h2>
+    <div class="status">
+      <div class="card is-tested">
+        <h3>Tested on real hardware<span class="tag">Tested</span></h3>
+        <p>Keyboards: Apex Pro TKL 2023, Apex Pro (2024), Apex Pro TKL (2024), the older Apex Pro and Apex Pro TKL,
+          and the original Apex. Mice: Rival 3 Gen 2, Rival 600. Headset: Arctis Nova 7 Gen 2. Not every feature is
+          tested on every one of them.</p>
+      </div>
+      <div class="card is-untested">
+        <h3>Many more devices<span class="tag">Not yet tested</span></h3>
+        <p>Other Apex keyboards, Aerox, Prime and Rival mice and most Arctis headsets. They are built from GG's own
+          device descriptions and other open-source projects, but nobody has run them here yet.</p>
+      </div>
+    </div>
+    <p><a href="{{ '/reference/supported-devices.html' | relative_url }}">See every device and what works on it</a></p>
+  </section>
+
+  <section class="section">
+    <h2>First steps</h2>
+<pre class="terminal"><span class="comment"># show the SteelSeries devices that are plugged in</span>
+ssgg devices
+<span class="comment"># make the keyboard orange</span>
+ssgg rgb color orange
+<span class="comment"># open the desktop app</span>
+ssgg-gui</pre>
+    <p>Quit SteelSeries GG first, or it keeps changing your settings back. Downloads for Windows (installer and
+      plain .exe), Debian and Ubuntu, Arch Linux and AppImage are on the
+      <a href="{{ site.github_url }}/releases/latest">releases page</a>. On Linux, one extra step lets the program open
+      your devices: see <a href="{{ '/guides/getting-started.html' | relative_url }}">Get started</a>.</p>
+  </section>
+
+  <section class="section">
+    <h2>Thanks</h2>
+    <p>Built on <a href="https://crates.io/crates/hidapi">hidapi</a>, with ideas from
+      <a href="https://github.com/not-jan/apex-tux">apex-tux</a>, apex7tkl_linux, OpenRGB, rivalcfg and the
+      <a href="https://github.com/Lampadina17/OpenGG">OpenGG</a> fork, and with test reports from people who own
+      the devices. Have a device that is not tested yet?
+      <a href="{{ '/guides/troubleshooting.html' | relative_url }}#help-test-a-device">Help test it</a>.</p>
+  </section>
+
+  <footer class="foot">
+    <p>steelseriesgg-rs, MIT license. Not affiliated with or endorsed by SteelSeries. SteelSeries, Apex, Arctis,
+      Aerox, Rival and Prime are trademarks of SteelSeries ApS.</p>
+  </footer>
+</body>
+</html>

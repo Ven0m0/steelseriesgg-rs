@@ -1,157 +1,87 @@
 ---
-title: Configuration, daemon, audio and GameSense
-description: config.toml, the daemon, the mixer, Sonar, GameSense and feature flags.
+title: Settings, daemon and games
+description: The config file, the background daemon, GameSense for games, and the audio and Sonar options.
 ---
 
-## Configuration
+## The config file
 
-Configuration is stored in `~/.config/ssgg/config.toml`:
+Settings live in one text file:
+
+- Linux: `~/.config/ssgg/config.toml`
+- Windows: `%APPDATA%\steelseries-gg\ssgg\config\config.toml`
+
+The desktop app writes most of it for you. A typical file looks like this:
 
 ```toml
 default_profile = "default"
-debug = false
 
 [gamesense]
 enabled = true
-bind_address = "127.0.0.1"
+bind_address = "127.0.0.1"   # only programs on this computer can connect
 port = 27301
 
-[audio]            # feature `audio`
-master_volume = 1.0   # 0.0 - 1.0
-
-[audio.channels]
-game = 1.0
-chat = 1.0
-
 [gui]
-theme = "auto"        # auto | light | dark
-system_accent = true  # use the OS accent colour (Windows)
+theme = "auto"               # auto, light or dark
+system_accent = true         # use the Windows accent colour
 
 [oled]
-mode = "off"          # off | monitor | image
-page = "auto"         # monitor page: auto cycles through the pages
-interval_secs = 1     # seconds between two monitor frames
-switch_secs = 5       # seconds per page with page = "auto"
+mode = "off"                 # off, monitor or image; see the keyboard screen guide
 ```
 
-## Daemon mode
+## The daemon
 
-Run as a background daemon with device control and GameSense server:
+The daemon is `ssgg` running in the background. You need it for:
+
+- animated lighting effects that keep running,
+- the [keyboard screen](oled-and-system-monitor.md),
+- games that use GameSense (below),
+- putting your lighting back when a device is plugged in again.
+
+Start it by hand with `ssgg daemon` and stop it with Ctrl-C.
+
+**Linux**: run it at every login with
+
 ```bash
-ssgg daemon
-```
-
-The daemon will run in the foreground and can be stopped gracefully with Ctrl+C or `systemctl --user stop ssgg.service` when running as a systemd service.
-
-Run as systemd user service:
-```bash
-systemctl --user daemon-reload
 systemctl --user enable --now ssgg.service
-journalctl --user -u ssgg.service -f
+journalctl --user -u ssgg.service -f     # watch what it does
 ```
 
-## GameSense server
+**Windows**: there is no service. Press **Start daemon** on the OLED page of the app, or run `ssgg daemon` from Task
+Scheduler at logon.
 
-Start the GameSense HTTP server:
+## Games (GameSense)
+
+Games that support SteelSeries GameSense send events such as health, ammo or kills, and the keyboard lights up to
+match. The daemon answers them on the same port SteelSeries GG uses (27301), and only programs on your own computer
+can connect. To run only this part, without the rest of the daemon:
+
 ```bash
 ssgg server
 ```
 
-The server runs on port 27301 by default and is compatible with games that support SteelSeries GameSense.
+## Audio mixer (Linux)
 
-## Audio mixer (feature `audio`)
+With PulseAudio or PipeWire, `ssgg` can set the volume of your game and chat audio separately. This is an optional
+part that the release packages do not include; build it with `cargo build --release --features audio` (Debian and
+Ubuntu first need `sudo apt install libpulse-dev`).
 
-View audio status:
 ```bash
 ssgg audio status
-```
-
-Set volume:
-```bash
 ssgg audio volume master 75
+ssgg audio mute game            # switch mute on or off
+ssgg audio chat-mix 25          # -100 = only game, 100 = only chat
 ```
 
-Mute/unmute:
-```bash
-ssgg audio mute game              # toggles; --state true|false sets it
-```
+## SteelSeries Sonar
 
-Adjust chat mix:
-```bash
-ssgg audio chat-mix 25      # -100 to 100
-```
+If SteelSeries Sonar is running, `ssgg` can control its volumes. Also optional: build with
+`cargo build --release --features sonar`.
 
-## SteelSeries Sonar (feature `sonar`)
-
-The Sonar integration provides direct control over the SteelSeries Sonar audio device through its HTTP API. Sonar must be running for these commands to work.
-
-View Sonar status:
 ```bash
 ssgg sonar status
-```
-
-Discover the dynamic Sonar API port:
-```bash
-ssgg sonar discover
-```
-
-List audio devices:
-```bash
-ssgg sonar devices
-```
-
-Set volume for a channel (classic mode):
-```bash
-ssgg sonar volume master 80
 ssgg sonar volume game 100
 ssgg sonar volume chat 75
+ssgg sonar streamer streaming master 90   # streamer mode: what your stream hears
 ```
 
-Get current mode:
-```bash
-ssgg sonar mode
-```
-
-Control streamer mode volumes:
-```bash
-# Set monitoring volume
-ssgg sonar streamer monitoring master 75
-ssgg sonar streamer monitoring game 80
-
-# Set streaming volume
-ssgg sonar streamer streaming master 90
-```
-
-List available configurations:
-```bash
-ssgg sonar configs
-```
-
-## Feature Flags
-
-- `audio` - Enable audio mixer with PulseAudio/PipeWire support
-- `sonar` - Enable SteelSeries Sonar API integration
-- `remap` - Enable the evdev key remapper (`ssgg remap run`, Linux only, experimental)
-- `desktop` - Build `ssgg-gui`, the Tauri window around the profile editor
-- `dev-tools` - Build the developer helper binaries (see below)
-
-By default, no optional features are enabled. The Arch package and the installers build with `desktop`.
-
-Build with audio support:
-```bash
-cargo build --release --features audio
-```
-
-Build with all features:
-```bash
-cargo build --release --all-features
-```
-
-## Helper binaries
-
-The project includes developer and testing utilities:
-
-- `discover_actuation` - Probe actuation firmware commands (`--features dev-tools`)
-- `verify_key_mapping` - Check key-mapping frames (`--features dev-tools`)
-- `benchmark_fragment`, `benchmark_rgb_alloc`, `benchmark_validation_io` - Timing benchmarks (`--features dev-tools`)
-- `sonar_control` - SteelSeries Sonar HTTP API exerciser (requires `sonar` feature)
+`ssgg sonar --help` lists the rest.

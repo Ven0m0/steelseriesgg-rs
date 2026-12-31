@@ -2,6 +2,7 @@ title: steelseriesgg-rs
 description: Open-source SteelSeries GG replacement for Linux, with Windows builds
 baseurl: /steelseriesgg-rs
 url: https://ven0m0.github.io
+github_url: https://github.com/Ven0m0/steelseriesgg-rs
 markdown: kramdown
 kramdown:
   input: GFM

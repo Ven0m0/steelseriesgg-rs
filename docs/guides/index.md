@@ -1,14 +1,18 @@
 ---
 title: Guides
-description: How to use ssgg.
+description: How to use steelseriesgg-rs, from the first start to the special features.
 ---
 
-- [Getting started](getting-started.md)
-- [Profiles and the profile editor](profile-editor.md): the desktop app
-- [RGB lighting](lighting.md)
-- [OLED and system monitor](oled-and-system-monitor.md), including CPU temperature on Windows
-- [Configuration, daemon, audio and GameSense](configuration.md)
-- [Headsets and mice](headsets-and-mice.md)
-- [Key remapping, actuation and key mappings](key-remapping.md)
-- [On-board profiles](onboard-profiles.md)
-- [Troubleshooting](troubleshooting.md)
+New here? Start with [Get started](getting-started.md).
+
+| Guide | Read it when you want to |
+|-------|--------------------------|
+| [Get started](getting-started.md) | install the program and try the first commands |
+| [Desktop app and profiles](profile-editor.md) | use the window, or save and load your settings |
+| [Lighting](lighting.md) | change colours, brightness and effects |
+| [Key settings and remapping](key-remapping.md) | set how deep keys trigger, Rapid Trigger, or change what a key does |
+| [Stored keyboard profiles](onboard-profiles.md) | back up or edit the profiles saved inside the keyboard |
+| [Keyboard screen (OLED)](oled-and-system-monitor.md) | show stats or a picture on the keyboard's screen |
+| [Mice and headsets](headsets-and-mice.md) | set DPI, polling rate, sidetone or mic volume |
+| [Settings, daemon and games](configuration.md) | edit the config file, run in the background, use GameSense |
+| [Troubleshooting](troubleshooting.md) | fix a device that is not found or changes back |

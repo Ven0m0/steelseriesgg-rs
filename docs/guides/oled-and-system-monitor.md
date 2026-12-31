@@ -1,73 +1,75 @@
 ---
-title: OLED and system monitor
-description: System statistics, pictures and animations on a keyboard screen.
+title: Keyboard screen (OLED)
+description: Show computer stats, a picture or a GIF on the small screen of your keyboard.
 ---
 
-## OLED system monitor (EXPERIMENTAL)
+Some Apex keyboards have a small black-and-white screen (128 by 40 pixels). steelseriesgg-rs can show live computer
+stats on it, or your own picture or animation.
 
-Four pages on the OLED of a keyboard with a screen, each with GG's icon: CPU (load, clock), GPU (load, clock or
-video memory), RAM (percent, used/total GB) and TEMP (CPU and GPU). Untested on hardware. GPU readings come from
-`nvidia-smi` (Linux and Windows), the amdgpu / i915 / xe DRM sysfs nodes (Linux) or, on Windows without `nvidia-smi`,
-the PDH GPU counters (load, used video memory, any vendor) plus an AMD card's temperature through its driver library
-(ADL); the Windows total video memory is not read. The CPU temperature needs a CPU sensor (Linux `coretemp`,
-`k10temp`, ...; on Windows see [CPU temperature on Windows](#cpu-temperature-on-windows)). A missing value shows as `N/A`.
+> Showing a picture is tested on the Apex Pro TKL 2023. The stats screens and animations are new and not tested on
+> real hardware yet.
+
+## In the desktop app
+
+Open the **OLED** page and pick a mode:
+
+- **Off**: the keyboard shows its own screen.
+- **Monitor**: live stats, one page at a time: CPU (load, speed), GPU (load, speed or memory), RAM (used and total)
+  and TEMP (CPU and GPU temperature). Pick one page, or let them rotate.
+- **Image**: a picture or GIF. Load a PNG, JPEG, WebP, BMP or GIF, adjust the contrast, and draw or erase pixels by
+  hand (left mouse button draws, right erases). **Show now** sends it to the keyboard once; **Use as screen** keeps
+  it there.
+
+The screen is only updated while the **daemon** runs. The page shows whether it does, with a **Start daemon** button;
+the daemon keeps running after you close the app. After a reboot, press Start again, or start the daemon at login
+(see [Get started](getting-started.md#keep-it-running-in-the-background)).
+
+Quit SteelSeries GG, it draws its own screen over yours. Showing the same picture for months can leave a faint
+burn-in on an OLED screen.
+
+## From the terminal
+
 ```bash
-ssgg oled monitor --dry-run                  # print the pages as text and the readings, send nothing
-ssgg oled monitor --page auto --switch 5     # each page for 5 s, until Ctrl-C; then the OLED goes back to the firmware
-ssgg oled monitor --page gpu --interval 2    # one page, a frame every 2 s
+ssgg oled monitor --dry-run                  # print the stats as text, send nothing
+ssgg oled monitor --page auto --switch 5     # rotate the pages every 5 seconds, until Ctrl-C
+ssgg oled monitor --page gpu --interval 2    # only the GPU page, updated every 2 seconds
+ssgg oled play                               # play the saved picture or animation, until Ctrl-C
 ```
-The daemon does the same for every keyboard with a screen with this in `config.toml` (`oled_monitor = true` from
-older versions still works and means `mode = "monitor"`):
+
+To have the daemon show the stats, put this in the [config file](configuration.md):
+
 ```toml
 [oled]
-mode = "monitor"   # off | monitor | image
-page = "auto"      # auto | cpu | gpu | ram | temp
-interval_secs = 1
-switch_secs = 5
+mode = "monitor"   # off, monitor or image
+page = "auto"      # auto, cpu, gpu, ram or temp
+interval_secs = 1  # seconds between updates
+switch_secs = 5    # seconds per page when page = "auto"
 ```
-The labels stay lit while it runs, which an OLED may show as burn-in over months; close GG first, it redraws the screen.
-A running daemon follows `config.toml` (and the saved picture) within about 2 seconds, so the OLED page of `ssgg-gui`
-(Off / Monitor / Image, the statistics tabs and a live preview) takes effect without a restart.
 
-Only a running daemon sends frames: the OLED tab only saves the mode. The tab shows "Daemon: running" or "Daemon: not
-running" with a **Start daemon** button (it starts `ssgg daemon` detached, so it keeps running after you close the
-editor), and says so when SteelSeries GG is running. After a reboot, press Start again or run `ssgg daemon` at login.
+A running daemon notices changes to this file within about 2 seconds.
 
-The same readings, without a screen:
+## The same stats without a screen
+
 ```bash
-ssgg stats                       # CPU (load, clock, temperature), GPU and RAM, once
-ssgg stats --watch -i 5          # every 5 s until Ctrl-C
-ssgg stats --json --watch        # one JSON object per line (NDJSON) with a Unix `timestamp`
+ssgg stats                   # CPU, GPU and RAM, once
+ssgg stats --watch -i 5      # every 5 seconds until Ctrl-C
+ssgg stats --json --watch    # one line of JSON per reading, for scripts
 ```
 
-## OLED picture or animation (EXPERIMENTAL)
-
-The OLED tab of `ssgg-gui` turns a PNG, JPEG, WebP, BMP or GIF (up to 10 MB, 20 megapixels, 600 GIF frames) into
-128x40 one-bit frames, with a contrast slider and dithering. **Show now** sends the frame to the keyboard,
-**Use as screen** saves the frames as `oled-animation.bin` in the data directory and sets `[oled] mode = "image"`, so a
-running daemon plays them within a few seconds (100 ms per frame, a still picture is resent every 5 s). The conversion
-is GG's (brightest channel on a dark background, S-curve contrast, Atkinson dithering); on a single picture a pencil
-draws (left button) and erases (right button), with Clear, Invert and Reset. Without the daemon:
-```bash
-ssgg oled play             # the saved file, until Ctrl-C
-ssgg oled play --file my.bin --dry-run
-```
-GIF frames need a webview with `ImageDecoder` (WebView2, Chromium); elsewhere only the first frame is used. Untested on
-hardware.
+A value that cannot be read shows as `N/A`. Graphics card stats come from `nvidia-smi` on NVIDIA cards, from the
+driver on Linux for AMD and Intel cards, and from Windows itself otherwise.
 
 ## CPU temperature on Windows
 
-`[EXPERIMENTAL]` Windows has no CPU temperature without a kernel driver. `ssgg` reads it, the live core clock and the
-CPU load from the [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) app when its
-web server answers on `127.0.0.1:8085`; without it, `ssgg` keeps its own load and base clock and the temperature shows
-`N/A`. Set it up once:
+Windows does not give programs the CPU temperature. steelseriesgg-rs can get it from the free
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) app, which also gives a more
+exact CPU speed. Set it up once:
 
-1. Install PawnIO 2.0 or later from <https://pawnio.eu> (the driver LibreHardwareMonitor uses).
-2. Install LibreHardwareMonitor 0.9.6 and start it as administrator.
-3. Options -> Remote Web Server -> Run, with the IP address set to `127.0.0.1` and port `8085`. Left on all
-   interfaces, other machines on your network can read the sensors.
-4. Options -> Run On Windows Startup, so it is there after a reboot.
+1. Install PawnIO 2.0 or later from <https://pawnio.eu>. LibreHardwareMonitor needs it to read the sensors.
+2. Install LibreHardwareMonitor 0.9.6 and run it as administrator.
+3. In its menu choose **Options**, **Remote Web Server**, **Run**. Set the address to `127.0.0.1` and the port to
+   `8085`. With any other address, other computers on your network can read your sensors.
+4. Choose **Options**, **Run On Windows Startup**, so it is there after a reboot.
 
-Check with `ssgg stats`: the CPU line shows the live clock and the Temp page a temperature. `ssgg` looks for the server
-again every 10 seconds, so start order does not matter. The port and the lack of a login are fixed. Not yet tried against a live
-LibreHardwareMonitor.
+Check it with `ssgg stats`: the CPU line should now show a temperature. It does not matter which of the two programs
+starts first. This has not been tried against a running LibreHardwareMonitor yet.
