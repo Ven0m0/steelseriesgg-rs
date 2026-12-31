@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases and this changelog are generated automatically from
 [Conventional Commits](https://www.conventionalcommits.org/) by release-please.
 
+## [0.3.5](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.4...v0.3.5) (2026-12-31)
+
+
+### Documentation
+
+* OpenGG-style landing page and plain-language guides on the Pages site ([d65876a](https://github.com/Ven0m0/steelseriesgg-rs/commit/d65876a88594980cb35038fdde541739b51f01c1))
+* plain-language README and ssgg --help text ([4d472a4](https://github.com/Ven0m0/steelseriesgg-rs/commit/4d472a4af80d56954506b6a7861cb2a347ec4d71))
+
 ## [0.3.4](https://github.com/Ven0m0/steelseriesgg-rs/compare/v0.3.3...v0.3.4) (2026-12-30)
 
 
